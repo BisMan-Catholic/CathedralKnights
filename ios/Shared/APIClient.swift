@@ -1,0 +1,126 @@
+import Foundation
+
+enum APIError: LocalizedError, Equatable {
+    case server(status: Int, code: String, message: String?, duesURL: URL?)
+    case offline
+    case decoding
+
+    var errorDescription: String? {
+        switch self {
+        case let .server(_, code, message, _):
+            message ?? (code == "rate_limited" ? "Too many tries. Please wait a few minutes." : "Something went wrong. Please try again.")
+        case .offline: "You appear to be offline."
+        case .decoding: "The server sent something unexpected."
+        }
+    }
+
+    var isDuesUnpaid: Bool { if case let .server(_, code, _, _) = self { code == "dues_unpaid" } else { false } }
+    var isUnauthorized: Bool { if case let .server(status, _, _, _) = self { status == 401 } else { false } }
+    var duesURL: URL? { if case let .server(_, _, _, url) = self { url } else { nil } }
+}
+
+/// Thin async client for the Cathedral Knights server.
+struct APIClient: Sendable {
+    let baseURL: URL
+    var token: String?
+
+    static var configuredBaseURL: URL {
+        let raw = Bundle.main.object(forInfoDictionaryKey: "CKAPIBaseURL") as? String ?? ""
+        return URL(string: raw) ?? URL(string: "https://app.cathedralknights.church")!
+    }
+
+    init(baseURL: URL = APIClient.configuredBaseURL, token: String? = nil) {
+        self.baseURL = baseURL
+        self.token = token
+    }
+
+    static let decoder: JSONDecoder = {
+        let d = JSONDecoder()
+        let withFraction = ISO8601DateFormatter()
+        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let plain = ISO8601DateFormatter()
+        d.dateDecodingStrategy = .custom { decoder in
+            let s = try decoder.singleValueContainer().decode(String.self)
+            if let date = withFraction.date(from: s) ?? plain.date(from: s) { return date }
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Bad date \(s)"))
+        }
+        return d
+    }()
+
+    static let encoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        return e
+    }()
+
+    private func request(_ path: String, method: String = "GET", query: [URLQueryItem] = [], body: Data? = nil) -> URLRequest {
+        var url = baseURL.appending(path: path)
+        if !query.isEmpty { url.append(queryItems: query) }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.timeoutInterval = 20
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let body {
+            req.httpBody = body
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        return req
+    }
+
+    private func send(_ req: URLRequest) async throws -> Data {
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: req)
+        } catch let error as URLError where [.notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost].contains(error.code) {
+            throw APIError.offline
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            struct Body: Decodable { let error: String?; let message: String?; let duesUrl: URL? }
+            let b = try? JSONDecoder().decode(Body.self, from: data)
+            throw APIError.server(status: status, code: b?.error ?? "http_\(status)", message: b?.message, duesURL: b?.duesUrl)
+        }
+        return data
+    }
+
+    private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = [], as: T.Type = T.self) async throws -> T {
+        let data = try await send(request(path, query: query))
+        do { return try Self.decoder.decode(T.self, from: data) } catch { throw APIError.decoding }
+    }
+
+    private func post<T: Decodable, B: Encodable>(_ path: String, _ body: B, as: T.Type = T.self) async throws -> T {
+        let data = try await send(request(path, method: "POST", body: try Self.encoder.encode(body)))
+        do { return try Self.decoder.decode(T.self, from: data) } catch { throw APIError.decoding }
+    }
+
+    // MARK: Endpoints
+
+    func config() async throws -> CouncilConfig { try await get("api/config") }
+    func events(days: Int = 120) async throws -> EventsResponse { try await get("api/events", query: [URLQueryItem(name: "days", value: String(days))]) }
+    func news() async throws -> [NewsItem] { try await get("api/news", as: NewsResponse.self).items }
+    func messages() async throws -> [CouncilMessage] { try await get("api/messages", as: MessagesResponse.self).messages }
+
+    func verify(memberNumber: String, lastName: String) async throws -> VerifyResponse {
+        try await post("api/members/verify", ["memberNumber": memberNumber, "lastName": lastName])
+    }
+
+    func me() async throws -> MeResponse { try await get("api/members/me") }
+
+    func signOut() async {
+        _ = try? await send(request("api/members/session", method: "DELETE"))
+    }
+
+    /// Raw .pkpass bytes for one card.
+    func passData(_ kind: PassKind) async throws -> Data {
+        try await send(request("api/members/passes/\(kind.rawValue)"))
+    }
+
+    func registerDevice(token: String, sandbox: Bool) async throws {
+        _ = try await send(request("api/devices", method: "POST",
+                                   body: try Self.encoder.encode(["token": token, "environment": sandbox ? "sandbox" : "production"])))
+    }
+
+    func join(_ submission: JoinSubmission) async throws -> JoinResponse { try await post("api/join", submission) }
+}

@@ -1,0 +1,170 @@
+import Foundation
+
+// Mirrors the JSON from the Cathedral Knights server (server/src/routes/api.ts).
+
+struct CouncilConfig: Decodable, Sendable {
+    struct Council: Decodable, Sendable {
+        let name: String
+        let number: String
+        let parish: String
+        let address: String
+        let website: URL
+        let supremeKnight: String
+        let timeZone: String
+    }
+    struct Links: Decodable, Sendable {
+        let dues: URL
+        let donate: URL
+        let prayerRequests: URL
+        let contact: URL
+        let groups: URL
+        let insurance: URL
+        let volunteer: URL
+        let join: URL
+        let website: URL
+        let calendarSubscribe: URL
+    }
+    let council: Council
+    let links: Links
+    let walletEnabled: Bool
+    let currentDuesYear: Int
+}
+
+enum EventCategory: String, Codable, CaseIterable, Identifiable, Sendable {
+    case meeting, mass, prayer, mensGroup, social, service, fundraiser, other
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .meeting: "Council Meetings"
+        case .mass: "Masses"
+        case .prayer: "Prayer & Rosary"
+        case .mensGroup: "Men's Groups"
+        case .social: "Breakfasts & Socials"
+        case .service: "Service Projects"
+        case .fundraiser: "Fundraisers"
+        case .other: "Other Events"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .meeting: "person.3.fill"
+        case .mass: "building.columns.fill"
+        case .prayer: "hands.sparkles.fill"
+        case .mensGroup: "figure.2"
+        case .social: "fork.knife"
+        case .service: "heart.fill"
+        case .fundraiser: "ticket.fill"
+        case .other: "calendar"
+        }
+    }
+
+    /// Categories that remind by default. Weekly men's groups are off so nobody gets 6 pings a week.
+    static let defaultReminders: Set<EventCategory> = [.meeting, .mass, .social, .service, .fundraiser]
+}
+
+struct CalendarEvent: Decodable, Identifiable, Hashable, Sendable {
+    let id: String
+    let uid: String
+    let title: String
+    let start: Date
+    let end: Date
+    let allDay: Bool
+    let location: String
+    let description: String
+    let url: URL?
+    let meetingUrl: URL?
+    let category: EventCategory
+    let recurring: Bool
+
+    /// "Tap to Join" is offered from 15 minutes before a meeting until it ends.
+    func isJoinable(at now: Date = .now) -> Bool {
+        guard meetingUrl != nil else { return false }
+        return now >= start.addingTimeInterval(-15 * 60) && now <= end
+    }
+
+    func isHappening(at now: Date = .now) -> Bool { now >= start && now <= end }
+}
+
+struct EventsResponse: Decodable, Sendable {
+    let generatedAt: Date
+    let timeZone: String
+    let events: [CalendarEvent]
+}
+
+struct NewsItem: Decodable, Identifiable, Hashable, Sendable {
+    let id: String
+    let title: String
+    let link: URL
+    let published: Date
+    let imageUrl: URL?
+    let summary: String
+}
+
+struct NewsResponse: Decodable, Sendable { let items: [NewsItem] }
+
+struct CouncilMessage: Decodable, Identifiable, Hashable, Sendable {
+    let id: Int
+    let title: String
+    let body: String
+    let link: URL?
+    let author: String?
+    let postedAt: Date
+}
+
+struct MessagesResponse: Decodable, Sendable { let messages: [CouncilMessage] }
+
+enum PassKind: String, Codable, Sendable { case council, assembly }
+
+struct MemberProfile: Codable, Hashable, Sendable {
+    let memberNumber: String
+    let name: String
+    let firstName: String
+    let lastName: String
+    let degree: Int
+    let councilNumber: String
+    let assemblyNumber: String?
+    let duesPaidThrough: Int
+    let validUntil: Date
+    let duesCurrent: Bool
+    let passes: [PassKind]
+
+    var isFourthDegree: Bool { degree == 4 && assemblyNumber != nil }
+    var degreeTitle: String { ["", "First", "Second", "Third", "Fourth"][safe: degree] ?? "" }
+}
+
+struct VerifyResponse: Decodable, Sendable {
+    let token: String
+    let member: MemberProfile
+}
+
+struct MeResponse: Decodable, Sendable {
+    let member: MemberProfile
+    let duesMessage: String?
+}
+
+struct JoinSubmission: Encodable, Sendable {
+    var firstName = ""
+    var middleInitial = ""
+    var lastName = ""
+    var email = ""
+    var phone = ""
+    var parish = ""
+    var transferring = false
+    var comments = ""
+    var source = "app"
+
+    var isComplete: Bool {
+        !firstName.trimmingCharacters(in: .whitespaces).isEmpty
+            && !lastName.trimmingCharacters(in: .whitespaces).isEmpty
+            && email.contains("@") && email.contains(".")
+            && phone.filter(\.isNumber).count >= 7
+    }
+}
+
+struct JoinResponse: Decodable, Sendable { let id: Int; let message: String }
+
+extension Array {
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
+}

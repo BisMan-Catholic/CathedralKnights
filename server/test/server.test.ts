@@ -1,0 +1,197 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
+import { unzipSync, strFromU8 } from "fflate";
+import { createHash } from "node:crypto";
+import { openDb, type DB } from "../src/db.js";
+import { parseRoster, syncRoster, cardValidUntil, duesCurrent, getMember } from "../src/roster.js";
+import { expandCalendar } from "../src/feeds/calendar.js";
+import { parseNews } from "../src/feeds/news.js";
+import { createApp } from "../src/app.js";
+
+const fx = (n: string) => readFileSync(join(__dirname, "fixtures", n), "utf8");
+const DEC_2026 = new Date("2026-12-11T18:00:00Z");
+
+describe("roster", () => {
+  it("parses a valid roster and rejects a bad one", () => {
+    const ok = parseRoster(fx("roster.csv"));
+    expect(ok.errors).toEqual([]);
+    expect(ok.members).toHaveLength(4);
+    expect(ok.members[2].firstName).toBe('Paul "PJ"');
+    const bad = parseRoster("member_number,first_name,last_name,degree,dues_paid_through\nabc,X,Y,7,26\n1,A,B,3,2026\n");
+    expect(bad.errors.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("dues paid through 2026 are good to the end of Dec 31, 2026 Central", () => {
+    const m = parseRoster(fx("roster.csv")).members[0];
+    expect(cardValidUntil(m).toISOString()).toBe("2027-01-01T05:59:59.000Z");
+    expect(duesCurrent(m, DEC_2026)).toBe(true);
+    expect(duesCurrent(m, new Date("2027-01-01T06:00:01Z"))).toBe(false);
+    expect(duesCurrent({ ...m, duesPaidThrough: 2027 }, new Date("2027-06-01T00:00:00Z"))).toBe(true);
+  });
+
+  it("sync reports changes and deactivates removed members", () => {
+    const db = openDb(":memory:");
+    const { members } = parseRoster(fx("roster.csv"));
+    expect(syncRoster(db, members).added).toBe(4);
+    const paid = members.map((m) => (m.memberNumber === "1000001" ? { ...m, duesPaidThrough: 2027 } : m)).filter((m) => m.memberNumber !== "1000002");
+    const r = syncRoster(db, paid);
+    expect(r.updated).toBe(1);
+    expect(r.removed).toBe(1);
+    expect(r.changed.sort()).toEqual(["1000001", "1000002"]);
+    expect(getMember(db, "1000002")?.active).toBe(false);
+  });
+});
+
+describe("feeds", () => {
+  const from = new Date("2026-12-11T00:00:00Z");
+  const to = new Date("2027-03-31T00:00:00Z");
+  const events = expandCalendar(fx("calendar.ics"), { from, to, defaultTimeZone: "America/Chicago" });
+
+  it("expands weekly and monthly rules in Central time", () => {
+    const dads = events.filter((e) => e.title === "Dads in Prayer");
+    expect(dads[0].start).toBe("2026-12-17T02:30:00.000Z"); // Wed 8:30 PM CST
+    expect(dads.length).toBeGreaterThan(14);
+    // After DST starts (Mar 14, 2027) 8:30 PM CDT = 01:30Z
+    expect(dads.find((e) => e.start.startsWith("2027-03-18"))?.start).toBe("2027-03-18T01:30:00.000Z");
+  });
+
+  it("honours EXDATE and finds the meeting link for Tap to Join", () => {
+    const mtgs = events.filter((e) => e.category === "meeting");
+    expect(mtgs.map((e) => e.start.slice(0, 10))).toEqual(["2026-12-18", "2027-01-22", "2027-03-19"]);
+    expect(mtgs[0].meetingUrl).toBe("https://meet.google.com/abc-defg-hij");
+    expect(mtgs[0].description).toContain("Attend in person");
+  });
+
+  it("handles single, all-day and nested-alarm events", () => {
+    const wine = events.find((e) => e.title === "Knight of Wine")!;
+    expect(wine.location).toBe("Bismarck Municipal Country Club");
+    expect(wine.category).toBe("fundraiser");
+    const bfast = events.find((e) => e.title === "Knights Breakfast")!;
+    expect(bfast.allDay).toBe(true);
+    expect(bfast.start).toBe("2026-12-20T06:00:00.000Z");
+  });
+
+  it("parses news with the image pulled from the description", () => {
+    const [item] = parseNews(fx("news.xml"), "https://example.test");
+    expect(item.imageUrl).toBe("https://example.test/pictures/2026/11/sample.png");
+    expect(item.summary).toBe("Brother Knight Sample has been chosen!");
+    expect(item.published).toBe("2026-11-19T06:00:00.000Z");
+  });
+});
+
+describe("API + Wallet", () => {
+  let db: DB;
+  let app: ReturnType<typeof createApp>;
+  const fetchText = async (url: string) => (url.endsWith(".ics") ? fx("calendar.ics") : fx("news.xml"));
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(DEC_2026);
+    db = openDb(":memory:");
+    app = createApp(db, fetchText);
+    const res = await app.request("/admin/roster/sync", { method: "POST", headers: { authorization: "Bearer test-sync-token" }, body: fx("roster.csv") });
+    expect(res.status).toBe(200);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const verify = (memberNumber: string, lastName: string) =>
+    app.request("/api/members/verify", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": `10.0.0.${Math.random() * 250 | 0}` }, body: JSON.stringify({ memberNumber, lastName }) });
+
+  it("rejects roster sync without the token", async () => {
+    expect((await app.request("/admin/roster/sync", { method: "POST", body: "x" })).status).toBe(401);
+  });
+
+  it("verifies members, blocks unpaid and inactive", async () => {
+    expect((await verify("1000001", "sample")).status).toBe(200);
+    expect((await verify("1000001", "Wrong")).status).toBe(404);
+    const unpaid = await verify("1000003", "OTesting");
+    expect(unpaid.status).toBe(402);
+    expect((await unpaid.json()).message).toContain("paid through 2025");
+    expect((await verify("1000004", "Former")).status).toBe(404);
+  });
+
+  it("issues a council card for 3rd degree and both cards for 4th degree", async () => {
+    const { token } = await (await verify("1000001", "Sample")).json();
+    const one = await app.request("/api/members/passes/all", { headers: { authorization: `Bearer ${token}` } });
+    expect(one.headers.get("content-type")).toBe("application/vnd.apple.pkpass");
+
+    const fourth = await (await verify("1000002", "Example")).json();
+    expect(fourth.member.passes).toEqual(["council", "assembly"]);
+    const both = await app.request("/api/members/passes/all", { headers: { authorization: `Bearer ${fourth.token}` } });
+    expect(both.headers.get("content-type")).toBe("application/vnd.apple.pkpasses");
+    const files = unzipSync(new Uint8Array(await both.arrayBuffer()));
+    expect(Object.keys(files).sort()).toEqual(["KofC-assembly.pkpass", "KofC-council.pkpass"]);
+
+    const assembly = unzipSync(files["KofC-assembly.pkpass"]);
+    const pass = JSON.parse(strFromU8(assembly["pass.json"]));
+    expect(pass.generic.primaryFields[0].value).toBe("Peter Example Jr.");
+    expect(pass.generic.secondaryFields[1]).toMatchObject({ label: "ASSEMBLY NO", value: "1234" });
+    expect(pass.generic.auxiliaryFields[0].value).toBe("December 31, 2026");
+    expect(pass.backgroundColor).toBe("rgb(190, 192, 216)");
+    expect(pass.expirationDate).toBe("2026-12-31T23:59:59-06:00");
+
+    // manifest hashes match and the detached signature verifies
+    const manifest = JSON.parse(strFromU8(assembly["manifest.json"]));
+    for (const [name, hash] of Object.entries(manifest)) expect(createHash("sha1").update(assembly[name]).digest("hex")).toBe(hash);
+    const dir = mkdtempSync(join(tmpdir(), "pk-"));
+    writeFileSync(join(dir, "manifest.json"), assembly["manifest.json"]);
+    writeFileSync(join(dir, "signature"), assembly["signature"]);
+    const out = execFileSync("openssl", ["smime", "-verify", "-binary", "-noverify", "-inform", "DER", "-in", join(dir, "signature"), "-content", join(dir, "manifest.json")], { stdio: "pipe" });
+    expect(out.length).toBeGreaterThan(0);
+  });
+
+  it("runs the Wallet web service: register, list updates, fetch, unregister", async () => {
+    const { token } = await (await verify("1000001", "Sample")).json();
+    const pk = unzipSync(new Uint8Array(await (await app.request("/api/members/passes/council", { headers: { authorization: `Bearer ${token}` } })).arrayBuffer()));
+    const pass = JSON.parse(strFromU8(pk["pass.json"]));
+    const base = `/wallet/v1/devices/dev1/registrations/${pass.passTypeIdentifier}`;
+    const auth = { authorization: `ApplePass ${pass.authenticationToken}`, "content-type": "application/json" };
+
+    expect((await app.request(`${base}/${pass.serialNumber}`, { method: "POST", headers: { ...auth, authorization: "ApplePass nope" }, body: "{}" })).status).toBe(401);
+    expect((await app.request(`${base}/${pass.serialNumber}`, { method: "POST", headers: auth, body: JSON.stringify({ pushToken: "abc" }) })).status).toBe(201);
+
+    // Dues recorded for 2027 → pass changes → shows up as updated
+    vi.setSystemTime(new Date(DEC_2026.getTime() + 60_000));
+    const roster = fx("roster.csv").replace("1000001,John,Q,Sample,,3,6540,,2026", "1000001,John,Q,Sample,,3,6540,,2027");
+    const sync = await (await app.request("/admin/roster/sync", { method: "POST", headers: { authorization: "Bearer test-sync-token" }, body: roster })).json();
+    expect(sync.changed).toBe(1);
+    const list = await (await app.request(`${base}?passesUpdatedSince=1`)).json();
+    expect(list.serialNumbers).toEqual([pass.serialNumber]);
+
+    const latest = await app.request(`/wallet/v1/passes/${pass.passTypeIdentifier}/${pass.serialNumber}`, { headers: auth });
+    const updated = JSON.parse(strFromU8(unzipSync(new Uint8Array(await latest.arrayBuffer()))["pass.json"]));
+    expect(updated.generic.auxiliaryFields[0].value).toBe("December 31, 2027");
+    const lm = latest.headers.get("last-modified")!;
+    expect((await app.request(`/wallet/v1/passes/${pass.passTypeIdentifier}/${pass.serialNumber}`, { headers: { ...auth, "if-modified-since": lm } })).status).toBe(304);
+
+    expect((await app.request(`${base}/${pass.serialNumber}`, { method: "DELETE", headers: auth })).status).toBe(200);
+  });
+
+  it("serves events, news, join and the verification page", async () => {
+    const ev = await (await app.request("/api/events?days=60")).json();
+    expect(ev.events.some((e: { meetingUrl: string | null }) => e.meetingUrl)).toBe(true);
+    expect((await (await app.request("/api/news")).json()).items).toHaveLength(1);
+    const join = await app.request("/api/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ firstName: "Pros", lastName: "Pect", email: "p@example.test", phone: "555-0100", source: "appclip" }) });
+    expect(join.status).toBe(201);
+    expect((await app.request("/api/join", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(400);
+    const csv = await (await app.request("/admin/join.csv", { headers: { authorization: `Basic ${Buffer.from("officer:test-admin").toString("base64")}` } })).text();
+    expect(csv).toContain("Pect");
+
+    const { token } = await (await verify("1000001", "Sample")).json();
+    const pk = unzipSync(new Uint8Array(await (await app.request("/api/members/passes/council", { headers: { authorization: `Bearer ${token}` } })).arrayBuffer()));
+    const serial = JSON.parse(strFromU8(pk["pass.json"])).serialNumber;
+    expect(await (await app.request(`/v/${serial}`)).text()).toContain("In good standing");
+  });
+
+  it("officer dashboard needs a password and can post messages", async () => {
+    expect((await app.request("/admin")).status).toBe(401);
+    const auth = { authorization: `Basic ${Buffer.from("officer:test-admin").toString("base64")}` };
+    const post = await app.request("/admin/messages", { method: "POST", headers: { ...auth, "content-type": "application/x-www-form-urlencoded" }, body: "title=Breakfast&body=Sign+up+to+cook" });
+    expect(post.status).toBe(302);
+    const msgs = await (await app.request("/api/messages")).json();
+    expect(msgs.messages[0]).toMatchObject({ title: "Breakfast", body: "Sign up to cook" });
+  });
+});

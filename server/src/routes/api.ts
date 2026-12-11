@@ -1,0 +1,179 @@
+import { Hono } from "hono";
+import { z } from "zod";
+import { zipSync } from "fflate";
+import { config, walletConfigured } from "../config.js";
+import { type DB, now } from "../db.js";
+import { expandCalendar, websiteCalendarUrl } from "../feeds/calendar.js";
+import { parseNews } from "../feeds/news.js";
+import { JoinSchema, recordJoin } from "../join.js";
+import { ensurePassRow, passKindsFor, renderPass, type PassKind } from "../passes/membership.js";
+import {
+  cardValidUntil, createSession, currentDuesYear, deleteSession, displayName, duesCurrent, memberForSession, verifyMember, type Member,
+} from "../roster.js";
+import { rateLimiter } from "../util/cache.js";
+
+export interface Deps {
+  db: DB;
+  fetchText: (url: string) => Promise<string>;
+}
+
+export const clientIp = (h: (n: string) => string | undefined) =>
+  h("cf-connecting-ip") ?? h("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+
+export function memberJson(m: Member) {
+  return {
+    memberNumber: m.memberNumber,
+    name: displayName(m),
+    firstName: m.firstName,
+    lastName: m.lastName,
+    degree: m.degree,
+    councilNumber: m.councilNumber,
+    assemblyNumber: m.assemblyNumber || null,
+    duesPaidThrough: m.duesPaidThrough,
+    validUntil: cardValidUntil(m).toISOString(),
+    duesCurrent: duesCurrent(m),
+    passes: passKindsFor(m),
+  };
+}
+
+export function duesMessage(m: Member): string {
+  const year = currentDuesYear();
+  return `Our records show your dues paid through ${m.duesPaidThrough}. Once your ${year} dues are recorded, your card will be good through December 31, ${year}.`;
+}
+
+/** Builds a signed .pkpasses bundle (several passes at once) or a single .pkpass. */
+export function passesForMember(db: DB, m: Member, kinds: PassKind[]): { body: Uint8Array; contentType: string; filename: string } {
+  const built = kinds.map((k) => {
+    const row = ensurePassRow(db, m.memberNumber, k);
+    return { kind: k, bytes: renderPass(db, row.serial)!.bytes };
+  });
+  if (built.length === 1) {
+    return { body: built[0].bytes, contentType: "application/vnd.apple.pkpass", filename: `KofC-${built[0].kind}.pkpass` };
+  }
+  const bundle: Record<string, Uint8Array> = {};
+  for (const b of built) bundle[`KofC-${b.kind}.pkpass`] = b.bytes;
+  return { body: zipSync(bundle, { level: 0 }), contentType: "application/vnd.apple.pkpasses", filename: "KofC-cards.pkpasses" };
+}
+
+export function apiRoutes({ db, fetchText }: Deps) {
+  const api = new Hono();
+  const signInLimit = rateLimiter(10, 15 * 60);
+  const joinLimit = rateLimiter(5, 60 * 60);
+
+  api.get("/config", (c) =>
+    c.json({
+      council: config.council,
+      links: { ...config.links, website: config.council.website, calendarSubscribe: config.feeds.calendar.replace(/^https?:/, "webcal:"), join: `${config.publicUrl}/join` },
+      walletEnabled: walletConfigured(),
+      currentDuesYear: currentDuesYear(),
+    }),
+  );
+
+  api.get("/events", async (c) => {
+    const days = Math.min(Math.max(Number(c.req.query("days") ?? 120), 1), 400);
+    const from = new Date(Date.now() - 6 * 3_600_000); // keep today's in-progress events
+    const to = new Date(Date.now() + days * 86_400_000);
+    try {
+      const ics = await fetchText(config.feeds.calendar);
+      const events = expandCalendar(ics, { from, to, defaultTimeZone: config.council.timeZone, eventUrl: websiteCalendarUrl(config.council.website) });
+      c.header("cache-control", "public, max-age=300");
+      return c.json({ generatedAt: new Date().toISOString(), timeZone: config.council.timeZone, events });
+    } catch (e) {
+      console.error("calendar feed failed", e);
+      return c.json({ error: "calendar_unavailable" }, 502);
+    }
+  });
+
+  api.get("/news", async (c) => {
+    try {
+      const xml = await fetchText(config.feeds.news);
+      c.header("cache-control", "public, max-age=300");
+      return c.json({ items: parseNews(xml, config.council.website) });
+    } catch (e) {
+      console.error("news feed failed", e);
+      return c.json({ error: "news_unavailable" }, 502);
+    }
+  });
+
+  api.get("/messages", (c) => {
+    const rows = db.prepare("SELECT id, title, body, link, author, created_at FROM messages ORDER BY created_at DESC LIMIT 100").all() as Record<string, unknown>[];
+    return c.json({
+      messages: rows.map((r) => ({ id: Number(r.id), title: r.title, body: r.body, link: r.link ?? null, author: r.author ?? null, postedAt: new Date(Number(r.created_at) * 1000).toISOString() })),
+    });
+  });
+
+  // ---- Members ----
+
+  api.post("/members/verify", async (c) => {
+    if (!signInLimit(clientIp((n) => c.req.header(n)))) return c.json({ error: "rate_limited", message: "Too many tries. Please wait 15 minutes." }, 429);
+    const parsed = z.object({ memberNumber: z.string().min(5).max(12), lastName: z.string().min(1).max(60) }).safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) return c.json({ error: "invalid", message: "Enter your member number and last name." }, 400);
+    const out = verifyMember(db, parsed.data.memberNumber, parsed.data.lastName);
+    if (!out.ok) {
+      if (out.reason === "dues_unpaid" && out.member) {
+        return c.json({ error: "dues_unpaid", message: duesMessage(out.member), duesUrl: config.links.dues, duesPaidThrough: out.member.duesPaidThrough }, 402);
+      }
+      return c.json({ error: "not_found", message: "We couldn't match that member number and last name to the Council roster. Contact the Financial Secretary if you think this is wrong." }, 404);
+    }
+    return c.json({ token: createSession(db, out.member.memberNumber), member: memberJson(out.member) });
+  });
+
+  const authed = (c: { req: { header: (n: string) => string | undefined } }) =>
+    memberForSession(db, c.req.header("authorization")?.replace(/^Bearer\s+/i, ""));
+
+  api.get("/members/me", (c) => {
+    const m = authed(c);
+    if (!m) return c.json({ error: "unauthorized" }, 401);
+    return c.json({ member: memberJson(m), duesMessage: duesCurrent(m) ? null : duesMessage(m) });
+  });
+
+  api.delete("/members/session", (c) => {
+    const token = c.req.header("authorization")?.replace(/^Bearer\s+/i, "");
+    if (token) deleteSession(db, token);
+    return c.body(null, 204);
+  });
+
+  /** kind = council | assembly | all */
+  api.get("/members/passes/:kind", (c) => {
+    const m = authed(c);
+    if (!m) return c.json({ error: "unauthorized" }, 401);
+    if (!walletConfigured()) return c.json({ error: "wallet_not_configured" }, 503);
+    if (!duesCurrent(m)) return c.json({ error: "dues_unpaid", message: duesMessage(m), duesUrl: config.links.dues }, 402);
+    const available = passKindsFor(m);
+    const kindParam = c.req.param("kind").replace(/\.pkpass(es)?$/, "");
+    const kinds = kindParam === "all" ? available : available.filter((k) => k === kindParam);
+    if (!kinds.length) return c.json({ error: "not_available" }, 404);
+    const out = passesForMember(db, m, kinds);
+    return c.body(out.body as unknown as ArrayBuffer, 200, {
+      "content-type": out.contentType,
+      "content-disposition": `attachment; filename="${out.filename}"`,
+      "cache-control": "no-store",
+    });
+  });
+
+  // ---- Push registration for the app ----
+
+  api.post("/devices", async (c) => {
+    const parsed = z.object({ token: z.string().regex(/^[0-9a-fA-F]{64,200}$/), environment: z.enum(["production", "sandbox"]).default("production") })
+      .safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) return c.json({ error: "invalid" }, 400);
+    const m = authed(c);
+    db.prepare(`INSERT INTO app_devices (token, member_number, environment, updated_at) VALUES (?, ?, ?, ?)
+                ON CONFLICT(token) DO UPDATE SET member_number = COALESCE(excluded.member_number, app_devices.member_number),
+                environment = excluded.environment, updated_at = excluded.updated_at`)
+      .run(parsed.data.token.toLowerCase(), m?.memberNumber ?? null, parsed.data.environment, now());
+    return c.body(null, 204);
+  });
+
+  // ---- Tap to Join ----
+
+  api.post("/join", async (c) => {
+    if (!joinLimit(clientIp((n) => c.req.header(n)))) return c.json({ error: "rate_limited" }, 429);
+    const parsed = JoinSchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) return c.json({ error: "invalid", issues: parsed.error.issues.map((i) => i.path.join(".")) }, 400);
+    const id = await recordJoin(db, parsed.data);
+    return c.json({ id, message: `Thanks, ${parsed.data.firstName}! A Brother Knight from Council ${config.council.number} will reach out soon.` }, 201);
+  });
+
+  return api;
+}

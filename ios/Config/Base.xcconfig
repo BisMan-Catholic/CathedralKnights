@@ -1,0 +1,8 @@
+// Shared build settings. Account-specific values (Team ID) go in Local.xcconfig, which is git-ignored.
+APP_BUNDLE_ID = com.bismancatholic.cathedralknights
+PASS_TYPE_IDENTIFIER = pass.com.bismancatholic.cathedralknights
+// "/$()/" keeps xcconfig from treating // as a comment.
+API_BASE_URL = https:/$()/app.cathedralknights.church
+API_HOST = app.cathedralknights.church
+
+#include? "Local.xcconfig"

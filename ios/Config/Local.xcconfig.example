@@ -1,0 +1,4 @@
+// Copy to Local.xcconfig (git-ignored) and fill in.
+DEVELOPMENT_TEAM = YOURTEAMID
+// Point a Debug build at a server on your Mac:
+// API_BASE_URL = http:/$()/192.168.1.10:8787

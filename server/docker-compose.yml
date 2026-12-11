@@ -1,0 +1,17 @@
+# Server + Cloudflare Tunnel. The tunnel publishes it at PUBLIC_URL (e.g. app.cathedralknights.church)
+# without opening any ports. Create the tunnel in Cloudflare Zero Trust and put its token in .env.
+services:
+  server:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data
+      - ./secrets:/secrets:ro
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel run
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on: [server]

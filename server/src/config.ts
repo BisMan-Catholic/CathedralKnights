@@ -1,0 +1,116 @@
+import { readFileSync, existsSync } from "node:fs";
+
+/**
+ * All settings come from environment variables (see .env.example).
+ * Nothing account-specific (Team ID, certificates, member data) is hard-coded.
+ */
+function env(name: string, fallback?: string): string {
+  const v = process.env[name];
+  if (v !== undefined && v !== "") return v;
+  if (fallback !== undefined) return fallback;
+  throw new Error(`Missing required environment variable ${name}`);
+}
+
+function optional(name: string): string | undefined {
+  const v = process.env[name];
+  return v === undefined || v === "" ? undefined : v;
+}
+
+/** Reads a PEM either inline from VAR or from the file at VAR_FILE. */
+function pem(name: string): string | undefined {
+  const inline = optional(name);
+  if (inline) return inline.replace(/\\n/g, "\n");
+  const file = optional(`${name}_FILE`);
+  if (file && existsSync(file)) return readFileSync(file, "utf8");
+  return undefined;
+}
+
+export const config = {
+  port: Number(env("PORT", "8787")),
+  /** Public base URL of this server, e.g. https://app.cathedralknights.church */
+  publicUrl: env("PUBLIC_URL", "http://localhost:8787").replace(/\/$/, ""),
+  databasePath: env("DATABASE_PATH", "./data/cathedralknights.db"),
+
+  council: {
+    name: env("COUNCIL_NAME", "Cathedral Knights"),
+    number: env("COUNCIL_NUMBER", "6540"),
+    parish: env("COUNCIL_PARISH", "Cathedral of the Holy Spirit"),
+    address: env("COUNCIL_ADDRESS", "519 Raymond St., Bismarck, ND 58501"),
+    website: env("COUNCIL_WEBSITE", "https://cathedralknights.church"),
+    /** Default assembly for 4th degree members whose roster row leaves it blank. */
+    defaultAssembly: optional("DEFAULT_ASSEMBLY_NUMBER"),
+    supremeKnight: env("SUPREME_KNIGHT", "Patrick E. Kelly"),
+    timeZone: env("COUNCIL_TIME_ZONE", "America/Chicago"),
+    latitude: optional("COUNCIL_LATITUDE") ? Number(optional("COUNCIL_LATITUDE")) : undefined,
+    longitude: optional("COUNCIL_LONGITUDE") ? Number(optional("COUNCIL_LONGITUDE")) : undefined,
+  },
+
+  feeds: {
+    calendar: env("CALENDAR_ICS_URL", "https://cathedralknights.church/icalendar1.ics"),
+    news: env("NEWS_RSS_URL", "https://cathedralknights.church/newsRSS?page=1"),
+    cacheSeconds: Number(env("FEED_CACHE_SECONDS", "600")),
+  },
+
+  dues: {
+    /**
+     * Days after Dec 31 of the paid-through year that a card is still treated as valid.
+     * 0 means a 2026 card expires at the end of Dec 31, 2026.
+     */
+    graceDays: Number(env("DUES_GRACE_DAYS", "0")),
+  },
+
+  wallet: {
+    teamIdentifier: optional("APPLE_TEAM_ID"),
+    passTypeIdentifier: optional("PASS_TYPE_IDENTIFIER"),
+    /** Pass Type ID certificate + private key (PEM) and Apple WWDR G4 intermediate (PEM). */
+    signerCert: pem("PASS_SIGNER_CERT"),
+    signerKey: pem("PASS_SIGNER_KEY"),
+    signerKeyPassphrase: optional("PASS_SIGNER_KEY_PASSPHRASE"),
+    wwdrCert: pem("APPLE_WWDR_CERT"),
+    /** Put a QR code on the card that officers can scan to check it is current. */
+    includeVerificationBarcode: env("PASS_VERIFY_BARCODE", "true") === "true",
+  },
+
+  apns: {
+    /** Token-based auth for app notifications (.p8 key). */
+    keyId: optional("APNS_KEY_ID"),
+    key: pem("APNS_KEY"),
+    bundleId: optional("APP_BUNDLE_ID"),
+    production: env("APNS_PRODUCTION", "false") === "true",
+  },
+
+  app: {
+    bundleId: optional("APP_BUNDLE_ID"),
+    clipBundleId: optional("APP_CLIP_BUNDLE_ID"),
+    appStoreId: optional("APP_STORE_ID"),
+  },
+
+  admin: {
+    /** Officers sign in to /admin with this user/password (HTTP Basic). */
+    user: env("ADMIN_USER", "officer"),
+    password: optional("ADMIN_PASSWORD"),
+    /** Token the GitHub Action uses to push members/roster.csv. */
+    rosterSyncToken: optional("ROSTER_SYNC_TOKEN"),
+  },
+
+  /** Optional JSON webhook called when a prospect submits Tap to Join (e.g. Zapier, Make, n8n, HA). */
+  joinWebhookUrl: optional("JOIN_WEBHOOK_URL"),
+
+  links: {
+    dues: env("LINK_DUES", "https://cathedralknights.church/dues"),
+    donate: env("LINK_DONATE", "https://cathedralknights.church/donate"),
+    prayerRequests: env("LINK_PRAYER", "https://cathedralknights.church/prayer-requests"),
+    contact: env("LINK_CONTACT", "https://cathedralknights.church/contact-us"),
+    groups: env("LINK_GROUPS", "https://cathedralknights.church/groups"),
+    insurance: env("LINK_INSURANCE", "https://cathedralknights.church/insurance"),
+    volunteer: env("LINK_VOLUNTEER", "https://cathedralknights.church/volunteer"),
+    join: env("LINK_JOIN", "https://cathedralknights.church/join"),
+  },
+} as const;
+
+export type Config = typeof config;
+
+export function walletConfigured(): boolean {
+  const w = config.wallet;
+  return Boolean(w.teamIdentifier && w.passTypeIdentifier && w.signerCert && w.signerKey && w.wwdrCert);
+}

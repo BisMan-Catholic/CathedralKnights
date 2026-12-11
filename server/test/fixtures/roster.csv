@@ -1,0 +1,5 @@
+member_number,first_name,middle_initial,last_name,suffix,degree,council_number,assembly_number,dues_paid_through,status
+1000001,John,Q,Sample,,3,6540,,2026,active
+1000002,Peter,,Example,Jr.,4,6540,1234,2026,active
+1000003,"Paul ""PJ""",M,O'Testing,,1,6540,,2025,active
+1000004,Andrew,,Former,,3,6540,,2026,inactive

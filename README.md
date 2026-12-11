@@ -1,0 +1,128 @@
+# Cathedral Knights
+
+The Council 6540 app for iPhone and iPad. Members get:
+
+- **Calendar**: every event from [cathedralknights.church](https://cathedralknights.church), with filters, Add to Calendar and one-tap subscribe
+- **Event reminders**: local notifications chosen per category or per event, optionally the evening before too
+- **Messages**: announcements from officers (sent as push notifications) plus the website's news
+- **Membership card**: the Council card in Apple Wallet for everyone, plus the Assembly card for 4th degree, kept up to date as dues are paid
+- **Tap to Join**: an App Clip that opens from an NFC tag or QR code so a prospect can join in seconds, and a *Tap to Join* button that opens the online council meeting while it's on
+
+The website stays the source for events and news. The app reads its calendar feed (`/icalendar1.ics`) and news RSS,
+so officers keep posting on eCatholic as usual.
+
+```
+ios/       SwiftUI app + "Join the Knights" App Clip (XcodeGen project)
+server/    TypeScript (Hono) API: feeds → JSON, Wallet pass signing + updates, push, officer dashboard
+```
+
+The roster is in the separate private repo **[CathedralKnights-Membership](https://github.com/BisMan-Catholic/CathedralKnights-Membership)**,
+so member data never lives in this repo.
+
+## How the pieces fit
+
+```
+cathedralknights.church (eCatholic) ──ics/rss──▶ server ◀──roster.csv── CathedralKnights-Membership (GitHub Action)
+                                                 │  ▲
+                        APNs (messages + Wallet) │  │ /api, /wallet, /join, /card, /admin
+                                                 ▼  │
+                                  iPhone app · App Clip · Apple Wallet · Safari
+```
+
+| URL on the server | What it is |
+|---|---|
+| `/api/*` | JSON for the app (events, news, messages, member sign-in, passes, join, push registration) |
+| `/wallet/v1/*` | Apple Wallet web service, so cards update themselves |
+| `/card` | Get the Wallet card from Safari (no app needed) |
+| `/join` | Tap to Join target for NFC tags / QR codes; opens the App Clip on iPhone, a web form elsewhere |
+| `/v/<serial>` | Page an officer sees when scanning the QR code on a card ("In good standing") |
+| `/admin` | Officer dashboard: post messages with push, review Tap to Join requests |
+| `/admin/roster/sync` | Receives `roster.csv` from the Membership repo |
+
+## Membership cards and dues
+
+- Members sign in with **member number + last name**. Both must match the roster.
+- A card is issued only when dues are current. Paid through `2026` → *Dues paid to December 31, 2026*, and the card is valid until the end of that day (Central). `DUES_GRACE_DAYS` can extend that.
+- When the Financial Secretary records 2027 dues in the Membership repo, the server pushes the update and the card in Wallet changes to *December 31, 2027* on its own, with a "thank you, Brother" notification.
+- Unpaid cards show as expired. Members removed from the roster or marked inactive get their cards voided.
+- Every card has a QR code that officers can scan to check standing. Turn it off with `PASS_VERIFY_BARCODE=false`.
+
+**Emblem artwork:** the images in `server/assets/passes/` and the `Emblem*` images in the app's asset catalog are
+placeholders. Swap in the official Knights of Columbus and Fourth Degree emblems, used under the Order's emblem guidelines.
+
+## Setup
+
+### 1. Apple Developer (one time)
+
+In Certificates, Identifiers & Profiles:
+
+1. **App ID** `com.bismancatholic.cathedralknights` with Push Notifications, Associated Domains and Wallet.
+2. **App Clip ID** `com.bismancatholic.cathedralknights.Clip`, with Associated Domains.
+3. **Pass Type ID** `pass.com.bismancatholic.cathedralknights`. Create its certificate, then export it from Keychain as a `.p12` and convert to PEM:
+   ```sh
+   openssl pkcs12 -in pass.p12 -clcerts -nokeys -out secrets/pass-cert.pem -legacy
+   openssl pkcs12 -in pass.p12 -nocerts -nodes -out secrets/pass-key.pem -legacy
+   curl -sO https://www.apple.com/certificateauthority/AppleWWDRCAG4.cer
+   openssl x509 -inform der -in AppleWWDRCAG4.cer -out secrets/AppleWWDRCAG4.pem
+   ```
+4. **APNs key** (`.p8`) for app notifications → `secrets/AuthKey.p8`.
+
+If you use different identifiers, change them in `ios/Config/Base.xcconfig` and the server `.env`.
+
+### 2. Server
+
+```sh
+cd server
+cp .env.example .env        # fill in Team ID, passwords, tokens (never commit .env or secrets/)
+docker compose up -d --build
+```
+
+`docker-compose.yml` runs the server next to a **Cloudflare Tunnel**, so it can live on any always-on machine
+(a home server works) and be published at `https://app.cathedralknights.church` without opening ports.
+Create the tunnel in Cloudflare Zero Trust, point the public hostname at `http://server:8787`, and put its token in `.env`.
+If eCatholic manages the domain's DNS, ask them to add the `app` subdomain record, or use another hostname
+and set `PUBLIC_URL` / `API_BASE_URL` to match.
+
+Generate secrets with `openssl rand -hex 32` for `ROSTER_SYNC_TOKEN` and a long `ADMIN_PASSWORD`.
+
+Local development: `npm install && npm run dev`, then `npm test` (uses synthetic members and throwaway certificates).
+
+### 3. Membership repo
+
+In **CathedralKnights-Membership** set the `ROSTER_SYNC_TOKEN` secret (same value as the server) and the
+`SERVER_URL` variable. Replace the sample rows with the real roster and push. See that repo's README.
+
+### 4. iOS app
+
+```sh
+brew install xcodegen
+cd ios
+cp Config/Local.xcconfig.example Config/Local.xcconfig   # your DEVELOPMENT_TEAM (git-ignored)
+xcodegen generate && open CathedralKnights.xcodeproj
+```
+
+Minimum iOS 17, so older phones in the council still work.
+
+### 5. Tap to Join (App Clip)
+
+1. In App Store Connect, add an **App Clip experience** for `https://app.cathedralknights.church/join`
+   (title *Join the Cathedral Knights*, action *Open*).
+2. Write NFC tags with `https://app.cathedralknights.church/join?src=nfc` and print QR codes for
+   `…/join?src=qr` for the narthex, the parish ministry fair and the breakfast tables. Officers can also pull
+   up the QR code in the app's **Join** tab and show it to the man in front of them.
+3. Requests show up in **/admin** (with CSV export) and, if `JOIN_WEBHOOK_URL` is set, get posted there too.
+   That can be a Home Assistant webhook, Zapier or n8n flow that emails the membership director.
+
+### 6. On the website
+
+Add a **Get the App** button and an **Add your card to Apple Wallet** link (`https://app.cathedralknights.church/card`)
+to the `/membership-card` page, whose paper-card form is currently closed.
+
+## Notes
+
+- The ICS feed has no per-event URLs, so "View on website" opens the calendar page. Online-meeting links
+  (Google Meet, Zoom, Teams) are found in event descriptions and become **Tap to Join** from 15 minutes before
+  the meeting until it ends.
+- Weekly men's groups are off by default for reminders. Members can switch them on.
+- Messages posted in `/admin` reach every phone with the app. eCatholic's own "Stay Connected" email/text
+  groups are separate and still work.

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>News</title><link>https://example.test</link>
+<item><title>December Knight of the Month announced</title><link>https://example.test/news/knight</link><guid isPermaLink="false">https://example.test/news/knight</guid>
+<pubDate>Thu, 19 Nov 2026 06:00:00 GMT</pubDate><dc:date>2026-11-19T06:00:00Z</dc:date>
+<description>&lt;div style="text-align:center"&gt;&lt;img src="/pictures/2026/11/sample.png" width="476"&gt;&lt;/div&gt;&lt;p&gt;Brother Knight Sample has been chosen!&lt;/p&gt;</description></item>
+</channel></rss>

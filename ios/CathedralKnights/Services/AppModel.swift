@@ -1,0 +1,149 @@
+import Foundation
+import Observation
+import PassKit
+import SwiftUI
+
+enum AppTab: Hashable { case home, calendar, messages, card, join }
+
+@MainActor
+@Observable
+final class AppModel {
+    // Content
+    var config: CouncilConfig?
+    var events: [CalendarEvent] = []
+    var news: [NewsItem] = []
+    var messages: [CouncilMessage] = []
+    var lastError: String?
+    var isRefreshing = false
+
+    // Member
+    private(set) var token: String?
+    private(set) var member: MemberProfile?
+    var duesMessage: String?
+
+    // Navigation
+    var selectedTab: AppTab = .home
+    var focusedMessageID: Int?
+
+    var reminderPrefs = ReminderPreferences.load() {
+        didSet {
+            reminderPrefs.save()
+            Task { await ReminderScheduler.reschedule(events: events, prefs: reminderPrefs) }
+        }
+    }
+
+    var api: APIClient { APIClient(token: token) }
+    var isSignedIn: Bool { token != nil && member != nil }
+
+    var passTypeIdentifier: String {
+        Bundle.main.object(forInfoDictionaryKey: "CKPassTypeIdentifier") as? String ?? ""
+    }
+
+    init() {
+        token = Keychain.data(for: "session").flatMap { String(data: $0, encoding: .utf8) }
+        member = Keychain.data(for: "member").flatMap { try? APIClient.decoder.decode(MemberProfile.self, from: $0) }
+    }
+
+    // MARK: Content
+
+    func refreshAll() async {
+        isRefreshing = true
+        defer { isRefreshing = false }
+        let client = api
+        async let c = try? client.config()
+        async let e = try? client.events()
+        async let n = try? client.news()
+        async let m = try? client.messages()
+        let (cfg, ev, nw, msg) = await (c, e, n, m)
+        if let cfg { config = cfg }
+        if let ev { events = ev.events }
+        if let nw { news = nw }
+        if let msg { messages = msg }
+        lastError = (ev == nil && msg == nil) ? APIError.offline.localizedDescription : nil
+        if ev != nil { await ReminderScheduler.reschedule(events: events, prefs: reminderPrefs) }
+        if token != nil { await refreshMember() }
+    }
+
+    /// Used by background refresh to keep reminders current even if the app isn't opened.
+    func refreshEventsAndReminders() async {
+        guard let ev = try? await api.events() else { return }
+        events = ev.events
+        await ReminderScheduler.reschedule(events: events, prefs: reminderPrefs)
+    }
+
+    var upcomingEvents: [CalendarEvent] { events.filter { $0.end >= .now } }
+    var nextEvent: CalendarEvent? { upcomingEvents.first }
+    var joinableMeeting: CalendarEvent? { events.first { $0.isJoinable() } }
+
+    // MARK: Unread messages
+
+    var lastSeenMessageID = UserDefaults.standard.integer(forKey: "lastSeenMessageID")
+    var unreadMessages: Int { messages.filter { $0.id > lastSeenMessageID }.count }
+
+    func markMessagesRead() {
+        guard let newest = messages.map(\.id).max(), newest > lastSeenMessageID else { return }
+        lastSeenMessageID = newest
+        UserDefaults.standard.set(newest, forKey: "lastSeenMessageID")
+    }
+
+    func togglePinned(_ event: CalendarEvent) {
+        if reminderPrefs.pinnedEventUIDs.contains(event.uid) { reminderPrefs.pinnedEventUIDs.remove(event.uid) }
+        else { reminderPrefs.pinnedEventUIDs.insert(event.uid) }
+    }
+
+    // MARK: Member
+
+    func signIn(memberNumber: String, lastName: String) async throws {
+        let res = try await APIClient().verify(memberNumber: memberNumber.filter(\.isNumber), lastName: lastName)
+        store(token: res.token, member: res.member)
+        duesMessage = nil
+        await PushRegistration.shared.sendTokenIfNeeded(api: api)
+    }
+
+    func refreshMember() async {
+        do {
+            let me = try await api.me()
+            store(token: token, member: me.member)
+            duesMessage = me.duesMessage
+        } catch let error as APIError where error.isUnauthorized {
+            signOutLocally()
+        } catch {
+            // Offline: keep the cached profile so the card still shows.
+        }
+    }
+
+    func signOut() async {
+        await api.signOut()
+        signOutLocally()
+    }
+
+    private func signOutLocally() {
+        store(token: nil, member: nil)
+        duesMessage = nil
+    }
+
+    private func store(token: String?, member: MemberProfile?) {
+        self.token = token
+        self.member = member
+        Keychain.set(token.map { Data($0.utf8) }, for: "session")
+        Keychain.set(member.flatMap { try? APIClient.encoder.encode($0) }, for: "member")
+    }
+
+    // MARK: Wallet
+
+    /// Passes for this council already in the member's Wallet.
+    func walletPasses() -> [PKPass] {
+        guard PKPassLibrary.isPassLibraryAvailable() else { return [] }
+        return PKPassLibrary().passes().filter { $0.passTypeIdentifier == passTypeIdentifier }
+    }
+
+    /// Downloads the member's signed card(s): Council for everyone, plus Assembly for 4th degree.
+    func downloadPasses() async throws -> [PKPass] {
+        guard let member else { return [] }
+        var out: [PKPass] = []
+        for kind in member.passes {
+            out.append(try PKPass(data: try await api.passData(kind)))
+        }
+        return out
+    }
+}

@@ -1,0 +1,17 @@
+.DS_Store
+# Server
+server/node_modules/
+server/dist/
+server/data/
+server/secrets/
+server/.env
+*.pem
+*.p8
+*.p12
+*.cer
+# iOS
+ios/CathedralKnights.xcodeproj/
+ios/Config/Local.xcconfig
+xcuserdata/
+DerivedData/
+*.xcuserstate
