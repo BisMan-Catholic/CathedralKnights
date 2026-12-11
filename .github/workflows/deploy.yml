@@ -1,0 +1,106 @@
+name: Deploy server
+
+# Deploys server/ to Cloudflare Workers (council account) on every push to main that touches it.
+#
+# Settings → Secrets and variables → Actions
+#   Variables: CLOUDFLARE_ACCOUNT_ID, D1_DATABASE_ID, WALLET_MTLS_CERT_ID (after "Upload Wallet certificate")
+#   Secrets:   CLOUDFLARE_API_TOKEN, APPLE_TEAM_ID, PASS_SIGNER_CERT, PASS_SIGNER_KEY, APPLE_WWDR_CERT,
+#              APNS_KEY_ID, APNS_KEY, ADMIN_PASSWORD, ROSTER_SYNC_TOKEN, JOIN_WEBHOOK_URL (optional)
+# Secrets are copied into the Worker on every deploy, so GitHub is the one place to change them.
+
+on:
+  push:
+    branches: [main]
+    paths: [server/**, .github/workflows/deploy.yml]
+  workflow_dispatch:
+    inputs:
+      upload_wallet_cert:
+        description: "Upload the Pass Type ID certificate as an mTLS certificate (one time) and print its id"
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-server
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npm test
+
+      - name: Fill in account-specific IDs
+        env:
+          D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
+          WALLET_MTLS_CERT_ID: ${{ vars.WALLET_MTLS_CERT_ID }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Add the CLOUDFLARE_API_TOKEN secret"; exit 1; }
+          test -n "$D1_DATABASE_ID" || { echo "::error::Add the D1_DATABASE_ID variable"; exit 1; }
+          sed -i "s/REPLACE_WITH_D1_DATABASE_ID/$D1_DATABASE_ID/" wrangler.toml
+          if [ -n "$WALLET_MTLS_CERT_ID" ]; then
+            printf '\n[[mtls_certificates]]\nbinding = "WALLET_MTLS"\ncertificate_id = "%s"\n' "$WALLET_MTLS_CERT_ID" >> wrangler.toml
+          fi
+
+      - name: Upload Wallet certificate (one time)
+        if: inputs.upload_wallet_cert
+        env:
+          PASS_SIGNER_CERT: ${{ secrets.PASS_SIGNER_CERT }}
+          PASS_SIGNER_KEY: ${{ secrets.PASS_SIGNER_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$PASS_SIGNER_CERT" > /tmp/cert.pem
+          printf '%s\n' "$PASS_SIGNER_KEY" > /tmp/key.pem
+          npx wrangler mtls-certificate upload --cert /tmp/cert.pem --key /tmp/key.pem --name cathedralknights-pass | tee /tmp/mtls.txt
+          rm -f /tmp/cert.pem /tmp/key.pem
+          echo "### Set the WALLET_MTLS_CERT_ID variable to the ID above, then re-run Deploy" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Apply database migrations
+        run: npx wrangler d1 migrations apply cathedralknights --remote
+
+      - name: Deploy Worker
+        run: npx wrangler deploy
+
+      - name: Copy secrets into the Worker
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          PASS_SIGNER_CERT: ${{ secrets.PASS_SIGNER_CERT }}
+          PASS_SIGNER_KEY: ${{ secrets.PASS_SIGNER_KEY }}
+          APPLE_WWDR_CERT: ${{ secrets.APPLE_WWDR_CERT }}
+          APNS_KEY_ID: ${{ secrets.APNS_KEY_ID }}
+          APNS_KEY: ${{ secrets.APNS_KEY }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          ROSTER_SYNC_TOKEN: ${{ secrets.ROSTER_SYNC_TOKEN }}
+          JOIN_WEBHOOK_URL: ${{ secrets.JOIN_WEBHOOK_URL }}
+        run: |
+          umask 077
+          node -e '
+            const names = ["APPLE_TEAM_ID","PASS_SIGNER_CERT","PASS_SIGNER_KEY","APPLE_WWDR_CERT","APNS_KEY_ID","APNS_KEY","ADMIN_PASSWORD","ROSTER_SYNC_TOKEN","JOIN_WEBHOOK_URL"];
+            const out = Object.fromEntries(names.filter(n => process.env[n]).map(n => [n, process.env[n]]));
+            require("fs").writeFileSync("/tmp/secrets.json", JSON.stringify(out));
+            console.log("secrets:", Object.keys(out).join(", ") || "(none)");'
+          npx wrangler secret bulk /tmp/secrets.json
+          rm -f /tmp/secrets.json
+
+      - name: Smoke test
+        run: |
+          sleep 5
+          curl -fsS https://app.cathedralknights.workers.dev/healthz
+          curl -fsS https://app.cathedralknights.workers.dev/api/config | head -c 300

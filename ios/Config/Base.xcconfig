@@ -2,7 +2,7 @@
 APP_BUNDLE_ID = com.bismancatholic.cathedralknights
 PASS_TYPE_IDENTIFIER = pass.com.bismancatholic.cathedralknights
 // "/$()/" keeps xcconfig from treating // as a comment.
-API_BASE_URL = https:/$()/app.cathedralknights.church
-API_HOST = app.cathedralknights.church
+API_BASE_URL = https:/$()/app.cathedralknights.workers.dev
+API_HOST = app.cathedralknights.workers.dev
 
 #include? "Local.xcconfig"

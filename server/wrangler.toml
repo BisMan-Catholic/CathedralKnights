@@ -1,28 +1,25 @@
 # Cloudflare Workers deployment. Secrets (certificates, keys, passwords) are set with
 # `wrangler secret put NAME`, never in this file. See README › Deploy to Cloudflare.
-name = "cathedralknights"
+name = "app"   # → https://app.cathedralknights.workers.dev
 main = "src/worker.ts"
 compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat"]
 
-# Serve on the council's domain (zone must be in the same Cloudflare account).
-routes = [{ pattern = "app.cathedralknights.church", custom_domain = true }]
+workers_dev = true
+# To serve on the council's domain later (the domain must be in this same Cloudflare account):
+# routes = [{ pattern = "app.cathedralknights.church", custom_domain = true }]
 
 [[d1_databases]]
 binding = "DB"
-database_name = "cathedralknights"
+database_name = "app"   # → https://app.cathedralknights.workers.dev
 database_id = "REPLACE_WITH_D1_DATABASE_ID"
 migrations_dir = "migrations"
 
-# Pass Type ID certificate for Wallet update pushes:
-#   wrangler mtls-certificate upload --cert pass-cert.pem --key pass-key.pem --name cathedralknights-pass
-# then put the returned id here and uncomment.
-# [[mtls_certificates]]
-# binding = "WALLET_MTLS"
-# certificate_id = "REPLACE_WITH_MTLS_CERTIFICATE_ID"
+# The D1 id and the Wallet mTLS certificate binding are filled in at deploy time from GitHub
+# variables (D1_DATABASE_ID, WALLET_MTLS_CERT_ID); see .github/workflows/deploy.yml.
 
 [vars]
-PUBLIC_URL = "https://app.cathedralknights.church"
+PUBLIC_URL = "https://app.cathedralknights.workers.dev"
 COUNCIL_TIME_ZONE = "America/Chicago"
 APP_BUNDLE_ID = "com.bismancatholic.cathedralknights"
 APP_CLIP_BUNDLE_ID = "com.bismancatholic.cathedralknights.Clip"

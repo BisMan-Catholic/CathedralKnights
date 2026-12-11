@@ -74,33 +74,28 @@ If you use different identifiers, change them in `ios/Config/Base.xcconfig` and 
 
 ### 2. Server on Cloudflare Workers (recommended)
 
-Free for a council this size, nothing to keep running at home. The domain's DNS must be in the same
-Cloudflare account. From `server/`:
+The server runs in the council's own Cloudflare account at **https://app.cathedralknights.workers.dev**,
+free for a council this size, and GitHub deploys it (`.github/workflows/deploy.yml`) on every push to `main`
+that touches `server/`. The website's DNS stays with eCatholic.
 
-```sh
-npm install
-npx wrangler login
-npx wrangler d1 create cathedralknights           # paste the database_id into wrangler.toml
-npm run cf:migrate                                # create the tables in D1
+One-time setup, in **GitHub › Settings › Secrets and variables › Actions**:
 
-# Secrets (paste the file contents / values when prompted; never commit them)
-npx wrangler secret put APPLE_TEAM_ID
-npx wrangler secret put PASS_SIGNER_CERT          # pass-cert.pem
-npx wrangler secret put PASS_SIGNER_KEY           # pass-key.pem
-npx wrangler secret put APPLE_WWDR_CERT           # AppleWWDRCAG4.pem
-npx wrangler secret put APNS_KEY_ID
-npx wrangler secret put APNS_KEY                  # AuthKey_XXXXXXXXXX.p8
-npx wrangler secret put ADMIN_PASSWORD
-npx wrangler secret put ROSTER_SYNC_TOKEN         # openssl rand -hex 32
+| Kind | Name | Value |
+|---|---|---|
+| Variable | `CLOUDFLARE_ACCOUNT_ID` | the council's Cloudflare account ID |
+| Variable | `D1_DATABASE_ID` | ID of the `cathedralknights` D1 database |
+| Secret | `CLOUDFLARE_API_TOKEN` | token limited to the council account (Workers, D1, SSL and Certificates) |
+| Secret | `APPLE_TEAM_ID` | your Team ID |
+| Secret | `PASS_SIGNER_CERT` / `PASS_SIGNER_KEY` / `APPLE_WWDR_CERT` | contents of `pass-cert.pem`, `pass-key.pem`, `AppleWWDRCAG4.pem` |
+| Secret | `APNS_KEY_ID` / `APNS_KEY` | APNs Key ID and the contents of the `.p8` file |
+| Secret | `ADMIN_PASSWORD` / `ROSTER_SYNC_TOKEN` | `openssl rand -hex 32` for each |
 
-# Pass certificate for Wallet update pushes, then uncomment [[mtls_certificates]] in wrangler.toml
-npx wrangler mtls-certificate upload --cert pass-cert.pem --key pass-key.pem --name cathedralknights-pass
+Then run **Actions › Deploy server › Run workflow** with *Upload the Pass Type ID certificate* ticked once,
+set the `WALLET_MTLS_CERT_ID` variable to the ID it prints, and run it again. That lets the server push card
+updates to Wallet. As a backup, the app also refreshes the cards already in Wallet each time it opens.
 
-npm run cf:deploy                                 # live at https://app.cathedralknights.church
-```
-
-Wallet update pushes go out through the mTLS certificate binding. As a backup, the app also refreshes the
-cards already in Wallet each time it opens (at most every 6 hours, and right after dues change).
+To move to `app.cathedralknights.church` later, the domain has to be in the same Cloudflare account; then
+uncomment `routes` in `server/wrangler.toml` and change `PUBLIC_URL` and `ios/Config/Base.xcconfig`.
 
 Local test in the real Workers runtime: put test values in `server/.dev.vars` (git-ignored), then
 `npx wrangler d1 migrations apply cathedralknights --local && npm run cf:dev`.
