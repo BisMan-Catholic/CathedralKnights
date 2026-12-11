@@ -1,11 +1,9 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
 import { config } from "../config.js";
 import { type DB, now } from "../db.js";
 import { type Member, cardValidUntil, displayName, duesCurrent, getMember } from "../roster.js";
 import { isoWithOffset } from "../util/time.js";
+import { PASS_ASSETS } from "./assets.generated.js";
 import { buildPkpass, type Signer } from "./pkpass.js";
 
 export type PassKind = "council" | "assembly";
@@ -47,10 +45,8 @@ interface PassRow {
 }
 
 /** Returns the stored pass row for this member + kind, creating it on first issue. */
-export function ensurePassRow(db: DB, memberNumber: string, kind: PassKind): PassRow {
-  const existing = db.prepare("SELECT * FROM passes WHERE member_number = ? AND kind = ?").get(memberNumber, kind) as
-    | PassRow
-    | undefined;
+export async function ensurePassRow(db: DB, memberNumber: string, kind: PassKind): Promise<PassRow> {
+  const existing = await db.get<PassRow>("SELECT * FROM passes WHERE member_number = ? AND kind = ?", memberNumber, kind);
   if (existing) return existing;
   const row: PassRow = {
     serial: randomUUID(),
@@ -59,13 +55,13 @@ export function ensurePassRow(db: DB, memberNumber: string, kind: PassKind): Pas
     auth_token: randomBytes(24).toString("base64url"),
     updated_at: now(),
   };
-  db.prepare("INSERT INTO passes (serial, member_number, kind, auth_token, updated_at) VALUES (?, ?, ?, ?, ?)").run(
+  await db.run("INSERT INTO passes (serial, member_number, kind, auth_token, updated_at) VALUES (?, ?, ?, ?, ?)",
     row.serial, row.member_number, row.kind, row.auth_token, row.updated_at);
   return row;
 }
 
-export function getPassRow(db: DB, serial: string): PassRow | undefined {
-  return db.prepare("SELECT * FROM passes WHERE serial = ?").get(serial) as PassRow | undefined;
+export function getPassRow(db: DB, serial: string): Promise<PassRow | undefined> {
+  return db.get<PassRow>("SELECT * FROM passes WHERE serial = ?", serial);
 }
 
 export function verificationUrl(serial: string): string {
@@ -142,16 +138,13 @@ export function buildPassJson(m: Member, kind: PassKind, row: Pick<PassRow, "ser
   return pass;
 }
 
-const ASSET_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "assets", "passes");
-
-/** Loads pass images: assets/passes/<kind>/ overrides assets/passes/shared/. */
-export function loadImages(kind: PassKind, root = ASSET_ROOT): Record<string, Uint8Array> {
+/** Pass images: assets/passes/<kind>/ overrides assets/passes/shared/ (bundled by `npm run assets`). */
+export function loadImages(kind: PassKind, assets = PASS_ASSETS): Record<string, Uint8Array> {
   const images: Record<string, Uint8Array> = {};
-  for (const dir of [join(root, "shared"), join(root, kind)]) {
-    if (!existsSync(dir)) continue;
-    for (const f of readdirSync(dir)) if (f.endsWith(".png")) images[f] = readFileSync(join(dir, f));
+  for (const set of [assets.shared ?? {}, assets[kind] ?? {}]) {
+    for (const [name, b64] of Object.entries(set)) images[name] = Uint8Array.from(Buffer.from(b64, "base64"));
   }
-  if (!images["icon.png"]) throw new Error(`Pass assets missing icon.png in ${root}/shared or ${root}/${kind}`);
+  if (!images["icon.png"]) throw new Error(`Pass assets missing icon.png for ${kind}`);
   return images;
 }
 
@@ -162,10 +155,10 @@ export function signerFromConfig(): Signer {
 }
 
 /** Builds a signed .pkpass for a stored pass serial. */
-export function renderPass(db: DB, serial: string, signer = signerFromConfig()): { bytes: Uint8Array; updatedAt: number } | undefined {
-  const row = getPassRow(db, serial);
+export async function renderPass(db: DB, serial: string, signer = signerFromConfig()): Promise<{ bytes: Uint8Array; updatedAt: number } | undefined> {
+  const row = await getPassRow(db, serial);
   if (!row) return undefined;
-  const m = getMember(db, row.member_number);
+  const m = await getMember(db, row.member_number);
   if (!m) return undefined;
   const bytes = buildPkpass({ pass: buildPassJson(m, row.kind, row), images: loadImages(row.kind) }, signer);
   return { bytes, updatedAt: row.updated_at };

@@ -24,6 +24,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Workers bundle builds
+        run: npx wrangler deploy --dry-run --outdir /tmp/worker-build
       - run: docker build -t cathedralknights-server .
 
   ios:

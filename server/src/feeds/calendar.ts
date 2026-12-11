@@ -1,7 +1,10 @@
-import rrulePkg from "rrule";
+import * as rruleNs from "rrule";
 import { zonedToUtc } from "../util/time.js";
 
-const { rrulestr } = rrulePkg as unknown as typeof import("rrule");
+// rrule ships CommonJS for Node and ESM for bundlers; take rrulestr from whichever shape we get.
+type RRuleModule = typeof import("rrule");
+const rruleMod = ((rruleNs as unknown as { default?: RRuleModule }).default ?? rruleNs) as RRuleModule;
+const rrulestr = rruleMod.rrulestr ?? (rruleNs as RRuleModule).rrulestr;
 
 /**
  * Turns the eCatholic iCalendar feed (cathedralknights.church/icalendar1.ics) into a

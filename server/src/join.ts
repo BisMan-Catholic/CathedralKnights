@@ -16,25 +16,25 @@ export const JoinSchema = z.object({
 export type JoinRequest = z.infer<typeof JoinSchema>;
 
 export async function recordJoin(db: DB, j: JoinRequest): Promise<number> {
-  const r = db
-    .prepare(`INSERT INTO join_requests (first_name, middle_initial, last_name, email, phone, parish, transferring, comments, source, created_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    .run(j.firstName, j.middleInitial, j.lastName, j.email, j.phone, j.parish, j.transferring ? 1 : 0, j.comments, j.source, now());
-  const id = Number(r.lastInsertRowid);
+  const r = await db.run(
+    `INSERT INTO join_requests (first_name, middle_initial, last_name, email, phone, parish, transferring, comments, source, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    j.firstName, j.middleInitial, j.lastName, j.email, j.phone, j.parish, j.transferring ? 1 : 0, j.comments, j.source, now());
+  const id = r.lastRowId;
   if (config.joinWebhookUrl) {
-    // Fire-and-forget so a slow webhook never blocks the prospect.
-    fetch(config.joinWebhookUrl, {
+    // Short timeout so a slow webhook never holds up the prospect; failures are only logged.
+    await fetch(config.joinWebhookUrl, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ type: "join_request", id, council: config.council.number, ...j, submittedAt: new Date().toISOString() }),
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(5_000),
     }).catch((e) => console.warn("join webhook failed:", e));
   }
   return id;
 }
 
-export function joinRequestsCsv(db: DB): string {
-  const rows = db.prepare("SELECT * FROM join_requests ORDER BY created_at DESC").all() as Record<string, unknown>[];
+export async function joinRequestsCsv(db: DB): Promise<string> {
+  const rows = await db.all("SELECT * FROM join_requests ORDER BY created_at DESC");
   const cols = ["id", "created_at", "status", "source", "first_name", "middle_initial", "last_name", "email", "phone", "parish", "transferring", "comments"];
   const q = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   return [

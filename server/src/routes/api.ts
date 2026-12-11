@@ -11,9 +11,11 @@ import {
   cardValidUntil, createSession, currentDuesYear, deleteSession, displayName, duesCurrent, memberForSession, verifyMember, type Member,
 } from "../roster.js";
 import { rateLimiter } from "../util/cache.js";
+import type { ApnsTransport } from "../push/apns.js";
 
 export interface Deps {
   db: DB;
+  apns: ApnsTransport;
   fetchText: (url: string) => Promise<string>;
 }
 
@@ -42,11 +44,12 @@ export function duesMessage(m: Member): string {
 }
 
 /** Builds a signed .pkpasses bundle (several passes at once) or a single .pkpass. */
-export function passesForMember(db: DB, m: Member, kinds: PassKind[]): { body: Uint8Array; contentType: string; filename: string } {
-  const built = kinds.map((k) => {
-    const row = ensurePassRow(db, m.memberNumber, k);
-    return { kind: k, bytes: renderPass(db, row.serial)!.bytes };
-  });
+export async function passesForMember(db: DB, m: Member, kinds: PassKind[]): Promise<{ body: Uint8Array; contentType: string; filename: string }> {
+  const built: { kind: PassKind; bytes: Uint8Array }[] = [];
+  for (const k of kinds) {
+    const row = await ensurePassRow(db, m.memberNumber, k);
+    built.push({ kind: k, bytes: (await renderPass(db, row.serial))!.bytes });
+  }
   if (built.length === 1) {
     return { body: built[0].bytes, contentType: "application/vnd.apple.pkpass", filename: `KofC-${built[0].kind}.pkpass` };
   }
@@ -95,8 +98,8 @@ export function apiRoutes({ db, fetchText }: Deps) {
     }
   });
 
-  api.get("/messages", (c) => {
-    const rows = db.prepare("SELECT id, title, body, link, author, created_at FROM messages ORDER BY created_at DESC LIMIT 100").all() as Record<string, unknown>[];
+  api.get("/messages", async (c) => {
+    const rows = await db.all("SELECT id, title, body, link, author, created_at FROM messages ORDER BY created_at DESC LIMIT 100");
     return c.json({
       messages: rows.map((r) => ({ id: Number(r.id), title: r.title, body: r.body, link: r.link ?? null, author: r.author ?? null, postedAt: new Date(Number(r.created_at) * 1000).toISOString() })),
     });
@@ -108,34 +111,34 @@ export function apiRoutes({ db, fetchText }: Deps) {
     if (!signInLimit(clientIp((n) => c.req.header(n)))) return c.json({ error: "rate_limited", message: "Too many tries. Please wait 15 minutes." }, 429);
     const parsed = z.object({ memberNumber: z.string().min(5).max(12), lastName: z.string().min(1).max(60) }).safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json({ error: "invalid", message: "Enter your member number and last name." }, 400);
-    const out = verifyMember(db, parsed.data.memberNumber, parsed.data.lastName);
+    const out = await verifyMember(db, parsed.data.memberNumber, parsed.data.lastName);
     if (!out.ok) {
       if (out.reason === "dues_unpaid" && out.member) {
         return c.json({ error: "dues_unpaid", message: duesMessage(out.member), duesUrl: config.links.dues, duesPaidThrough: out.member.duesPaidThrough }, 402);
       }
       return c.json({ error: "not_found", message: "We couldn't match that member number and last name to the Council roster. Contact the Financial Secretary if you think this is wrong." }, 404);
     }
-    return c.json({ token: createSession(db, out.member.memberNumber), member: memberJson(out.member) });
+    return c.json({ token: await createSession(db, out.member.memberNumber), member: memberJson(out.member) });
   });
 
   const authed = (c: { req: { header: (n: string) => string | undefined } }) =>
     memberForSession(db, c.req.header("authorization")?.replace(/^Bearer\s+/i, ""));
 
-  api.get("/members/me", (c) => {
-    const m = authed(c);
+  api.get("/members/me", async (c) => {
+    const m = await authed(c);
     if (!m) return c.json({ error: "unauthorized" }, 401);
     return c.json({ member: memberJson(m), duesMessage: duesCurrent(m) ? null : duesMessage(m) });
   });
 
-  api.delete("/members/session", (c) => {
+  api.delete("/members/session", async (c) => {
     const token = c.req.header("authorization")?.replace(/^Bearer\s+/i, "");
-    if (token) deleteSession(db, token);
+    if (token) await deleteSession(db, token);
     return c.body(null, 204);
   });
 
   /** kind = council | assembly | all */
-  api.get("/members/passes/:kind", (c) => {
-    const m = authed(c);
+  api.get("/members/passes/:kind", async (c) => {
+    const m = await authed(c);
     if (!m) return c.json({ error: "unauthorized" }, 401);
     if (!walletConfigured()) return c.json({ error: "wallet_not_configured" }, 503);
     if (!duesCurrent(m)) return c.json({ error: "dues_unpaid", message: duesMessage(m), duesUrl: config.links.dues }, 402);
@@ -143,7 +146,7 @@ export function apiRoutes({ db, fetchText }: Deps) {
     const kindParam = c.req.param("kind").replace(/\.pkpass(es)?$/, "");
     const kinds = kindParam === "all" ? available : available.filter((k) => k === kindParam);
     if (!kinds.length) return c.json({ error: "not_available" }, 404);
-    const out = passesForMember(db, m, kinds);
+    const out = await passesForMember(db, m, kinds);
     return c.body(out.body as unknown as ArrayBuffer, 200, {
       "content-type": out.contentType,
       "content-disposition": `attachment; filename="${out.filename}"`,
@@ -157,11 +160,11 @@ export function apiRoutes({ db, fetchText }: Deps) {
     const parsed = z.object({ token: z.string().regex(/^[0-9a-fA-F]{64,200}$/), environment: z.enum(["production", "sandbox"]).default("production") })
       .safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json({ error: "invalid" }, 400);
-    const m = authed(c);
-    db.prepare(`INSERT INTO app_devices (token, member_number, environment, updated_at) VALUES (?, ?, ?, ?)
+    const m = await authed(c);
+    await db.run(`INSERT INTO app_devices (token, member_number, environment, updated_at) VALUES (?, ?, ?, ?)
                 ON CONFLICT(token) DO UPDATE SET member_number = COALESCE(excluded.member_number, app_devices.member_number),
-                environment = excluded.environment, updated_at = excluded.updated_at`)
-      .run(parsed.data.token.toLowerCase(), m?.memberNumber ?? null, parsed.data.environment, now());
+                environment = excluded.environment, updated_at = excluded.updated_at`,
+      parsed.data.token.toLowerCase(), m?.memberNumber ?? null, parsed.data.environment, now());
     return c.body(null, 204);
   });
 

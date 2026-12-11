@@ -154,13 +154,13 @@ function rowToMember(r: Record<string, unknown>): Member {
   };
 }
 
-export function getMember(db: DB, memberNumber: string): Member | undefined {
-  const r = db.prepare("SELECT * FROM members WHERE member_number = ?").get(memberNumber);
-  return r ? rowToMember(r as Record<string, unknown>) : undefined;
+export async function getMember(db: DB, memberNumber: string): Promise<Member | undefined> {
+  const r = await db.get("SELECT * FROM members WHERE member_number = ?", memberNumber);
+  return r ? rowToMember(r) : undefined;
 }
 
-export function listMembers(db: DB): Member[] {
-  return (db.prepare("SELECT * FROM members ORDER BY last_name, first_name").all() as Record<string, unknown>[]).map(rowToMember);
+export async function listMembers(db: DB): Promise<Member[]> {
+  return (await db.all("SELECT * FROM members ORDER BY last_name, first_name")).map(rowToMember);
 }
 
 export interface SyncResult {
@@ -174,53 +174,47 @@ export interface SyncResult {
 const cardKey = (m: Member) =>
   JSON.stringify([m.firstName, m.middleInitial, m.lastName, m.suffix, m.degree, m.councilNumber, m.assemblyNumber, m.duesPaidThrough, m.active]);
 
+const UPSERT = `
+  INSERT INTO members (member_number, first_name, middle_initial, last_name, suffix, degree,
+                       council_number, assembly_number, dues_paid_through, active, updated_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(member_number) DO UPDATE SET
+    first_name=excluded.first_name, middle_initial=excluded.middle_initial, last_name=excluded.last_name,
+    suffix=excluded.suffix, degree=excluded.degree, council_number=excluded.council_number,
+    assembly_number=excluded.assembly_number, dues_paid_through=excluded.dues_paid_through,
+    active=excluded.active, updated_at=excluded.updated_at`;
+
 /**
- * Replaces the members table with the roster. Members missing from the roster are
- * marked inactive (not deleted) so their issued passes can be updated to show it.
+ * Replaces the members table with the roster, in one transaction. Members missing from the
+ * roster are marked inactive (not deleted) so their issued passes can be updated to show it.
  */
-export function syncRoster(db: DB, members: Member[]): SyncResult {
-  const existing = new Map(listMembers(db).map((m) => [m.memberNumber, m]));
+export async function syncRoster(db: DB, members: Member[]): Promise<SyncResult> {
+  const existing = new Map((await listMembers(db)).map((m) => [m.memberNumber, m]));
   const result: SyncResult = { added: 0, updated: 0, removed: 0, changed: [] };
-  const upsert = db.prepare(`
-    INSERT INTO members (member_number, first_name, middle_initial, last_name, suffix, degree,
-                         council_number, assembly_number, dues_paid_through, active, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(member_number) DO UPDATE SET
-      first_name=excluded.first_name, middle_initial=excluded.middle_initial, last_name=excluded.last_name,
-      suffix=excluded.suffix, degree=excluded.degree, council_number=excluded.council_number,
-      assembly_number=excluded.assembly_number, dues_paid_through=excluded.dues_paid_through,
-      active=excluded.active, updated_at=excluded.updated_at`);
   const ts = now();
-  db.exec("BEGIN");
-  try {
-    for (const m of members) {
-      const prev = existing.get(m.memberNumber);
-      if (!prev) result.added++;
-      else if (cardKey(prev) !== cardKey(m)) {
-        result.updated++;
-        result.changed.push(m.memberNumber);
-      }
-      upsert.run(m.memberNumber, m.firstName, m.middleInitial, m.lastName, m.suffix, m.degree,
-        m.councilNumber, m.assemblyNumber, m.duesPaidThrough, m.active ? 1 : 0, ts);
-      existing.delete(m.memberNumber);
+  const stmts: [string, (string | number | null)[]][] = [];
+  for (const m of members) {
+    const prev = existing.get(m.memberNumber);
+    if (!prev) result.added++;
+    else if (cardKey(prev) !== cardKey(m)) {
+      result.updated++;
+      result.changed.push(m.memberNumber);
     }
-    const deactivate = db.prepare("UPDATE members SET active = 0, updated_at = ? WHERE member_number = ?");
-    for (const gone of existing.values()) {
-      if (gone.active) {
-        deactivate.run(ts, gone.memberNumber);
-        result.removed++;
-        result.changed.push(gone.memberNumber);
-      }
+    if (!prev || cardKey(prev) !== cardKey(m)) {
+      stmts.push([UPSERT, [m.memberNumber, m.firstName, m.middleInitial, m.lastName, m.suffix, m.degree,
+        m.councilNumber, m.assemblyNumber, m.duesPaidThrough, m.active ? 1 : 0, ts]]);
     }
-    if (result.changed.length) {
-      const bump = db.prepare("UPDATE passes SET updated_at = ? WHERE member_number = ?");
-      for (const n of result.changed) bump.run(ts, n);
-    }
-    db.exec("COMMIT");
-  } catch (e) {
-    db.exec("ROLLBACK");
-    throw e;
+    existing.delete(m.memberNumber);
   }
+  for (const gone of existing.values()) {
+    if (gone.active) {
+      stmts.push(["UPDATE members SET active = 0, updated_at = ? WHERE member_number = ?", [ts, gone.memberNumber]]);
+      result.removed++;
+      result.changed.push(gone.memberNumber);
+    }
+  }
+  for (const n of result.changed) stmts.push(["UPDATE passes SET updated_at = ? WHERE member_number = ?", [ts, n]]);
+  await db.batch(stmts);
   return result;
 }
 
@@ -240,28 +234,26 @@ export type VerifyOutcome =
   | { ok: false; reason: "not_found" | "inactive" | "dues_unpaid"; member?: Member };
 
 /** Member number + last name must both match the roster. */
-export function verifyMember(db: DB, memberNumber: string, lastName: string): VerifyOutcome {
-  const m = getMember(db, memberNumber.replace(/\D/g, ""));
+export async function verifyMember(db: DB, memberNumber: string, lastName: string): Promise<VerifyOutcome> {
+  const m = await getMember(db, memberNumber.replace(/\D/g, ""));
   if (!m || !sameText(m.lastName, lastName)) return { ok: false, reason: "not_found" };
   if (!m.active) return { ok: false, reason: "inactive" };
   if (!duesCurrent(m)) return { ok: false, reason: "dues_unpaid", member: m };
   return { ok: true, member: m };
 }
 
-export function createSession(db: DB, memberNumber: string): string {
+export async function createSession(db: DB, memberNumber: string): Promise<string> {
   const token = randomBytes(32).toString("base64url");
-  db.prepare("INSERT INTO sessions (token_hash, member_number, created_at) VALUES (?, ?, ?)").run(sha256(token), memberNumber, now());
+  await db.run("INSERT INTO sessions (token_hash, member_number, created_at) VALUES (?, ?, ?)", sha256(token), memberNumber, now());
   return token;
 }
 
-export function memberForSession(db: DB, token: string | undefined): Member | undefined {
+export async function memberForSession(db: DB, token: string | undefined): Promise<Member | undefined> {
   if (!token) return undefined;
-  const r = db.prepare("SELECT member_number FROM sessions WHERE token_hash = ?").get(sha256(token)) as
-    | { member_number: string }
-    | undefined;
+  const r = await db.get<{ member_number: string }>("SELECT member_number FROM sessions WHERE token_hash = ?", sha256(token));
   return r ? getMember(db, r.member_number) : undefined;
 }
 
-export function deleteSession(db: DB, token: string): void {
-  db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha256(token));
+export async function deleteSession(db: DB, token: string): Promise<void> {
+  await db.run("DELETE FROM sessions WHERE token_hash = ?", sha256(token));
 }

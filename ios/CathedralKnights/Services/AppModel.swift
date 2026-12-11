@@ -105,6 +105,7 @@ final class AppModel {
             let me = try await api.me()
             store(token: token, member: me.member)
             duesMessage = me.duesMessage
+            await refreshWalletCards()
         } catch let error as APIError where error.isUnauthorized {
             signOutLocally()
         } catch {
@@ -135,6 +136,26 @@ final class AppModel {
     func walletPasses() -> [PKPass] {
         guard PKPassLibrary.isPassLibraryAvailable() else { return [] }
         return PKPassLibrary().passes().filter { $0.passTypeIdentifier == passTypeIdentifier }
+    }
+
+    /// Backup for Wallet's own update push: re-downloads the member's cards and replaces the copies
+    /// already in Wallet, at most every 6 hours (and right after dues change). Cards not in Wallet are untouched.
+    func refreshWalletCards(force: Bool = false) async {
+        guard let member, member.duesCurrent, PKPassLibrary.isPassLibraryAvailable() else { return }
+        let key = "walletRefresh-\(member.memberNumber)"
+        let stamp = "\(member.duesPaidThrough)|\(member.degree)|\(member.name)"
+        let defaults = UserDefaults.standard
+        let last = defaults.double(forKey: key + ".at")
+        let changed = defaults.string(forKey: key + ".stamp") != stamp
+        guard force || changed || Date().timeIntervalSince1970 - last > 6 * 3600 else { return }
+        let library = PKPassLibrary()
+        let inWallet = walletPasses()
+        guard !inWallet.isEmpty, let fresh = try? await downloadPasses() else { return }
+        for pass in fresh where inWallet.contains(where: { $0.serialNumber == pass.serialNumber }) {
+            library.replacePass(with: pass)
+        }
+        defaults.set(Date().timeIntervalSince1970, forKey: key + ".at")
+        defaults.set(stamp, forKey: key + ".stamp")
     }
 
     /// Downloads the member's signed card(s): Council for everyone, plus Assembly for 4th degree.

@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { unzipSync, strFromU8 } from "fflate";
 import { createHash } from "node:crypto";
-import { openDb, type DB } from "../src/db.js";
+import type { DB } from "../src/db.js";
+import { openSqlite as openDb } from "../src/platform/node-sqlite.js";
 import { parseRoster, syncRoster, cardValidUntil, duesCurrent, getMember } from "../src/roster.js";
 import { expandCalendar } from "../src/feeds/calendar.js";
 import { parseNews } from "../src/feeds/news.js";
@@ -32,16 +33,16 @@ describe("roster", () => {
     expect(duesCurrent({ ...m, duesPaidThrough: 2027 }, new Date("2027-06-01T00:00:00Z"))).toBe(true);
   });
 
-  it("sync reports changes and deactivates removed members", () => {
+  it("sync reports changes and deactivates removed members", async () => {
     const db = openDb(":memory:");
     const { members } = parseRoster(fx("roster.csv"));
-    expect(syncRoster(db, members).added).toBe(4);
+    expect((await syncRoster(db, members)).added).toBe(4);
     const paid = members.map((m) => (m.memberNumber === "1000001" ? { ...m, duesPaidThrough: 2027 } : m)).filter((m) => m.memberNumber !== "1000002");
-    const r = syncRoster(db, paid);
+    const r = await syncRoster(db, paid);
     expect(r.updated).toBe(1);
     expect(r.removed).toBe(1);
     expect(r.changed.sort()).toEqual(["1000001", "1000002"]);
-    expect(getMember(db, "1000002")?.active).toBe(false);
+    expect((await getMember(db, "1000002"))?.active).toBe(false);
   });
 });
 
@@ -91,7 +92,7 @@ describe("API + Wallet", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(DEC_2026);
     db = openDb(":memory:");
-    app = createApp(db, fetchText);
+    app = createApp(db, { fetchText });
     const res = await app.request("/admin/roster/sync", { method: "POST", headers: { authorization: "Bearer test-sync-token" }, body: fx("roster.csv") });
     expect(res.status).toBe(200);
   });

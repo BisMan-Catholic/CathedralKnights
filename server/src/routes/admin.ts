@@ -4,7 +4,7 @@ import { timingSafeEqual } from "node:crypto";
 import { config } from "../config.js";
 import { type DB, now } from "../db.js";
 import { joinRequestsCsv } from "../join.js";
-import { appPushConfigured, pushPassUpdates, pushToApp } from "../push/apns.js";
+import { appPushConfigured, pushPassUpdates, pushToApp, type ApnsTransport } from "../push/apns.js";
 import { currentDuesYear, duesCurrent, listMembers, parseRoster, syncRoster } from "../roster.js";
 import { esc, page } from "../util/html.js";
 
@@ -15,18 +15,17 @@ const safeEq = (a: string, b: string) => {
 };
 
 /** Pushes Wallet updates for every pass of the given members. */
-async function pushMembers(db: DB, memberNumbers: string[]): Promise<number> {
+async function pushMembers(db: DB, apns: ApnsTransport, memberNumbers: string[]): Promise<number> {
   if (!memberNumbers.length) return 0;
-  const serials = (db
-    .prepare(`SELECT serial FROM passes WHERE member_number IN (${memberNumbers.map(() => "?").join(",")})`)
-    .all(...memberNumbers) as { serial: string }[]).map((r) => r.serial);
-  return pushPassUpdates(db, serials).catch((e) => {
+  const serials = (await db.all<{ serial: string }>(
+    `SELECT serial FROM passes WHERE member_number IN (${memberNumbers.map(() => "?").join(",")})`, ...memberNumbers)).map((r) => r.serial);
+  return pushPassUpdates(db, apns, serials).catch((e) => {
     console.error("wallet push failed", e);
     return 0;
   });
 }
 
-export function adminRoutes(db: DB) {
+export function adminRoutes(db: DB, apns: ApnsTransport) {
   const admin = new Hono();
 
   /**
@@ -39,8 +38,8 @@ export function adminRoutes(db: DB) {
     const { members, errors } = parseRoster(await c.req.text());
     if (errors.length) return c.json({ error: "invalid_roster", errors }, 422);
     if (c.req.query("dryRun")) return c.json({ ok: true, dryRun: true, members: members.length });
-    const result = syncRoster(db, members);
-    const pushed = await pushMembers(db, result.changed);
+    const result = await syncRoster(db, members);
+    const pushed = await pushMembers(db, apns, result.changed);
     return c.json({ ok: true, members: members.length, ...result, changed: result.changed.length, walletPushes: pushed });
   });
 
@@ -50,15 +49,15 @@ export function adminRoutes(db: DB) {
     return basicAuth({ username: config.admin.user, password: config.admin.password })(c, next);
   });
 
-  admin.get("/", (c) => {
-    const members = listMembers(db).filter((m) => m.active);
+  admin.get("/", async (c) => {
+    const members = (await listMembers(db)).filter((m) => m.active);
     const year = currentDuesYear();
     const paid = members.filter((m) => duesCurrent(m)).length;
     const fourth = members.filter((m) => m.degree === 4).length;
-    const passes = (db.prepare("SELECT COUNT(*) n FROM passes").get() as { n: number }).n;
-    const devices = (db.prepare("SELECT COUNT(*) n FROM app_devices").get() as { n: number }).n;
-    const joins = db.prepare("SELECT * FROM join_requests ORDER BY created_at DESC LIMIT 50").all() as Record<string, unknown>[];
-    const msgs = db.prepare("SELECT * FROM messages ORDER BY created_at DESC LIMIT 20").all() as Record<string, unknown>[];
+    const passes = (await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM passes"))?.n ?? 0;
+    const devices = (await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM app_devices"))?.n ?? 0;
+    const joins = await db.all("SELECT * FROM join_requests ORDER BY created_at DESC LIMIT 50");
+    const msgs = await db.all("SELECT * FROM messages ORDER BY created_at DESC LIMIT 20");
     const flash = c.req.query("ok") ? `<div class="card ok">${esc(c.req.query("ok"))}</div>` : "";
     const d = (s: unknown) => new Date(Number(s) * 1000).toLocaleString("en-US", { timeZone: config.council.timeZone, dateStyle: "medium", timeStyle: "short" });
     return c.html(
@@ -109,19 +108,22 @@ export function adminRoutes(db: DB) {
     const body = String(f.body ?? "").trim().slice(0, 2000);
     const link = String(f.link ?? "").trim();
     if (!title || !body) return c.redirect("/admin?ok=Title+and+message+are+required");
-    const r = db.prepare("INSERT INTO messages (title, body, link, author, created_at) VALUES (?, ?, ?, ?, ?)")
-      .run(title, body, /^https?:\/\//.test(link) ? link : null, String(f.author ?? "").trim() || null, now());
+    const r = await db.run("INSERT INTO messages (title, body, link, author, created_at) VALUES (?, ?, ?, ?, ?)",
+      title, body, /^https?:\/\//.test(link) ? link : null, String(f.author ?? "").trim() || null, now());
     let note = "Message posted.";
     if (f.push === "1") {
-      const res = await pushToApp(db, { title, body, data: { messageId: Number(r.lastInsertRowid), kind: "message" } }).catch(() => ({ sent: 0, failed: 0 }));
-      db.prepare("UPDATE messages SET pushed = 1 WHERE id = ?").run(Number(r.lastInsertRowid));
+      const res = await pushToApp(db, apns, { title, body, data: { messageId: r.lastRowId, kind: "message" } }).catch((e) => {
+        console.error("app push failed", e);
+        return { sent: 0, failed: 0 };
+      });
+      await db.run("UPDATE messages SET pushed = 1 WHERE id = ?", r.lastRowId);
       note += ` Notified ${res.sent} phone(s).`;
     }
     return c.redirect(`/admin?ok=${encodeURIComponent(note)}`);
   });
 
-  admin.post("/messages/:id/delete", (c) => {
-    db.prepare("DELETE FROM messages WHERE id = ?").run(Number(c.req.param("id")));
+  admin.post("/messages/:id/delete", async (c) => {
+    await db.run("DELETE FROM messages WHERE id = ?", Number(c.req.param("id")));
     return c.redirect("/admin?ok=Message+deleted");
   });
 
@@ -129,13 +131,13 @@ export function adminRoutes(db: DB) {
     const f = await c.req.parseBody();
     const status = String(f.status);
     if (["new", "contacted", "joined", "not interested"].includes(status)) {
-      db.prepare("UPDATE join_requests SET status = ? WHERE id = ?").run(status, Number(c.req.param("id")));
+      await db.run("UPDATE join_requests SET status = ? WHERE id = ?", status, Number(c.req.param("id")));
     }
     return c.redirect("/admin");
   });
 
-  admin.get("/join.csv", (c) =>
-    c.body(joinRequestsCsv(db), 200, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="join-requests.csv"' }),
+  admin.get("/join.csv", async (c) =>
+    c.body(await joinRequestsCsv(db), 200, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="join-requests.csv"' }),
   );
 
   return admin;

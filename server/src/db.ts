@@ -1,14 +1,26 @@
-import { DatabaseSync } from "node:sqlite";
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+/**
+ * Storage interface shared by both runtimes:
+ *  - Cloudflare Workers → D1            (src/platform/d1.ts)
+ *  - Node / Docker       → node:sqlite  (src/platform/node-sqlite.ts)
+ */
+export type SqlArg = string | number | null;
 
-export type DB = DatabaseSync;
+export interface RunResult {
+  lastRowId: number;
+  changes: number;
+}
 
-const SCHEMA = `
-PRAGMA journal_mode = WAL;
-PRAGMA foreign_keys = ON;
+export interface DB {
+  all<T = Record<string, unknown>>(sql: string, ...args: SqlArg[]): Promise<T[]>;
+  get<T = Record<string, unknown>>(sql: string, ...args: SqlArg[]): Promise<T | undefined>;
+  run(sql: string, ...args: SqlArg[]): Promise<RunResult>;
+  /** Runs all statements atomically (one transaction). */
+  batch(statements: [sql: string, args: SqlArg[]][]): Promise<void>;
+}
 
--- Mirror of members/roster.csv in the repo (the repo file is the source of truth).
+/** Schema, also shipped as migrations/0001_init.sql for D1. Keep the two in sync. */
+export const SCHEMA = `
+-- Mirror of roster.csv in the CathedralKnights-Membership repo (that repo is the source of truth).
 CREATE TABLE IF NOT EXISTS members (
   member_number      TEXT PRIMARY KEY,
   first_name         TEXT NOT NULL,
@@ -84,12 +96,5 @@ CREATE TABLE IF NOT EXISTS join_requests (
   created_at      INTEGER NOT NULL
 );
 `;
-
-export function openDb(path: string): DB {
-  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
-  const db = new DatabaseSync(path);
-  db.exec(SCHEMA);
-  return db;
-}
 
 export const now = () => Math.floor(Date.now() / 1000);

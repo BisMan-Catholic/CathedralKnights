@@ -15,3 +15,6 @@ ios/Config/Local.xcconfig
 xcuserdata/
 DerivedData/
 *.xcuserstate
+# Cloudflare
+server/.dev.vars
+server/.wrangler/

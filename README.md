@@ -14,6 +14,8 @@ so officers keep posting on eCatholic as usual.
 ```
 ios/       SwiftUI app + "Join the Knights" App Clip (XcodeGen project)
 server/    TypeScript (Hono) API: feeds → JSON, Wallet pass signing + updates, push, officer dashboard
+           Runs on Cloudflare Workers + D1 (src/worker.ts) or in Docker with SQLite (src/index.ts)
+branding/  Council logo, seal and app icon
 ```
 
 The roster is in the separate private repo **[CathedralKnights-Membership](https://github.com/BisMan-Catholic/CathedralKnights-Membership)**,
@@ -58,18 +60,52 @@ In Certificates, Identifiers & Profiles:
 
 1. **App ID** `com.bismancatholic.cathedralknights` with Push Notifications, Associated Domains and Wallet.
 2. **App Clip ID** `com.bismancatholic.cathedralknights.Clip`, with Associated Domains.
-3. **Pass Type ID** `pass.com.bismancatholic.cathedralknights`. Create its certificate, then export it from Keychain as a `.p12` and convert to PEM:
+3. **Pass Type ID** `pass.com.bismancatholic.cathedralknights`. Make the key and request on your Mac, upload
+   `pass.csr` under the Pass Type ID's **Create Certificate**, then convert what Apple gives back:
    ```sh
-   openssl pkcs12 -in pass.p12 -clcerts -nokeys -out secrets/pass-cert.pem -legacy
-   openssl pkcs12 -in pass.p12 -nocerts -nodes -out secrets/pass-key.pem -legacy
+   openssl req -new -newkey rsa:2048 -nodes -keyout pass-key.pem -out pass.csr -subj "/CN=Cathedral Knights Pass"
+   openssl x509 -inform der -in pass.cer -out pass-cert.pem
    curl -sO https://www.apple.com/certificateauthority/AppleWWDRCAG4.cer
-   openssl x509 -inform der -in AppleWWDRCAG4.cer -out secrets/AppleWWDRCAG4.pem
+   openssl x509 -inform der -in AppleWWDRCAG4.cer -out AppleWWDRCAG4.pem
    ```
-4. **APNs key** (`.p8`) for app notifications → `secrets/AuthKey.p8`.
+4. **APNs key** (`.p8`, Sandbox & Production) for app notifications. Apple lets you download it once.
 
 If you use different identifiers, change them in `ios/Config/Base.xcconfig` and the server `.env`.
 
-### 2. Server
+### 2. Server on Cloudflare Workers (recommended)
+
+Free for a council this size, nothing to keep running at home. The domain's DNS must be in the same
+Cloudflare account. From `server/`:
+
+```sh
+npm install
+npx wrangler login
+npx wrangler d1 create cathedralknights           # paste the database_id into wrangler.toml
+npm run cf:migrate                                # create the tables in D1
+
+# Secrets (paste the file contents / values when prompted; never commit them)
+npx wrangler secret put APPLE_TEAM_ID
+npx wrangler secret put PASS_SIGNER_CERT          # pass-cert.pem
+npx wrangler secret put PASS_SIGNER_KEY           # pass-key.pem
+npx wrangler secret put APPLE_WWDR_CERT           # AppleWWDRCAG4.pem
+npx wrangler secret put APNS_KEY_ID
+npx wrangler secret put APNS_KEY                  # AuthKey_XXXXXXXXXX.p8
+npx wrangler secret put ADMIN_PASSWORD
+npx wrangler secret put ROSTER_SYNC_TOKEN         # openssl rand -hex 32
+
+# Pass certificate for Wallet update pushes, then uncomment [[mtls_certificates]] in wrangler.toml
+npx wrangler mtls-certificate upload --cert pass-cert.pem --key pass-key.pem --name cathedralknights-pass
+
+npm run cf:deploy                                 # live at https://app.cathedralknights.church
+```
+
+Wallet update pushes go out through the mTLS certificate binding. As a backup, the app also refreshes the
+cards already in Wallet each time it opens (at most every 6 hours, and right after dues change).
+
+Local test in the real Workers runtime: put test values in `server/.dev.vars` (git-ignored), then
+`npx wrangler d1 migrations apply cathedralknights --local && npm run cf:dev`.
+
+### 2b. Server in Docker (alternative)
 
 ```sh
 cd server
@@ -78,10 +114,7 @@ docker compose up -d --build
 ```
 
 `docker-compose.yml` runs the server next to a **Cloudflare Tunnel**, so it can live on any always-on machine
-(a home server works) and be published at `https://app.cathedralknights.church` without opening ports.
-Create the tunnel in Cloudflare Zero Trust, point the public hostname at `http://server:8787`, and put its token in `.env`.
-If eCatholic manages the domain's DNS, ask them to add the `app` subdomain record, or use another hostname
-and set `PUBLIC_URL` / `API_BASE_URL` to match.
+and be published at `https://app.cathedralknights.church` without opening ports.
 
 Generate secrets with `openssl rand -hex 32` for `ROSTER_SYNC_TOKEN` and a long `ADMIN_PASSWORD`.
 

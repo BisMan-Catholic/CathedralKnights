@@ -1,0 +1,30 @@
+# Cloudflare Workers deployment. Secrets (certificates, keys, passwords) are set with
+# `wrangler secret put NAME`, never in this file. See README › Deploy to Cloudflare.
+name = "cathedralknights"
+main = "src/worker.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Serve on the council's domain (zone must be in the same Cloudflare account).
+routes = [{ pattern = "app.cathedralknights.church", custom_domain = true }]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cathedralknights"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# Pass Type ID certificate for Wallet update pushes:
+#   wrangler mtls-certificate upload --cert pass-cert.pem --key pass-key.pem --name cathedralknights-pass
+# then put the returned id here and uncomment.
+# [[mtls_certificates]]
+# binding = "WALLET_MTLS"
+# certificate_id = "REPLACE_WITH_MTLS_CERTIFICATE_ID"
+
+[vars]
+PUBLIC_URL = "https://app.cathedralknights.church"
+COUNCIL_TIME_ZONE = "America/Chicago"
+APP_BUNDLE_ID = "com.bismancatholic.cathedralknights"
+APP_CLIP_BUNDLE_ID = "com.bismancatholic.cathedralknights.Clip"
+PASS_TYPE_IDENTIFIER = "pass.com.bismancatholic.cathedralknights"
+APNS_PRODUCTION = "true"

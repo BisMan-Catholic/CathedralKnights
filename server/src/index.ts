@@ -1,11 +1,21 @@
+// Node / Docker entry. (Cloudflare Workers entry: src/worker.ts)
 import { serve } from "@hono/node-server";
+import { existsSync, readFileSync } from "node:fs";
 import { createApp } from "./app.js";
-import { config, walletConfigured } from "./config.js";
-import { openDb } from "./db.js";
+import { initConfig, walletConfigured } from "./config.js";
+import { nodeApns } from "./platform/node-apns.js";
+import { openSqlite } from "./platform/node-sqlite.js";
 import { appPushConfigured } from "./push/apns.js";
 
-const db = openDb(config.databasePath);
-const app = createApp(db);
+// VAR_FILE=/path → VAR=<file contents>, for certificates and keys mounted as files.
+const env: Record<string, string | undefined> = { ...process.env };
+for (const [k, v] of Object.entries(process.env)) {
+  if (k.endsWith("_FILE") && v && existsSync(v) && !env[k.slice(0, -5)]) env[k.slice(0, -5)] = readFileSync(v, "utf8");
+}
+const config = initConfig(env);
+
+const db = openSqlite(config.databasePath);
+const app = createApp(db, { apns: nodeApns, log: true });
 
 serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`Cathedral Knights server on :${info.port} (public ${config.publicUrl})`);

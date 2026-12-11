@@ -64,7 +64,7 @@ export function webRoutes(db: DB) {
     if (!limit(clientIp((n) => c.req.header(n)))) return c.html(cardForm("Too many tries. Please wait 15 minutes."), 429);
     if (!walletConfigured()) return c.html(cardForm("Wallet cards aren't set up yet. Please check back soon."), 503);
     const form = await c.req.parseBody();
-    const out = verifyMember(db, String(form.memberNumber ?? ""), String(form.lastName ?? ""));
+    const out = await verifyMember(db, String(form.memberNumber ?? ""), String(form.lastName ?? ""));
     if (!out.ok) {
       const msg =
         out.reason === "dues_unpaid" && out.member
@@ -72,7 +72,7 @@ export function webRoutes(db: DB) {
           : "We couldn't match that member number and last name to the Council roster.";
       return c.html(cardForm(msg), out.reason === "dues_unpaid" ? 402 : 404);
     }
-    const file = passesForMember(db, out.member, passKindsFor(out.member));
+    const file = await passesForMember(db, out.member, passKindsFor(out.member));
     return c.body(file.body as unknown as ArrayBuffer, 200, {
       "content-type": file.contentType,
       "content-disposition": `attachment; filename="${file.filename}"`,
@@ -82,9 +82,9 @@ export function webRoutes(db: DB) {
 
   // ---------- Verification (QR on the card) ----------
 
-  web.get("/v/:serial", (c) => {
-    const row = getPassRow(db, c.req.param("serial"));
-    const m = row && getMember(db, row.member_number);
+  web.get("/v/:serial", async (c) => {
+    const row = await getPassRow(db, c.req.param("serial"));
+    const m = row && (await getMember(db, row.member_number));
     if (!row || !m) return c.html(page("Card not found", `${header("Card not found")}<main><div class="card"><p class="bad">This card isn't one we issued.</p></div></main>`), 404);
     const good = duesCurrent(m);
     const until = new Intl.DateTimeFormat("en-US", { timeZone: config.council.timeZone, dateStyle: "long" }).format(cardValidUntil(m));

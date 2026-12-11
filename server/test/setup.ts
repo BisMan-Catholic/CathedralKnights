@@ -27,3 +27,6 @@ const signer = selfSigned("Pass Type ID: pass.org.example.cathedralknights", wwd
 process.env.APPLE_WWDR_CERT = forge.pki.certificateToPem(wwdr.cert);
 process.env.PASS_SIGNER_CERT = forge.pki.certificateToPem(signer.cert);
 process.env.PASS_SIGNER_KEY = forge.pki.privateKeyToPem(signer.key);
+
+import { initConfig } from "../src/config.js";
+initConfig(process.env);
