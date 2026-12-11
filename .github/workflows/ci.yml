@@ -27,13 +27,13 @@ jobs:
       - run: docker build -t cathedralknights-server .
 
   ios:
-    runs-on: macos-latest
+    runs-on: xcode-27
     defaults:
       run:
         working-directory: ios
     steps:
       - uses: actions/checkout@v4
-      - run: brew install xcodegen
+      - run: command -v xcodegen || brew install xcodegen
       - run: xcodegen generate
       - name: Build and test (simulator, unsigned)
         run: |
