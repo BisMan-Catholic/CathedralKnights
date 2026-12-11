@@ -11,7 +11,7 @@ workers_dev = true
 
 [[d1_databases]]
 binding = "DB"
-database_name = "app"   # → https://app.cathedralknights.workers.dev
+database_name = "cathedralknights"
 database_id = "REPLACE_WITH_D1_DATABASE_ID"
 migrations_dir = "migrations"
 
