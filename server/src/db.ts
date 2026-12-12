@@ -18,7 +18,10 @@ export interface DB {
   batch(statements: [sql: string, args: SqlArg[]][]): Promise<void>;
 }
 
-/** Schema, also shipped as migrations/0001_init.sql for D1. Keep the two in sync. */
+/**
+ * Schema for a new database. D1 builds the same thing from migrations/*.sql, and an existing
+ * Node/SQLite database is brought up to date by MIGRATIONS below. Keep all three in sync.
+ */
 export const SCHEMA = `
 -- Mirror of roster.csv in the CathedralKnights-Membership repo (that repo is the source of truth).
 CREATE TABLE IF NOT EXISTS members (
@@ -32,6 +35,7 @@ CREATE TABLE IF NOT EXISTS members (
   assembly_number    TEXT NOT NULL DEFAULT '',
   dues_paid_through  INTEGER NOT NULL,
   active             INTEGER NOT NULL DEFAULT 1,
+  recurring_dues     INTEGER NOT NULL DEFAULT 0,
   updated_at         INTEGER NOT NULL
 );
 
@@ -96,5 +100,11 @@ CREATE TABLE IF NOT EXISTS join_requests (
   created_at      INTEGER NOT NULL
 );
 `;
+
+/** Columns added after the first release: [table, column, definition]. Mirrors migrations/0002+. */
+export const MIGRATIONS: [table: string, column: string, definition: string][] = [
+  ["members", "recurring_dues", "INTEGER NOT NULL DEFAULT 0"],
+];
+
 
 export const now = () => Math.floor(Date.now() / 1000);

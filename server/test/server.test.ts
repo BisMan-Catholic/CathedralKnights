@@ -45,6 +45,34 @@ describe("roster", () => {
     expect(r.changed.sort()).toEqual(["1000001", "1000002"]);
     expect((await getMember(db, "1000002"))?.active).toBe(false);
   });
+
+  it("reads recurring dues, which is stored but changes no Wallet card", async () => {
+    const csv = "member_number,first_name,last_name,degree,dues_paid_through,recurring_dues\n1000011,A,One,3,2026,yes\n1000012,B,Two,3,2026,\n1000013,C,Three,3,2026,No\n";
+    const { members, errors } = parseRoster(csv);
+    expect(errors).toEqual([]);
+    expect(members.map((m) => m.recurringDues)).toEqual([true, false, false]);
+    expect(parseRoster(fx("roster.csv")).members.every((m) => !m.recurringDues)).toBe(true);
+    expect(parseRoster(csv.replace(",yes", ",sometimes")).errors[0]).toContain("recurring_dues");
+
+    const db = openDb(":memory:");
+    await syncRoster(db, members);
+    expect((await getMember(db, "1000011"))?.recurringDues).toBe(true);
+    const r = await syncRoster(db, members.map((m) => (m.memberNumber === "1000012" ? { ...m, recurringDues: true } : m)));
+    expect(r.updated).toBe(1);
+    expect(r.changed).toEqual([]);
+    expect((await getMember(db, "1000012"))?.recurringDues).toBe(true);
+  });
+
+  it("adds the recurring_dues column to an existing Node database", async () => {
+    const path = join(mkdtempSync(join(tmpdir(), "ck-")), "old.db");
+    const { DatabaseSync } = await import("node:sqlite");
+    const old = new DatabaseSync(path);
+    old.exec("CREATE TABLE members (member_number TEXT PRIMARY KEY, first_name TEXT NOT NULL, middle_initial TEXT NOT NULL DEFAULT '', last_name TEXT NOT NULL, suffix TEXT NOT NULL DEFAULT '', degree INTEGER NOT NULL DEFAULT 3, council_number TEXT NOT NULL, assembly_number TEXT NOT NULL DEFAULT '', dues_paid_through INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL)");
+    old.exec("INSERT INTO members VALUES ('1000021','Old','','Row','',3,'6540','',2026,1,0)");
+    old.close();
+    const db = openDb(path);
+    expect((await getMember(db, "1000021"))?.recurringDues).toBe(false);
+  });
 });
 
 describe("feeds", () => {
@@ -146,6 +174,10 @@ describe("API + Wallet", () => {
     expect(unpaid.status).toBe(402);
     expect((await unpaid.json()).message).toContain("paid through 2025");
     expect((await verify("1000004", "Former")).status).toBe(404);
+    expect((await (await verify("1000001", "Sample")).json()).member.recurringDues).toBe(false);
+    const cfg = await (await app.request("/api/config")).json();
+    expect(cfg.links.managePayments).toBe("https://cathedralknights.church/payments");
+    expect(cfg.links.dues).toBe("https://cathedralknights.church/dues");
   });
 
   it("issues a council card for 3rd degree and both cards for 4th degree", async () => {

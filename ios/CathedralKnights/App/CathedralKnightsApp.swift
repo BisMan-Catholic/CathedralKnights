@@ -42,10 +42,11 @@ struct CathedralKnightsApp: App {
         if granted { UIApplication.shared.registerForRemoteNotifications() }
     }
 
-    /// Universal links from app.cathedralknights.church: /card, /join, /events, /messages.
+    /// Universal links from app.cathedralknights.church: /card, /dues, /join, /events, /messages.
     private func handle(_ url: URL) {
         switch url.pathComponents.dropFirst().first {
         case "card": model.selectedTab = .card
+        case "dues": model.selectedTab = .dues
         case "join": model.selectedTab = .join
         case "events", "calendar": model.selectedTab = .calendar
         case "messages": model.selectedTab = .messages
@@ -79,6 +80,9 @@ struct RootView: View {
             CardView()
                 .tabItem { Label("Card", systemImage: "person.text.rectangle.fill") }
                 .tag(AppTab.card)
+            DuesView()
+                .tabItem { Label("Dues", systemImage: "creditcard.fill") }
+                .tag(AppTab.dues)
             McGivneyView()
                 .tabItem { Label("McGivney", systemImage: "cross.fill") }
                 .tag(AppTab.mcgivney)

@@ -34,6 +34,7 @@ export function memberJson(m: Member) {
     duesPaidThrough: m.duesPaidThrough,
     validUntil: cardValidUntil(m).toISOString(),
     duesCurrent: duesCurrent(m),
+    recurringDues: m.recurringDues,
     passes: passKindsFor(m),
   };
 }

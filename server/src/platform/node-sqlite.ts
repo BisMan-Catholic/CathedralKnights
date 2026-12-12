@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { SCHEMA, type DB, type SqlArg } from "../db.js";
+import { MIGRATIONS, SCHEMA, type DB, type SqlArg } from "../db.js";
 
 /** node:sqlite implementation of DB, for Docker, local dev and tests. */
 export function openSqlite(path: string): DB {
@@ -9,6 +9,10 @@ export function openSqlite(path: string): DB {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
   db.exec(SCHEMA);
+  for (const [table, column, definition] of MIGRATIONS) {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
   return {
     async all<T>(sql: string, ...args: SqlArg[]) {
       return db.prepare(sql).all(...args) as T[];

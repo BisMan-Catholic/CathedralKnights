@@ -69,4 +69,20 @@ final class CathedralKnightsTests: XCTestCase {
         let now = ISO8601DateFormatter().date(from: "2026-12-11T18:00:00Z")!
         XCTAssertFalse(ReminderScheduler.plan(events: e, prefs: ReminderPreferences(), now: now).contains { $0.event.source == .parish })
     }
+
+    func testRecurringDuesIsOptional() throws {
+        let base = """
+        "memberNumber":"1000001","name":"John Q Sample","firstName":"John","lastName":"Sample","degree":3,
+        "councilNumber":"6540","assemblyNumber":null,"duesPaidThrough":2026,"validUntil":"2027-01-01T05:59:59.000Z",
+        "duesCurrent":true,"passes":["council"]
+        """
+        // Older servers and profiles cached before this field existed still decode.
+        let old = try APIClient.decoder.decode(MemberProfile.self, from: Data("{\(base)}".utf8))
+        XCTAssertFalse(old.paysRecurringDues)
+        let recurring = try APIClient.decoder.decode(MemberProfile.self, from: Data("{\(base),\"recurringDues\":true}".utf8))
+        XCTAssertTrue(recurring.paysRecurringDues)
+        // The cached copy round-trips through the app's own encoder.
+        let cached = try APIClient.decoder.decode(MemberProfile.self, from: APIClient.encoder.encode(recurring))
+        XCTAssertTrue(cached.paysRecurringDues)
+    }
 }

@@ -14,6 +14,8 @@ struct CouncilConfig: Decodable, Sendable {
     }
     struct Links: Decodable, Sendable {
         let dues: URL
+        /// Council website page where members manage a recurring dues payment. Missing from older servers.
+        let managePayments: URL?
         let donate: URL
         let prayerRequests: URL
         let contact: URL
@@ -178,7 +180,10 @@ struct MemberProfile: Codable, Hashable, Sendable {
     let validUntil: Date
     let duesCurrent: Bool
     let passes: [PassKind]
+    /// Pays dues automatically. Missing from older servers and from profiles cached before this field existed.
+    let recurringDues: Bool?
 
+    var paysRecurringDues: Bool { recurringDues ?? false }
     var isFourthDegree: Bool { degree == 4 && assemblyNumber != nil }
     var degreeTitle: String { ["", "First", "Second", "Third", "Fourth"][safe: degree] ?? "" }
 }
