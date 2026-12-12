@@ -170,7 +170,7 @@ jobs:
     # the images are always attached to the run as an artifact, even if the
     # App Store Connect upload step doesn't succeed.
     runs-on: xcode-27
-    timeout-minutes: 75
+    timeout-minutes: 100
     continue-on-error: true
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -213,7 +213,8 @@ jobs:
               return found[0] if found else None
           medium = pick(r"iPhone \d+ Pro")          # Dynamic Island, medium display (required)
           large = pick(r"iPhone \d+ Pro Max")       # Dynamic Island, large display
-          for label, dev in (("medium", medium), ("large", large)):
+          ipad = pick(r"iPad Pro 13-inch.*")         # 13-inch iPad display (required for iPad apps)
+          for label, dev in (("medium", medium), ("large", large), ("ipad", ipad)):
               print(f"{label}_udid={dev['udid'] if dev else ''}")
               print(f"{label}_name={dev['name'] if dev else ''}")
           PY
@@ -233,14 +234,18 @@ jobs:
             | xcbeautify --renderer github-actions || exit 1
 
       - name: Capture screenshots
-        timeout-minutes: 40
+        timeout-minutes: 65
         run: |
           set -o pipefail
           rm -rf fastlane/screenshots/en-US
           mkdir -p fastlane/screenshots/en-US
-          for size in medium large; do
-            if [ "$size" = medium ]; then UDID="${{ steps.sims.outputs.medium_udid }}"; else UDID="${{ steps.sims.outputs.large_udid }}"; fi
-            [ -z "$UDID" ] && { echo "::warning::No $size iPhone simulator found"; continue; }
+          for size in medium large ipad; do
+            case "$size" in
+              medium) UDID="${{ steps.sims.outputs.medium_udid }}" ;;
+              large)  UDID="${{ steps.sims.outputs.large_udid }}" ;;
+              ipad)   UDID="${{ steps.sims.outputs.ipad_udid }}" ;;
+            esac
+            [ -z "$UDID" ] && { echo "::warning::No $size simulator found"; continue; }
             xcrun simctl boot "$UDID" || true
             xcrun simctl bootstatus "$UDID" -b
             xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \

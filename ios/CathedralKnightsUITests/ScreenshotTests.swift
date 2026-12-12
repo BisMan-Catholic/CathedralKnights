@@ -57,7 +57,8 @@ final class ScreenshotTests: XCTestCase {
 
     // MARK: - Helpers
 
-    /// Taps a tab, looking under "More" when the tab bar is full.
+    /// Taps a tab, looking under "More" when the iPhone tab bar is full. On iPad the tabs sit in a
+    /// bar at the top that may not be exposed as a tab bar, so fall back to any button with the name.
     @MainActor
     private func tapTab(_ name: String, in app: XCUIApplication) {
         let tab = app.tabBars.buttons[name].firstMatch
@@ -70,7 +71,10 @@ final class ScreenshotTests: XCTestCase {
             more.tap()
             let row = app.cells.staticTexts[name].firstMatch
             if row.waitForExistence(timeout: 3) { row.tap() } else { app.buttons[name].firstMatch.tap() }
+            return
         }
+        let button = app.buttons[name].firstMatch
+        if button.waitForExistence(timeout: 3) { button.tap() }
     }
 
     @MainActor
