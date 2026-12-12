@@ -16,7 +16,9 @@ struct CalendarView: View {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = .council
         let items = model.upcomingEvents.filter { filter == nil || $0.category == filter }
-        let groups = Dictionary(grouping: items) { cal.startOfDay(for: $0.start) }
+        // Ongoing multi-day events are listed under Today rather than the day they started.
+        let today = cal.startOfDay(for: .now)
+        let groups = Dictionary(grouping: items) { max(cal.startOfDay(for: $0.start), today) }
         return groups.keys.sorted().map { day in DayGroup(day: day, events: groups[day, default: []].sorted { $0.start < $1.start }) }
     }
 
@@ -87,7 +89,7 @@ struct EventRow: View {
                 .background(Theme.gold.opacity(0.25), in: Circle())
             VStack(alignment: .leading, spacing: 3) {
                 Text(event.title).font(.headline)
-                Text(showDate ? event.start.eventString(allDay: event.allDay) : (event.allDay ? "All day" : "\(event.start.timeString()) – \(event.end.timeString())"))
+                Text(event.whenLabel(showDate: showDate))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 if !event.location.isEmpty {

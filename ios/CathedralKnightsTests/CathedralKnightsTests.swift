@@ -31,6 +31,21 @@ final class CathedralKnightsTests: XCTestCase {
         XCTAssertFalse(meeting.isJoinable(at: meeting.end.addingTimeInterval(1)))
     }
 
+    func testOngoingMultiDayEventLabel() throws {
+        let drive = """
+        {"generatedAt":"2026-12-11T18:00:00.000Z","timeZone":"America/Chicago","events":[
+         {"id":"d@x","uid":"d@x","title":"Fill the Nativity","start":"2026-11-30T06:00:00.000Z","end":"2026-12-25T06:00:00.000Z",
+          "allDay":true,"location":"","description":"","url":null,"meetingUrl":null,"category":"other","recurring":false}]}
+        """
+        let e = try APIClient.decoder.decode(EventsResponse.self, from: Data(drive.utf8)).events[0]
+        let now = ISO8601DateFormatter().date(from: "2026-12-11T18:00:00Z")!
+        XCTAssertTrue(e.isOngoing(at: now))
+        let label = e.whenLabel(showDate: true, at: now)
+        XCTAssertTrue(label.hasPrefix("Ongoing · through"), label)
+        XCTAssertTrue(label.contains("24"), label)
+        XCTAssertFalse(e.isOngoing(at: ISO8601DateFormatter().date(from: "2026-11-30T12:00:00Z")!))
+    }
+
     func testRemindersFollowCategoriesAndPins() throws {
         let e = try events()
         let now = ISO8601DateFormatter().date(from: "2026-12-11T18:00:00Z")!

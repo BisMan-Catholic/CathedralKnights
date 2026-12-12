@@ -70,7 +70,10 @@ struct EventDetailView: View {
     }
 
     private var when: String {
-        if event.allDay { return event.start.eventString(allDay: true) }
+        if event.allDay {
+            let first = event.start.eventString(allDay: true), last = event.lastDay.eventString(allDay: true)
+            return first == last ? first : "\(first) – \(last)"
+        }
         return "\(event.start.eventString()) – \(event.end.timeString())"
     }
 

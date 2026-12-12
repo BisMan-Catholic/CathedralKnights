@@ -102,6 +102,27 @@ struct CalendarEvent: Decodable, Identifiable, Hashable, Sendable {
     }
 
     func isHappening(at now: Date = .now) -> Bool { now >= start && now <= end }
+
+    /// A multi-day event (like a drive) that started before today and hasn't ended yet.
+    func isOngoing(at now: Date = .now) -> Bool {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = .council
+        return start < cal.startOfDay(for: now) && end > now
+    }
+
+    /// The last day the event covers. All-day events end at midnight of the following day.
+    var lastDay: Date { allDay ? end.addingTimeInterval(-1) : end }
+
+    /// "Ongoing · through Thu, Dec 24" for running events, otherwise the usual date/time label.
+    func whenLabel(showDate: Bool, at now: Date = .now) -> String {
+        if isOngoing(at: now) {
+            var style = Date.FormatStyle(date: .abbreviated, time: .omitted)
+            style.timeZone = .council
+            return "Ongoing · through \(lastDay.formatted(style.weekday(.abbreviated)))"
+        }
+        if showDate { return start.eventString(allDay: allDay) }
+        return allDay ? "All day" : "\(start.timeString()) – \(end.timeString())"
+    }
 }
 
 /// Which calendar an event came from.
