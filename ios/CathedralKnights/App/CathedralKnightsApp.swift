@@ -17,7 +17,8 @@ struct CathedralKnightsApp: App {
                 .environment(model)
                 .task {
                     AppDelegate.model = model
-                    await requestNotifications()
+                    // Screenshot mode (UI tests): skip the permission prompt so it doesn't cover the screen.
+                    if !ProcessInfo.processInfo.arguments.contains("-screenshots") { await requestNotifications() }
                     await model.refreshAll()
                 }
                 .onOpenURL(perform: handle)

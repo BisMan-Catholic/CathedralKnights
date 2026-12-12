@@ -66,7 +66,7 @@ export function apiRoutes({ db, fetchText }: Deps) {
   api.get("/config", (c) =>
     c.json({
       council: config.council,
-      links: { ...config.links, website: config.council.website, calendarSubscribe: config.feeds.calendar.replace(/^https?:/, "webcal:"), join: `${config.publicUrl}/join` },
+      links: { ...config.links, website: config.council.website, calendarSubscribe: config.feeds.calendar.replace(/^https?:/, "webcal:"), join: `${config.publicUrl}/join`, privacy: `${config.publicUrl}/privacy`, support: `${config.publicUrl}/support` },
       walletEnabled: walletConfigured(),
       currentDuesYear: currentDuesYear(),
     }),

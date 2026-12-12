@@ -163,3 +163,118 @@ jobs:
         run: |
           rm -f "$KEY_PATH"
           if [ -n "$SIGNING_KEYCHAIN" ]; then security delete-keychain "$SIGNING_KEYCHAIN" || true; fi
+
+  screenshots:
+    name: App Store screenshots
+    # Runs alongside the upload. A screenshot problem never fails the TestFlight run:
+    # the images are always attached to the run as an artifact, even if the
+    # App Store Connect upload step doesn't succeed.
+    runs-on: xcode-27
+    timeout-minutes: 75
+    continue-on-error: true
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Work out version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF#refs/tags/v}"
+          elif [ -n "${{ inputs.version }}" ]; then
+            VERSION="${{ inputs.version }}"
+          else
+            VERSION=$(grep -E '^\s+MARKETING_VERSION:' ios/project.yml | head -1 | sed -E 's/.*"(.*)".*/\1/')
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Install XcodeGen
+        run: command -v xcodegen || brew install xcodegen
+
+      - name: Generate project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Pick simulators
+        id: sims
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, re, subprocess
+          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+          ios = sorted((k for k in data["devices"] if "iOS" in k),
+                       key=lambda k: [int(x) for x in re.findall(r"\d+", k)])
+          devices = [d for k in reversed(ios) for d in data["devices"][k]]
+          def pick(pattern):
+              found = sorted((d for d in devices if re.fullmatch(pattern, d["name"])),
+                             key=lambda d: [int(x) for x in re.findall(r"\d+", d["name"])], reverse=True)
+              return found[0] if found else None
+          medium = pick(r"iPhone \d+ Pro")          # Dynamic Island, medium display (required)
+          large = pick(r"iPhone \d+ Pro Max")       # Dynamic Island, large display
+          for label, dev in (("medium", medium), ("large", large)):
+              print(f"{label}_udid={dev['udid'] if dev else ''}")
+              print(f"{label}_name={dev['name'] if dev else ''}")
+          PY
+          cat "$GITHUB_OUTPUT"
+
+      - name: Build for testing
+        working-directory: ios
+        run: |
+          set -o pipefail
+          # Build once for the simulator; each device then runs the tests without rebuilding.
+          xcodebuild build-for-testing \
+            -project CathedralKnights.xcodeproj \
+            -scheme Screenshots \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcbeautify --renderer github-actions || exit 1
+
+      - name: Capture screenshots
+        timeout-minutes: 40
+        run: |
+          set -o pipefail
+          rm -rf fastlane/screenshots/en-US
+          mkdir -p fastlane/screenshots/en-US
+          for size in medium large; do
+            if [ "$size" = medium ]; then UDID="${{ steps.sims.outputs.medium_udid }}"; else UDID="${{ steps.sims.outputs.large_udid }}"; fi
+            [ -z "$UDID" ] && { echo "::warning::No $size iPhone simulator found"; continue; }
+            xcrun simctl boot "$UDID" || true
+            xcrun simctl bootstatus "$UDID" -b
+            xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
+              --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
+            xcrun simctl ui "$UDID" appearance light
+            xcodebuild test-without-building \
+              -project ios/CathedralKnights.xcodeproj \
+              -scheme Screenshots \
+              -destination "id=$UDID" \
+              -derivedDataPath "$RUNNER_TEMP/dd" \
+              -resultBundlePath "$RUNNER_TEMP/$size.xcresult" \
+              -only-testing:CathedralKnightsUITests/ScreenshotTests \
+              | xcbeautify --renderer github-actions || echo "::warning::Some screenshot tests failed on $size"
+            rm -rf "$RUNNER_TEMP/$size-attachments"
+            xcrun xcresulttool export attachments \
+              --path "$RUNNER_TEMP/$size.xcresult" \
+              --output-path "$RUNNER_TEMP/$size-attachments"
+            python3 scripts/collect_screenshots.py "$RUNNER_TEMP/$size-attachments" "$size" fastlane/screenshots/en-US
+            xcrun simctl shutdown "$UDID" || true
+          done
+          find fastlane/screenshots -type f | sort
+
+      - name: Save screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-store-screenshots-${{ steps.version.outputs.version }}
+          path: fastlane/screenshots/en-US
+          if-no-files-found: warn
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4'
+          bundler-cache: true
+
+      - name: Upload to App Store Connect
+        run: bundle exec fastlane upload_screenshots version:"${{ steps.version.outputs.version }}"

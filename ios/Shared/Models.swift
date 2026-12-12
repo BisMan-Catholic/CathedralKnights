@@ -23,6 +23,8 @@ struct CouncilConfig: Decodable, Sendable {
         let join: URL
         let website: URL
         let calendarSubscribe: URL
+        let privacy: URL?
+        let support: URL?
     }
     let council: Council
     let links: Links

@@ -237,6 +237,15 @@ describe("API + Wallet", () => {
     expect(await (await app.request(`/v/${serial}`)).text()).toContain("In good standing");
   });
 
+  it("serves the privacy policy and support pages", async () => {
+    const privacy = await app.request("/privacy");
+    expect(privacy.status).toBe(200);
+    expect(await privacy.text()).toContain("never sell");
+    expect((await app.request("/support")).status).toBe(200);
+    const cfg = await (await app.request("/api/config")).json();
+    expect(cfg.links.privacy).toBe("https://app.example.test/privacy");
+  });
+
   it("officer dashboard needs a password and can post messages", async () => {
     expect((await app.request("/admin")).status).toBe(401);
     const auth = { authorization: `Basic ${Buffer.from("officer:test-admin").toString("base64")}` };

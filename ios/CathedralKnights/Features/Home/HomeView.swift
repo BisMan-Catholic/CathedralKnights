@@ -89,6 +89,9 @@ struct HomeView: View {
             .init(title: "Men's Groups", symbol: "figure.2") { if let u = links?.groups { safariURL = u } },
             .init(title: "Donate", symbol: "heart.fill") { if let u = links?.donate { safariURL = u } },
             .init(title: "Contact Us", symbol: "envelope.fill") { if let u = links?.contact { safariURL = u } },
+            .init(title: "Privacy Policy", symbol: "hand.raised.square.fill") {
+                safariURL = links?.privacy ?? APIClient.configuredBaseURL.appending(path: "privacy")
+            },
         ]
         return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
             ForEach(items) { item in

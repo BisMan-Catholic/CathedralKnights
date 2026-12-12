@@ -29,6 +29,63 @@ export function webRoutes(db: DB) {
 
   web.get("/", (c) => c.redirect(config.council.website));
 
+  // ---------- Privacy policy and support (linked from the App Store and the app) ----------
+
+  web.get("/privacy", (c) => {
+    const contact = esc(config.links.contact);
+    return c.html(page("Privacy Policy", `${header("Privacy Policy")}<main><div class="card">
+      <p class="muted">Cathedral Knights app · Knights of Columbus Council ${esc(config.council.number)} · Updated December 2026</p>
+      <p>The Cathedral Knights app is run by Knights of Columbus Council ${esc(config.council.number)} at ${esc(config.council.parish)}
+      for its members, their families and men interested in joining. This policy explains what the app collects and why.</p>
+      <h2>What we collect</h2>
+      <p><strong>Membership card.</strong> When you sign in, you enter your member number and last name. We check them against the
+      Council's own membership roster, which officers maintain and which holds each member's name, member number, degree, council and
+      assembly numbers, and the year dues are paid through. Signing in keeps a random session code on your phone so you stay signed in.</p>
+      <p><strong>Apple Wallet.</strong> When you add your card to Wallet, Wallet registers your device with our server so your card can
+      update itself (for example when dues are recorded). We store the device and push identifiers Wallet provides for that purpose.</p>
+      <p><strong>Notifications.</strong> If you allow notifications, we store your device's push token so officers can send council
+      messages. Event reminders are scheduled on your phone and are not sent to us.</p>
+      <p><strong>Tap to Join.</strong> If you ask to join, we collect the name, email, phone number, parish and comments you enter, and
+      share them with Council officers so a Brother Knight can contact you.</p>
+      <p><strong>Calendar and news</strong> come from the Council's and parish's public websites. Reading them sends us nothing about you.</p>
+      <h2>What we don't do</h2>
+      <p>No advertising, no tracking across apps or websites, no analytics profiles, and we never sell or rent your information.</p>
+      <h2>Who sees it and where it's kept</h2>
+      <p>Your information is used only by Council officers for Council business. It's stored with our hosting provider (Cloudflare) and,
+      for Wallet cards and notifications, passed to Apple as needed to deliver them.</p>
+      <h2>Keeping and removing information</h2>
+      <p>Roster information is kept while you're a member. Join requests are kept until they're followed up. You can sign out of the app
+      at any time, remove your card from Wallet, and turn off notifications in Settings. To correct or delete your information,
+      <a href="${contact}">contact the Council</a> or speak with the Financial Secretary.</p>
+      <h2>Children</h2>
+      <p>The app is meant for adults. Membership and joining are for Catholic men 18 and older, and we don't knowingly collect information
+      from children.</p>
+      <h2>Changes and questions</h2>
+      <p>If this policy changes, we'll update this page. Questions: <a href="${contact}">contact the Council</a>.</p>
+      </div></main>`));
+  });
+
+  web.get("/support", (c) => {
+    const links = config.links;
+    return c.html(page("Support", `${header("App Support")}<main><div class="card">
+      <h2>Getting your membership card</h2>
+      <p>Open the <strong>Card</strong> tab and enter your member number and last name. Your member number is on the membership card the
+      Council emails you each year as a PDF. Members whose dues are current can add their Council card (and, for 4th degree, the Assembly
+      card) to Apple Wallet. When your dues are recorded, the card in Wallet updates itself.</p>
+      <h2>"We couldn't match that member number"</h2>
+      <p>Check the number on your PDF card and the spelling of your last name. If it still doesn't work, the Financial Secretary can check
+      the roster for you.</p>
+      <h2>"Dues not current"</h2>
+      <p>Your card can be added once this year's dues are recorded. <a href="${esc(links.dues)}">Pay dues online</a>.</p>
+      <h2>Notifications</h2>
+      <p>Council messages and event reminders need notifications turned on: Settings › Notifications › Cathedral Knights. Choose which
+      events remind you in the app under Calendar › Reminders.</p>
+      <h2>Still need help?</h2>
+      <p><a class="btn" href="${esc(links.contact)}">Contact the Council</a></p>
+      <p class="muted"><a href="/privacy">Privacy Policy</a></p>
+      </div></main>`));
+  });
+
   web.get("/.well-known/apple-app-site-association", (c) => {
     const team = config.wallet.teamIdentifier;
     const app = team && config.app.bundleId ? `${team}.${config.app.bundleId}` : undefined;
