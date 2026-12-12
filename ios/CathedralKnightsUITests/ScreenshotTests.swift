@@ -26,11 +26,8 @@ final class ScreenshotTests: XCTestCase {
         tapTab("Card", in: app)
         let number = app.textFields["Member number"].firstMatch
         if number.waitForExistence(timeout: 8) {
-            number.tap()
-            number.typeText(memberNumber)
-            let last = app.textFields["Last name"].firstMatch
-            last.tap()
-            last.typeText(lastName)
+            type(memberNumber, into: number, in: app)
+            type(lastName, into: app.textFields["Last name"].firstMatch, in: app)
             app.buttons["Get My Card"].firstMatch.tap()
         }
         snap("03-Card", after: app.staticTexts["DUES PAID TO"])
@@ -75,6 +72,17 @@ final class ScreenshotTests: XCTestCase {
         }
         let button = app.buttons[name].firstMatch
         if button.waitForExistence(timeout: 3) { button.tap() }
+    }
+
+    /// Taps a field and waits for the keyboard before typing; a tap during a tab animation can
+    /// miss, which fails typeText with "Neither element nor any descendant has keyboard focus".
+    @MainActor
+    private func type(_ text: String, into field: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<3 {
+            field.tap()
+            if app.keyboards.firstMatch.waitForExistence(timeout: 3) { break }
+        }
+        field.typeText(text)
     }
 
     @MainActor
