@@ -78,6 +78,9 @@ struct RootView: View {
             CardView()
                 .tabItem { Label("Card", systemImage: "person.text.rectangle.fill") }
                 .tag(AppTab.card)
+            McGivneyView()
+                .tabItem { Label("McGivney", systemImage: "cross.fill") }
+                .tag(AppTab.mcgivney)
             JoinView()
                 .tabItem { Label("Join", systemImage: "hand.wave.fill") }
                 .tag(AppTab.join)
