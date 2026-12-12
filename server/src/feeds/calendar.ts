@@ -7,8 +7,9 @@ const rruleMod = ((rruleNs as unknown as { default?: RRuleModule }).default ?? r
 const rrulestr = rruleMod.rrulestr ?? (rruleNs as RRuleModule).rrulestr;
 
 /**
- * Turns the eCatholic iCalendar feed (cathedralknights.church/icalendar1.ics) into a
- * flat list of upcoming occurrences the app can show without its own RRULE engine.
+ * Turns the eCatholic iCalendar feeds (cathedralknights.church/icalendar1.ics, and the parish's
+ * cathedralparish.com/icalendar1.ics) into a flat list of upcoming occurrences the app can show
+ * without its own RRULE engine.
  */
 
 interface Prop {
@@ -30,7 +31,11 @@ export interface CalendarEvent {
   meetingUrl: string | null; // Google Meet / Zoom / Teams link for "Tap to Join"
   category: EventCategory;
   recurring: boolean;
+  /** Which calendar it came from. Older app builds ignore this and only read `category`. */
+  source: EventSource;
 }
+
+export type EventSource = "council" | "parish";
 
 export type EventCategory = "meeting" | "mass" | "prayer" | "mensGroup" | "social" | "service" | "fundraiser" | "other";
 
@@ -161,6 +166,8 @@ export interface ExpandOptions {
   defaultTimeZone: string;
   /** Turns a title + date into the website's event page, if known. */
   eventUrl?: (title: string, start: Date) => string | null;
+  /** Which calendar this feed is. Defaults to the council's. */
+  source?: EventSource;
 }
 
 /** Parses the feed and returns all occurrences overlapping [from, to], sorted by start. */
@@ -212,6 +219,7 @@ export function expandCalendar(ics: string, opts: ExpandOptions): CalendarEvent[
         meetingUrl: meeting ? meeting[0].replace(/[.,;]+$/, "") : null,
         category: categorize(title),
         recurring,
+        source: opts.source ?? "council",
       };
     };
 
@@ -261,6 +269,24 @@ function utcToWall(d: Date, tz: string): Date {
       .map((p) => [p.type, p.value]),
   );
   return new Date(Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second));
+}
+
+const sameTitle = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/**
+ * Adds the parish's events to the council's. A parish event with the same title and start as a
+ * council event is the same event posted on both sites, so only the council's copy is kept.
+ */
+export function mergeCalendars(council: CalendarEvent[], parish: CalendarEvent[]): CalendarEvent[] {
+  const seen = new Set(council.map((e) => `${e.start}|${sameTitle(e.title)}`));
+  const extra = parish.filter((e) => !seen.has(`${e.start}|${sameTitle(e.title)}`));
+  return [...council, ...extra].sort((a, b) => a.start.localeCompare(b.start) || a.title.localeCompare(b.title));
+}
+
+/** Parish events link to the parish site's event list (the feed has no per-event URL). */
+export function parishEventsUrl(icsUrl: string) {
+  const origin = new URL(icsUrl).origin;
+  return (): string => `${origin}/events`;
 }
 
 /** The feed has no per-event URL, so link occurrences to the website's calendar page. */

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { zipSync } from "fflate";
 import { config, walletConfigured } from "../config.js";
 import { type DB, now } from "../db.js";
-import { expandCalendar, websiteCalendarUrl } from "../feeds/calendar.js";
+import { expandCalendar, mergeCalendars, parishEventsUrl, websiteCalendarUrl, type CalendarEvent } from "../feeds/calendar.js";
 import { parseNews } from "../feeds/news.js";
 import { JoinSchema, recordJoin } from "../join.js";
 import { ensurePassRow, passKindsFor, renderPass, type PassKind } from "../passes/membership.js";
@@ -76,9 +76,20 @@ export function apiRoutes({ db, fetchText }: Deps) {
     const days = Math.min(Math.max(Number(c.req.query("days") ?? 120), 1), 400);
     const from = new Date(Date.now() - 6 * 3_600_000); // keep today's in-progress events
     const to = new Date(Date.now() + days * 86_400_000);
+    const parishUrl = config.feeds.parishCalendar === "off" ? undefined : config.feeds.parishCalendar;
+    // The parish calendar is extra: if it can't be read, the council's events still come through.
+    const parish: Promise<CalendarEvent[]> = parishUrl
+      ? fetchText(parishUrl)
+          .then((ics) => expandCalendar(ics, { from, to, defaultTimeZone: config.council.timeZone, eventUrl: parishEventsUrl(parishUrl), source: "parish" }))
+          .catch((e) => {
+            console.error("parish calendar feed failed", e);
+            return [];
+          })
+      : Promise.resolve([]);
     try {
       const ics = await fetchText(config.feeds.calendar);
-      const events = expandCalendar(ics, { from, to, defaultTimeZone: config.council.timeZone, eventUrl: websiteCalendarUrl(config.council.website) });
+      const council = expandCalendar(ics, { from, to, defaultTimeZone: config.council.timeZone, eventUrl: websiteCalendarUrl(config.council.website) });
+      const events = mergeCalendars(council, await parish);
       c.header("cache-control", "public, max-age=300");
       return c.json({ generatedAt: new Date().toISOString(), timeZone: config.council.timeZone, events });
     } catch (e) {

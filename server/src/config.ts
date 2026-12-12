@@ -46,6 +46,8 @@ function build() {
 
     feeds: {
       calendar: env("CALENDAR_ICS_URL", "https://cathedralknights.church/icalendar1.ics"),
+      /** The Cathedral parish's calendar, shown in the app as "Parish Events". Set to "off" to turn off. */
+      parishCalendar: env("PARISH_CALENDAR_ICS_URL", "https://cathedralparish.com/icalendar1.ics"),
       news: env("NEWS_RSS_URL", "https://cathedralknights.church/newsRSS?page=1"),
       cacheSeconds: Number(env("FEED_CACHE_SECONDS", "600")),
     },

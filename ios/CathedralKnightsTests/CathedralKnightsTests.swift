@@ -48,4 +48,25 @@ final class CathedralKnightsTests: XCTestCase {
         prefs.enabled = false
         XCTAssertTrue(ReminderScheduler.plan(events: e, prefs: prefs, now: now).isEmpty)
     }
+
+    func testParishEventsAndUnknownCategories() throws {
+        let json = """
+        {"generatedAt":"2026-12-11T18:00:00.000Z","timeZone":"America/Chicago","events":[
+         {"id":"p1@p@2026-12-13T23:30:00.000Z","uid":"p1@p","title":"Parish Movie Night","start":"2026-12-13T23:30:00.000Z",
+          "end":"2026-12-14T02:00:00.000Z","allDay":false,"location":"","description":"","url":"https://parish.example.test/events",
+          "meetingUrl":"https://meet.google.com/abc-defg-hij","category":"social","recurring":false,"source":"parish"},
+         {"id":"9@x@2026-12-15T01:00:00.000Z","uid":"9@x","title":"Something New","start":"2026-12-15T01:00:00.000Z",
+          "end":"2026-12-15T02:00:00.000Z","allDay":false,"location":"","description":"","url":null,"meetingUrl":null,
+          "category":"somethingNew","recurring":false}]}
+        """
+        let e = try APIClient.decoder.decode(EventsResponse.self, from: Data(json.utf8)).events
+        XCTAssertEqual(e[0].source, .parish)
+        XCTAssertEqual(e[0].category, .parish)
+        XCTAssertFalse(e[0].isJoinable(at: e[0].start)) // Tap to Join is for council meetings only
+        XCTAssertEqual(e[1].source, .council)
+        XCTAssertEqual(e[1].category, .other)
+        // Parish events don't remind unless the member turns them on.
+        let now = ISO8601DateFormatter().date(from: "2026-12-11T18:00:00Z")!
+        XCTAssertFalse(ReminderScheduler.plan(events: e, prefs: ReminderPreferences(), now: now).contains { $0.event.source == .parish })
+    }
 }

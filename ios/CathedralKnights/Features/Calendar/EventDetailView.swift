@@ -59,7 +59,7 @@ struct EventDetailView: View {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
                 if let url = event.url {
-                    Button { safariURL = url } label: { Label("View on website", systemImage: "safari") }
+                    Button { safariURL = url } label: { Label(event.source == .parish ? "View on parish website" : "View on website", systemImage: "safari") }
                 }
             }
         }
