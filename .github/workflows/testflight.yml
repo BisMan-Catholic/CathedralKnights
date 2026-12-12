@@ -6,9 +6,17 @@ name: TestFlight
 # Same setup as Two Cents. Runs when you push a version tag (v1.0.0 → version 1.0.0), or on demand from the
 # Actions tab. The build number is the workflow run number, so it always goes up.
 #
-# Signing is fully automatic: Xcode uses the App Store Connect API key to create or
-# fetch the distribution certificate and provisioning profiles in the cloud. Nothing
-# to export from your Mac.
+# Signing: Xcode uses the App Store Connect API key to fetch provisioning profiles, and signs
+# with the certificates in the SIGNING_CERTIFICATES_P12 secret. Without that secret, every run
+# on a fresh GitHub machine makes a new Apple Development certificate, and the account soon hits
+# Apple's certificate limit ("Your account has reached the maximum number of certificates").
+#
+# One-time setup on your Mac:
+#   1. Keychain Access › My Certificates: select your "Apple Development" and (if you have one)
+#      "Apple Distribution" certificates, right-click › Export 2 items… › save as signing.p12
+#      with a password.
+#   2. base64 -i signing.p12 | pbcopy, and paste it into the SIGNING_CERTIFICATES_P12 secret.
+#   3. Put the password in the SIGNING_CERTIFICATES_PASSWORD secret, then delete signing.p12.
 on:
   push:
     tags: ['v*']
@@ -63,6 +71,32 @@ jobs:
           KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
           printf '%s' "$ASC_KEY_P8" > "$KEY_PATH"
           echo "KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+
+      - name: Install signing certificates
+        env:
+          P12_BASE64: ${{ secrets.SIGNING_CERTIFICATES_P12 }}
+          P12_PASSWORD: ${{ secrets.SIGNING_CERTIFICATES_PASSWORD }}
+        run: |
+          if [ -z "$P12_BASE64" ]; then
+            echo "::warning::SIGNING_CERTIFICATES_P12 is not set, so Xcode will try to create a new certificate and may hit Apple's limit. See the notes at the top of testflight.yml."
+            exit 0
+          fi
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD=$(openssl rand -hex 24)
+          umask 077
+          printf '%s' "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/signing.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -f pkcs12 -t cert -A
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/signing.p12"
+          # Print only the count: identity names include the account holder's name and the repo is public.
+          COUNT=$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -c '"' || true)
+          echo "Installed $COUNT signing identities"
+          if [ "$COUNT" -eq 0 ]; then echo "::error::SIGNING_CERTIFICATES_P12 holds no signing identity (export the certificate with its private key)"; exit 1; fi
+          echo "SIGNING_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
 
       - name: Install XcodeGen
         run: command -v xcodegen || brew install xcodegen
@@ -124,6 +158,8 @@ jobs:
           echo "### Uploaded Cathedral Knights ${{ steps.version.outputs.version }} (${BUILD_NUMBER})" >> "$GITHUB_STEP_SUMMARY"
           echo "It will appear in TestFlight after Apple finishes processing." >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Remove API key
+      - name: Remove API key and signing keychain
         if: always()
-        run: rm -f "$KEY_PATH"
+        run: |
+          rm -f "$KEY_PATH"
+          if [ -n "$SIGNING_KEYCHAIN" ]; then security delete-keychain "$SIGNING_KEYCHAIN" || true; fi
