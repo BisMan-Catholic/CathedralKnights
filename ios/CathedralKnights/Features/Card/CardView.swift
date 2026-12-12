@@ -49,7 +49,7 @@ struct SignInView: View {
                     .textContentType(.familyName)
                     .textInputAutocapitalization(.words)
             } footer: {
-                Text("Your member number is on your paper card, in the Knights of Columbus app, or from the Financial Secretary.")
+                Text("Your member number is on the membership card the Council emails you each year as a PDF (or your printed card, if you asked for one). The Financial Secretary can also look it up for you.")
             }
             if let error {
                 Section {
