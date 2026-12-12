@@ -31,8 +31,14 @@ struct CouncilConfig: Decodable, Sendable {
 }
 
 enum EventCategory: String, Codable, CaseIterable, Identifiable, Sendable {
-    case meeting, mass, prayer, mensGroup, social, service, fundraiser, other
+    case meeting, mass, prayer, mensGroup, social, service, fundraiser, parish, other
     var id: String { rawValue }
+
+    /// A category this build doesn't know yet becomes "Other Events" instead of failing the whole feed.
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = EventCategory(rawValue: raw) ?? .other
+    }
 
     var title: String {
         switch self {
@@ -43,6 +49,7 @@ enum EventCategory: String, Codable, CaseIterable, Identifiable, Sendable {
         case .social: "Breakfasts & Socials"
         case .service: "Service Projects"
         case .fundraiser: "Fundraisers"
+        case .parish: "Parish Events"
         case .other: "Other Events"
         }
     }
@@ -56,11 +63,13 @@ enum EventCategory: String, Codable, CaseIterable, Identifiable, Sendable {
         case .social: "fork.knife"
         case .service: "heart.fill"
         case .fundraiser: "ticket.fill"
+        case .parish: "building.2.fill"
         case .other: "calendar"
         }
     }
 
-    /// Categories that remind by default. Weekly men's groups are off so nobody gets 6 pings a week.
+    /// Categories that remind by default. Weekly men's groups are off so nobody gets 6 pings a week,
+    /// and parish events are off so members choose whether they want the whole parish calendar.
     static let defaultReminders: Set<EventCategory> = [.meeting, .mass, .social, .service, .fundraiser]
 }
 
@@ -75,16 +84,52 @@ struct CalendarEvent: Decodable, Identifiable, Hashable, Sendable {
     let description: String
     let url: URL?
     let meetingUrl: URL?
+    /// Parish events (from the Cathedral parish's calendar) always use the `.parish` category.
     let category: EventCategory
     let recurring: Bool
+    let source: EventSource
 
     /// "Tap to Join" is offered from 15 minutes before a meeting until it ends.
     func isJoinable(at now: Date = .now) -> Bool {
-        guard meetingUrl != nil else { return false }
+        guard meetingUrl != nil, source == .council else { return false }
         return now >= start.addingTimeInterval(-15 * 60) && now <= end
     }
 
     func isHappening(at now: Date = .now) -> Bool { now >= start && now <= end }
+}
+
+/// Which calendar an event came from.
+enum EventSource: String, Decodable, Hashable, Sendable {
+    case council, parish
+}
+
+extension CalendarEvent {
+    private enum CodingKeys: String, CodingKey {
+        case id, uid, title, start, end, allDay, location, description, url, meetingUrl, category, recurring, source
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        uid = try c.decode(String.self, forKey: .uid)
+        title = try c.decode(String.self, forKey: .title)
+        start = try c.decode(Date.self, forKey: .start)
+        end = try c.decode(Date.self, forKey: .end)
+        allDay = try c.decode(Bool.self, forKey: .allDay)
+        location = try c.decode(String.self, forKey: .location)
+        description = try c.decode(String.self, forKey: .description)
+        url = try c.decodeIfPresent(URL.self, forKey: .url)
+        meetingUrl = try c.decodeIfPresent(URL.self, forKey: .meetingUrl)
+        recurring = try c.decode(Bool.self, forKey: .recurring)
+        // Servers before the parish calendar send no source; anything unknown counts as the council's.
+        let rawSource = try c.decodeIfPresent(String.self, forKey: .source)
+        source = rawSource.flatMap(EventSource.init(rawValue:)) ?? .council
+        if source == .parish {
+            category = .parish
+        } else {
+            category = try c.decode(EventCategory.self, forKey: .category)
+        }
+    }
 }
 
 struct EventsResponse: Decodable, Sendable {

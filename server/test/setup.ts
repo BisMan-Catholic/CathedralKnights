@@ -8,6 +8,7 @@ process.env.PASS_TYPE_IDENTIFIER = "pass.org.example.cathedralknights";
 process.env.ROSTER_SYNC_TOKEN = "test-sync-token";
 process.env.ADMIN_PASSWORD = "test-admin";
 process.env.DEFAULT_ASSEMBLY_NUMBER = "0000";
+process.env.PARISH_CALENDAR_ICS_URL = "https://parish.example.test/icalendar1.ics";
 
 function selfSigned(cn: string, issuer?: { cert: forge.pki.Certificate; key: forge.pki.rsa.PrivateKey }) {
   const keys = forge.pki.rsa.generateKeyPair(1024);

@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import type { DB } from "../src/db.js";
 import { openSqlite as openDb } from "../src/platform/node-sqlite.js";
 import { parseRoster, syncRoster, cardValidUntil, duesCurrent, getMember } from "../src/roster.js";
-import { expandCalendar } from "../src/feeds/calendar.js";
+import { expandCalendar, mergeCalendars } from "../src/feeds/calendar.js";
 import { parseNews } from "../src/feeds/news.js";
 import { createApp } from "../src/app.js";
 
@@ -75,6 +75,17 @@ describe("feeds", () => {
     expect(bfast.start).toBe("2026-12-20T06:00:00.000Z");
   });
 
+  it("adds parish events once, tagged as parish", () => {
+    const parish = expandCalendar(fx("parish.ics"), { from, to, defaultTimeZone: "America/Chicago", source: "parish" });
+    const merged = mergeCalendars(events, parish);
+    const movie = merged.find((e) => e.title === "Parish Movie Night")!;
+    expect(movie.source).toBe("parish");
+    expect(movie.start).toBe("2026-12-13T23:30:00.000Z"); // 5:30 PM CST
+    expect(merged.filter((e) => e.title === "Knights Breakfast").map((e) => e.source)).toEqual(["council"]);
+    expect(events.every((e) => e.source === "council")).toBe(true);
+    expect(merged.length).toBe(events.length + 1);
+  });
+
   it("parses news with the image pulled from the description", () => {
     const [item] = parseNews(fx("news.xml"), "https://example.test");
     expect(item.imageUrl).toBe("https://example.test/pictures/2026/11/sample.png");
@@ -86,9 +97,17 @@ describe("feeds", () => {
 describe("API + Wallet", () => {
   let db: DB;
   let app: ReturnType<typeof createApp>;
-  const fetchText = async (url: string) => (url.endsWith(".ics") ? fx("calendar.ics") : fx("news.xml"));
+  let parishDown = false;
+  const fetchText = async (url: string) => {
+    if (url.includes("parish.example.test")) {
+      if (parishDown) throw new Error("parish feed down");
+      return fx("parish.ics");
+    }
+    return url.endsWith(".ics") ? fx("calendar.ics") : fx("news.xml");
+  };
 
   beforeEach(async () => {
+    parishDown = false;
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(DEC_2026);
     db = openDb(":memory:");
@@ -169,6 +188,22 @@ describe("API + Wallet", () => {
     expect((await app.request(`/wallet/v1/passes/${pass.passTypeIdentifier}/${pass.serialNumber}`, { headers: { ...auth, "if-modified-since": lm } })).status).toBe(304);
 
     expect((await app.request(`${base}/${pass.serialNumber}`, { method: "DELETE", headers: auth })).status).toBe(200);
+  });
+
+  it("serves parish events with the council's, and the council's alone if the parish feed fails", async () => {
+    type Ev = { title: string; source: string; url: string | null };
+    const ev: { events: Ev[] } = await (await app.request("/api/events?days=60")).json();
+    const movie = ev.events.find((e) => e.title === "Parish Movie Night");
+    expect(movie?.source).toBe("parish");
+    expect(movie?.url).toBe("https://parish.example.test/events");
+    expect(ev.events.filter((e) => e.title === "Knights Breakfast")).toHaveLength(1);
+
+    parishDown = true;
+    const res = await app.request("/api/events?days=60");
+    expect(res.status).toBe(200);
+    const down: { events: Ev[] } = await res.json();
+    expect(down.events.some((e) => e.source === "parish")).toBe(false);
+    expect(down.events.some((e) => e.title === "Knights Breakfast")).toBe(true);
   });
 
   it("serves events, news, join and the verification page", async () => {

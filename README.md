@@ -2,7 +2,7 @@
 
 The Council 6540 app for iPhone and iPad. Members get:
 
-- **Calendar**: every event from [cathedralknights.church](https://cathedralknights.church), with filters, Add to Calendar and one-tap subscribe
+- **Calendar**: every event from [cathedralknights.church](https://cathedralknights.church), plus the Cathedral parish's events from [cathedralparish.com](https://cathedralparish.com) as *Parish Events*, with filters, Add to Calendar and one-tap subscribe
 - **Event reminders**: local notifications chosen per category or per event, optionally the evening before too
 - **Messages**: announcements from officers (sent as push notifications) plus the website's news
 - **Membership card**: the Council card in Apple Wallet for everyone, plus the Assembly card for 4th degree, kept up to date as dues are paid
@@ -11,6 +11,9 @@ The Council 6540 app for iPhone and iPad. Members get:
 
 The website stays the source for events and news. The app reads its calendar feed (`/icalendar1.ics`) and news RSS,
 so officers keep posting on eCatholic as usual.
+Parish events come from the parish site's own feed (`PARISH_CALENDAR_ICS_URL`, set it to `off` to hide them). An event
+posted on both sites with the same title and start time shows once, as the council's. Parish events are off for
+reminders until a member turns them on.
 
 ```
 ios/       SwiftUI app + "Join the Knights" App Clip (XcodeGen project)
