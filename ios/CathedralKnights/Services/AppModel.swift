@@ -3,7 +3,7 @@ import Observation
 import PassKit
 import SwiftUI
 
-enum AppTab: Hashable { case home, calendar, messages, card, mcgivney, join }
+enum AppTab: Hashable { case home, calendar, messages, card, dues, mcgivney, join }
 
 @MainActor
 @Observable

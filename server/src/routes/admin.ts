@@ -54,6 +54,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport) {
     const year = currentDuesYear();
     const paid = members.filter((m) => duesCurrent(m)).length;
     const fourth = members.filter((m) => m.degree === 4).length;
+    const recurring = members.filter((m) => m.recurringDues).length;
     const passes = (await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM passes"))?.n ?? 0;
     const devices = (await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM app_devices"))?.n ?? 0;
     const joins = await db.all("SELECT * FROM join_requests ORDER BY created_at DESC LIMIT 50");
@@ -67,6 +68,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport) {
         <div class="card"><div class="row">
           <div><strong>${members.length}</strong><div class="muted">active members</div></div>
           <div><strong>${paid}</strong><div class="muted">paid for ${year}</div></div>
+          <div><strong>${recurring}</strong><div class="muted">recurring dues</div></div>
           <div><strong>${fourth}</strong><div class="muted">4th degree</div></div>
           <div><strong>${passes}</strong><div class="muted">Wallet cards</div></div>
           <div><strong>${devices}</strong><div class="muted">app installs</div></div>

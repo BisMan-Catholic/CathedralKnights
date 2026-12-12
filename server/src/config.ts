@@ -99,6 +99,8 @@ function build() {
 
     links: {
       dues: env("LINK_DUES", "https://cathedralknights.church/dues"),
+      /** Where members who pay dues automatically change or cancel it (the council site's sign-in page for payments). */
+      managePayments: env("LINK_MANAGE_PAYMENTS", "https://cathedralknights.church/payments"),
       donate: env("LINK_DONATE", "https://cathedralknights.church/donate"),
       prayerRequests: env("LINK_PRAYER", "https://cathedralknights.church/prayer-requests"),
       contact: env("LINK_CONTACT", "https://cathedralknights.church/contact-us"),

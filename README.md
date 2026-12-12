@@ -6,6 +6,7 @@ The Council 6540 app for iPhone and iPad. Members get:
 - **Event reminders**: local notifications chosen per category or per event, optionally the evening before too
 - **Messages**: announcements from officers (sent as push notifications) plus the website's news
 - **Membership card**: the Council card in Apple Wallet for everyone, plus the Assembly card for 4th degree, kept up to date as dues are paid
+- **Dues**: when a member's dues are paid through, and whether he pays them automatically, with a link to manage that recurring payment or to pay online
 - **Blessed Michael McGivney**: a tab on the Order's founder, with links to prayers, the Father McGivney Guild and reporting answered prayers
 - **Tap to Join**: an App Clip that opens from an NFC tag or QR code so a prospect can join in seconds, and a *Tap to Join* button that opens the online council meeting while it's on
 
@@ -52,6 +53,7 @@ cathedralknights.church (eCatholic) ──ics/rss──▶ server ◀──roste
 - When the Financial Secretary records 2027 dues in the Membership repo, the server pushes the update and the card in Wallet changes to *December 31, 2027* on its own, with a "thank you, Brother" notification.
 - Unpaid cards show as expired. Members removed from the roster or marked inactive get their cards voided.
 - Every card has a QR code that officers can scan to check standing. Turn it off with `PASS_VERIFY_BARCODE=false`.
+- The **Dues** tab reads the roster's optional `recurring_dues` column. Members marked `yes` see that they pay automatically, with a *Manage* link (`LINK_MANAGE_PAYMENTS`, the council site's payments page). Everyone else gets *Pay Dues Online* (`LINK_DUES`).
 
 **Emblem artwork:** the Wallet card thumbnails in `server/assets/passes/` and the `Emblem*` images in the app's asset
 catalog are the official Knights of Columbus and Fourth Degree emblems from the Order's brand assets page, used under

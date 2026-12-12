@@ -14,6 +14,8 @@ export interface Member {
   assemblyNumber: string;
   duesPaidThrough: number;
   active: boolean;
+  /** Pays dues automatically on the council website (roster column recurring_dues). */
+  recurringDues: boolean;
 }
 
 export const ROSTER_COLUMNS = [
@@ -27,7 +29,11 @@ export const ROSTER_COLUMNS = [
   "assembly_number",
   "dues_paid_through",
   "status",
+  "recurring_dues",
 ] as const;
+
+const RECURRING_YES = ["yes", "y", "true", "1"];
+const RECURRING_NO = ["no", "n", "false", "0", ""];
 
 // ---------- CSV ----------
 
@@ -92,6 +98,7 @@ export function parseRoster(text: string): RosterParseResult {
     const degree = Number(get(r, "degree"));
     const paid = Number(get(r, "dues_paid_through"));
     const status = (get(r, "status") || "active").toLowerCase();
+    const recurring = get(r, "recurring_dues").toLowerCase();
     if (!/^\d{5,10}$/.test(memberNumber)) errors.push(`line ${line}: member_number must be 5-10 digits`);
     if (seen.has(memberNumber)) errors.push(`line ${line}: duplicate member_number ${memberNumber}`);
     seen.add(memberNumber);
@@ -99,6 +106,7 @@ export function parseRoster(text: string): RosterParseResult {
     if (![1, 2, 3, 4].includes(degree)) errors.push(`line ${line}: degree must be 1, 2, 3 or 4`);
     if (!Number.isInteger(paid) || paid < 2000 || paid > 2100) errors.push(`line ${line}: dues_paid_through must be a year like 2026`);
     if (!["active", "inactive"].includes(status)) errors.push(`line ${line}: status must be active or inactive`);
+    if (![...RECURRING_YES, ...RECURRING_NO].includes(recurring)) errors.push(`line ${line}: recurring_dues must be yes or no (or blank for no)`);
     const assembly = get(r, "assembly_number") || (degree === 4 ? config.council.defaultAssembly ?? "" : "");
     if (degree === 4 && !assembly) errors.push(`line ${line}: 4th degree member needs assembly_number (or set DEFAULT_ASSEMBLY_NUMBER)`);
     members.push({
@@ -112,6 +120,7 @@ export function parseRoster(text: string): RosterParseResult {
       assemblyNumber: assembly,
       duesPaidThrough: paid,
       active: status === "active",
+      recurringDues: RECURRING_YES.includes(recurring),
     });
   });
   return { members, errors };
@@ -151,6 +160,7 @@ function rowToMember(r: Record<string, unknown>): Member {
     assemblyNumber: String(r.assembly_number),
     duesPaidThrough: Number(r.dues_paid_through),
     active: Number(r.active) === 1,
+    recurringDues: Number(r.recurring_dues) === 1,
   };
 }
 
@@ -174,15 +184,18 @@ export interface SyncResult {
 const cardKey = (m: Member) =>
   JSON.stringify([m.firstName, m.middleInitial, m.lastName, m.suffix, m.degree, m.councilNumber, m.assemblyNumber, m.duesPaidThrough, m.active]);
 
+/** Everything stored for a member. Recurring dues isn't on the card, so it changes no Wallet pass. */
+const rowKey = (m: Member) => JSON.stringify([cardKey(m), m.recurringDues]);
+
 const UPSERT = `
   INSERT INTO members (member_number, first_name, middle_initial, last_name, suffix, degree,
-                       council_number, assembly_number, dues_paid_through, active, updated_at)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       council_number, assembly_number, dues_paid_through, active, recurring_dues, updated_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(member_number) DO UPDATE SET
     first_name=excluded.first_name, middle_initial=excluded.middle_initial, last_name=excluded.last_name,
     suffix=excluded.suffix, degree=excluded.degree, council_number=excluded.council_number,
     assembly_number=excluded.assembly_number, dues_paid_through=excluded.dues_paid_through,
-    active=excluded.active, updated_at=excluded.updated_at`;
+    active=excluded.active, recurring_dues=excluded.recurring_dues, updated_at=excluded.updated_at`;
 
 /**
  * Replaces the members table with the roster, in one transaction. Members missing from the
@@ -199,10 +212,10 @@ export async function syncRoster(db: DB, members: Member[]): Promise<SyncResult>
     else if (cardKey(prev) !== cardKey(m)) {
       result.updated++;
       result.changed.push(m.memberNumber);
-    }
-    if (!prev || cardKey(prev) !== cardKey(m)) {
+    } else if (rowKey(prev) !== rowKey(m)) result.updated++;
+    if (!prev || rowKey(prev) !== rowKey(m)) {
       stmts.push([UPSERT, [m.memberNumber, m.firstName, m.middleInitial, m.lastName, m.suffix, m.degree,
-        m.councilNumber, m.assemblyNumber, m.duesPaidThrough, m.active ? 1 : 0, ts]]);
+        m.councilNumber, m.assemblyNumber, m.duesPaidThrough, m.active ? 1 : 0, m.recurringDues ? 1 : 0, ts]]);
     }
     existing.delete(m.memberNumber);
   }
