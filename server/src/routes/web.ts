@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import { config, walletConfigured } from "../config.js";
 import type { DB } from "../db.js";
-import { JoinSchema, recordJoin } from "../join.js";
 import { getPassRow, passKindsFor } from "../passes/membership.js";
 import { cardValidUntil, displayName, duesCurrent, getMember, verifyMember } from "../roster.js";
 import { rateLimiter } from "../util/cache.js";
@@ -45,8 +44,8 @@ export function webRoutes(db: DB) {
       update itself (for example when dues are recorded). We store the device and push identifiers Wallet provides for that purpose.</p>
       <p><strong>Notifications.</strong> If you allow notifications, we store your device's push token so officers can send council
       messages. Event reminders are scheduled on your phone and are not sent to us.</p>
-      <p><strong>Tap to Join.</strong> If you ask to join, we collect the name, email, phone number, parish and comments you enter, and
-      share them with Council officers so a Brother Knight can contact you.</p>
+      <p><strong>Tap to Join.</strong> Tap to Join opens the registration forms on the Council's website (cathedralknights.church).
+      What you enter there goes to the Council through that website, not through this app.</p>
       <p><strong>Calendar and news</strong> come from the Council's and parish's public websites. Reading them sends us nothing about you.</p>
       <h2>What we don't do</h2>
       <p>No advertising, no tracking across apps or websites, no analytics profiles, and we never sell or rent your information.</p>
@@ -160,43 +159,21 @@ export function webRoutes(db: DB) {
 
   // ---------- Tap to Join ----------
 
-  const joinPage = (msg = "", ok = false) =>
+  // Tap to Join: sends men to the council website's own registration forms.
+  const joinPage = () =>
     page(
       "Join the Knights",
       `${header("Join the Cathedral Knights")}<main>
-      ${ok ? `<div class="card"><h2 class="ok">Welcome!</h2><p>${msg}</p></div>` : `
       <div class="card"><p>Catholic men 18 and older: join a brotherhood built on charity, unity, fraternity and patriotism at
-      ${esc(config.council.parish)}. Leave your details and a Brother Knight will reach out.</p>
-      ${msg ? `<p class="bad">${msg}</p>` : ""}
-      <form method="post" action="/join">
-        <div class="row"><div><label for="f">First name</label><input id="f" name="firstName" autocomplete="given-name" required></div>
-        <div style="flex:.3"><label for="mi">M.I.</label><input id="mi" name="middleInitial" maxlength="1"></div></div>
-        <label for="ln">Last name</label><input id="ln" name="lastName" autocomplete="family-name" required>
-        <label for="e">Email</label><input id="e" name="email" type="email" autocomplete="email" required>
-        <label for="p">Mobile phone</label><input id="p" name="phone" type="tel" autocomplete="tel" required>
-        <label for="pa">Parish</label><input id="pa" name="parish" placeholder="${esc(config.council.parish)}">
-        <label><input type="checkbox" name="transferring" value="1" style="width:auto"> I'm already a Knight and want to transfer</label>
-        <label for="cm">Anything else?</label><textarea id="cm" name="comments" rows="3"></textarea>
-        <input type="hidden" name="source" value="${esc(String("web"))}">
-        <button type="submit">Tap to Join</button>
-      </form></div>`}
+      ${esc(config.council.parish)}.</p>
+      <a class="btn" style="display:block;text-align:center" href="${esc(config.links.joinNew)}">I'm new to the Knights</a>
+      <a class="btn secondary" style="display:block;text-align:center" href="${esc(config.links.joinTransfer)}">I'm already a Knight and want to transfer</a>
+      <p class="muted" style="margin-top:16px">Both open the registration form on cathedralknights.church.</p></div>
       </main>`,
       clipBanner(),
     );
 
   web.get("/join", (c) => c.html(joinPage()));
-
-  web.post("/join", async (c) => {
-    const form = await c.req.parseBody();
-    const parsed = JoinSchema.safeParse({
-      ...form,
-      transferring: form.transferring === "1",
-      source: ["web", "nfc", "qr"].includes(String(form.source)) ? form.source : "web",
-    });
-    if (!parsed.success) return c.html(joinPage("Please fill in your name, email and phone."), 400);
-    await recordJoin(db, parsed.data);
-    return c.html(joinPage(`Thanks, ${esc(parsed.data.firstName)}! A Brother Knight from Council ${esc(config.council.number)} will contact you soon.`, true));
-  });
 
   return web;
 }

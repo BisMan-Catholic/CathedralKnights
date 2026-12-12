@@ -2,10 +2,9 @@ import StoreKit
 import SwiftUI
 
 /// Tap to Join App Clip. Opens from an NFC tag, QR code or Safari banner pointing at
-/// https://app.cathedralknights.church/join (optionally ?src=nfc or ?src=qr), with no install needed.
+/// the join page, with no install needed. It points new men and transferring Knights to the website forms.
 @main
 struct CathedralKnightsClip: App {
-    @State private var source = "appclip"
     @State private var showFullApp = false
 
     var body: some Scene {
@@ -18,17 +17,16 @@ struct CathedralKnightsClip: App {
                         point("heart.fill", "Serve the parish", "Breakfasts, blood drives, beds for kids, and Women's Care Center support.")
                         point("person.3.fill", "Brotherhood", "Catholic men 18+ standing together for their families and parish.")
                     }
-                    JoinFormView(source: source) { _ in showFullApp = true }
+                    JoinLinksView()
                         .padding()
                         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
                 .padding()
             }
-            .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-                guard let url = activity.webpageURL,
-                      let src = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "src" })?.value,
-                      ["nfc", "qr"].contains(src) else { return }
-                source = src
+            .task {
+                // Offer the full app once the member has had a moment to read.
+                try? await Task.sleep(for: .seconds(3))
+                showFullApp = true
             }
             .appStoreOverlay(isPresented: $showFullApp) {
                 SKOverlay.AppClipConfiguration(position: .bottom)

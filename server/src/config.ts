@@ -106,6 +106,9 @@ function build() {
       insurance: env("LINK_INSURANCE", "https://cathedralknights.church/insurance"),
       volunteer: env("LINK_VOLUNTEER", "https://cathedralknights.church/volunteer"),
       join: env("LINK_JOIN", "https://cathedralknights.church/join"),
+      /** Where Tap to Join sends men who are new to the Knights, and Knights transferring in. */
+      joinNew: env("LINK_JOIN_NEW", "https://cathedralknights.church/new"),
+      joinTransfer: env("LINK_JOIN_TRANSFER", "https://cathedralknights.church/transfer"),
     },
   };
 }

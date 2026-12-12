@@ -19,7 +19,8 @@ struct JoinView: View {
                     CouncilBanner(title: "Join the Knights", subtitle: "Charity · Unity · Fraternity · Patriotism")
                     Text("Catholic men 18 and older are invited to join the Cathedral Knights at \(model.config?.council.parish ?? "the Cathedral of the Holy Spirit"). Serve your parish, grow in faith and stand with your brothers. Your family is protected and supported along the way.")
                         .font(.subheadline)
-                    JoinFormView(source: "app")
+                    JoinLinksView(newMemberURL: model.config?.links.joinNew ?? JoinLinks.newMember,
+                                  transferURL: model.config?.links.joinTransfer ?? JoinLinks.transfer)
                         .padding()
                         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }

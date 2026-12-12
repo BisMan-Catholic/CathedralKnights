@@ -42,7 +42,7 @@ final class ScreenshotTests: XCTestCase {
         snap("05-McGivney", after: app.navigationBars.firstMatch)
 
         tapTab("Join", in: app)
-        snap("06-Join", after: app.buttons["Tap to Join"])
+        snap("06-Join", after: app.buttons["I'm new to the Knights"])
 
         // Leave the review member signed out for the next run.
         tapTab("Card", in: app)

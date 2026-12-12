@@ -237,6 +237,15 @@ describe("API + Wallet", () => {
     expect(await (await app.request(`/v/${serial}`)).text()).toContain("In good standing");
   });
 
+  it("Tap to Join page links to the website's new and transfer forms", async () => {
+    const html = await (await app.request("/join")).text();
+    expect(html).toContain("https://cathedralknights.church/new");
+    expect(html).toContain("https://cathedralknights.church/transfer");
+    const cfg = await (await app.request("/api/config")).json();
+    expect(cfg.links.joinNew).toBe("https://cathedralknights.church/new");
+    expect(cfg.links.joinTransfer).toBe("https://cathedralknights.church/transfer");
+  });
+
   it("serves the privacy policy and support pages", async () => {
     const privacy = await app.request("/privacy");
     expect(privacy.status).toBe(200);
