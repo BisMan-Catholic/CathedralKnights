@@ -6,6 +6,7 @@ The Council 6540 app for iPhone and iPad. Members get:
 - **Event reminders**: local notifications chosen per category or per event, optionally the evening before too
 - **Messages**: announcements from officers (sent as push notifications) plus the website's news
 - **Membership card**: the Council card in Apple Wallet for everyone, plus the Assembly card for 4th degree, kept up to date as dues are paid
+- **Blessed Michael McGivney**: a tab on the Order's founder, with links to prayers, the Father McGivney Guild and reporting answered prayers
 - **Tap to Join**: an App Clip that opens from an NFC tag or QR code so a prospect can join in seconds, and a *Tap to Join* button that opens the online council meeting while it's on
 
 The website stays the source for events and news. The app reads its calendar feed (`/icalendar1.ics`) and news RSS,
