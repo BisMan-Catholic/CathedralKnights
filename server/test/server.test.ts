@@ -10,6 +10,7 @@ import { openSqlite as openDb } from "../src/platform/node-sqlite.js";
 import { parseRoster, syncRoster, cardValidUntil, duesCurrent, getMember } from "../src/roster.js";
 import { expandCalendar, mergeCalendars } from "../src/feeds/calendar.js";
 import { parseNews } from "../src/feeds/news.js";
+import { htmlToText } from "../src/util/html.js";
 import { createApp } from "../src/app.js";
 
 const fx = (n: string) => readFileSync(join(__dirname, "fixtures", n), "utf8");
@@ -91,6 +92,20 @@ describe("feeds", () => {
     expect(item.imageUrl).toBe("https://example.test/pictures/2026/11/sample.png");
     expect(item.summary).toBe("Brother Knight Sample has been chosen!");
     expect(item.published).toBe("2026-11-19T06:00:00.000Z");
+  });
+
+  it("cleans eCatholic's double-escaped news HTML into plain text and a thumbnail", () => {
+    const [knight, family] = parseNews(fx("news-ecatholic.xml"), "https://example.test/");
+    expect(knight.summary).toBe("Brother Knight Sample Person has been chosen as the December Knight of the Month!");
+    expect(knight.imageUrl).toBe("https://example.test/pictures/2026/11/sample-1.png");
+    expect(family.summary).toBe("The Sample family's service to the parish\u2026");
+    expect(family.summary).not.toMatch(/[<>]|&[a-z#]+;|null/i);
+    expect(family.imageUrl).toBe("https://example.test/pictures/2026/11/Sample%20Family.png?w=476&h=300");
+  });
+
+  it("turns HTML into readable text", () => {
+    expect(htmlToText("<p>One&nbsp;&amp; two</p><p>&#8220;Three&#x201D;</p>")).toBe("One & two\n\u201cThree\u201d");
+    expect(htmlToText("Fish &amp;lt;fry&amp;gt;")).toBe("Fish &lt;fry&gt;");
   });
 });
 

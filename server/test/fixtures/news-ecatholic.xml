@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>News</title><link>https://example.test</link>
+<item><title>December 2026 Knight of the Month announced</title><link>https://example.test/news/knight-dec</link><guid isPermaLink="false">knight-dec</guid>
+<pubDate>Thu, 19 Nov 2026 06:00:00 GMT</pubDate>
+<description>&amp;lt;div style=&amp;quot;text-align: center;&amp;quot; data-pasted=&amp;quot;true&amp;quot;&amp;gt;&amp;lt;img src=&amp;quot;/pictures/2026/11/sample-1.png&amp;quot; class=&amp;quot;fr-dib&amp;quot; style=&amp;quot;width: 476px;&amp;quot;&amp;gt;&amp;lt;/div&amp;gt;
+&amp;lt;div style=&amp;quot;text-align: center;&amp;quot;&amp;gt;Brother Knight Sample Person has been chosen as the December Knight of the Month!&amp;lt;/div&amp;gt;</description></item>
+<item><title>December 2026 Family of the Month announced</title><link>https://example.test/news/family-dec</link><guid isPermaLink="false">family-dec</guid>
+<pubDate>Thu, 19 Nov 2026 06:00:00 GMT</pubDate>
+<description>&amp;lt;div style=&amp;quot;text-align: center;&amp;quot; data-pasted=&amp;quot;true&amp;quot;&amp;gt;
+ &amp;lt;null&amp;gt;&amp;lt;img src=&amp;quot;/pictures/2026/11/Sample Family.png?w=476&amp;amp;amp;h=300&amp;quot; class=&amp;quot;fr-dib&amp;quot;&amp;gt;&amp;lt;/null&amp;gt;
+ &amp;lt;null&amp;gt;The Sample family&amp;amp;rsquo;s &amp;amp;nbsp;service to the parish&amp;amp;hellip;&amp;lt;/null&amp;gt;&amp;lt;/div&amp;gt;</description></item>
+</channel></rss>

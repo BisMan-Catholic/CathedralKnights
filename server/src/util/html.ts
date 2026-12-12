@@ -27,3 +27,63 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;p
 .row{display:flex;gap:12px}.row>*{flex:1}
 </style></head><body>${body}</body></html>`;
 }
+
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  rsquo: "'",
+  lsquo: "'",
+  ldquo: '"',
+  rdquo: '"',
+  ndash: "–",
+  mdash: "—",
+  hellip: "…",
+  copy: "©",
+  reg: "®",
+  trade: "™",
+  bull: "•",
+  middot: "·",
+  deg: "°",
+};
+
+/** Decodes HTML entities once (named, decimal and hex). Unknown names are left as written. */
+export function decodeEntities(s: string): string {
+  return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi, (whole, ref: string) => {
+    if (ref[0] === "#") {
+      const code = ref[1] === "x" || ref[1] === "X" ? parseInt(ref.slice(2), 16) : parseInt(ref.slice(1), 10);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+    }
+    return NAMED_ENTITIES[ref.toLowerCase()] ?? whole;
+  });
+}
+
+/**
+ * Some feeds (eCatholic's news RSS) escape their HTML twice, so after XML parsing the markup is
+ * still `&lt;div&gt;…`. Decode until real tags appear, at most a few times.
+ */
+export function unescapeHtml(raw: string): string {
+  let html = raw;
+  for (let i = 0; i < 3 && /&lt;\s*\/?[a-z!]/i.test(html) && !/<\s*\/?[a-z!]/i.test(html); i++) {
+    html = decodeEntities(html);
+  }
+  return html;
+}
+
+/** Turns an HTML fragment into readable plain text: block breaks become newlines, tags go, entities are decoded. */
+export function htmlToText(html: string): string {
+  return decodeEntities(
+    html
+      .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, "")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(p|div|li|h\d|blockquote|tr)>/gi, "\n")
+      .replace(/<[^>]*>/g, ""),
+  )
+    .replace(/[ \t\r\f\v ]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}

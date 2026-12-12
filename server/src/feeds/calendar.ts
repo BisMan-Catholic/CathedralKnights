@@ -1,4 +1,5 @@
 import * as rruleNs from "rrule";
+import { htmlToText } from "../util/html.js";
 import { zonedToUtc } from "../util/time.js";
 
 // rrule ships CommonJS for Node and ESM for bundlers; take rrulestr from whichever shape we get.
@@ -65,23 +66,6 @@ function parseLine(line: string): Prop | undefined {
 }
 
 const unescapeText = (v: string) => v.replace(/\\n/gi, "\n").replace(/\\([,;\\])/g, "$1");
-
-export function htmlToText(html: string): string {
-  return html
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|div|li|h\d)>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&rsquo;|&lsquo;/g, "'")
-    .replace(/&ldquo;|&rdquo;/g, '"')
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
 
 interface ParsedDate {
   /** wall-clock components */
