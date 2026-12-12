@@ -1,3 +1,4 @@
+# Repo-specific: deploys the council server to Cloudflare Workers.
 name: Deploy server
 
 # Deploys server/ to Cloudflare Workers (council account) on every push to main that touches it.

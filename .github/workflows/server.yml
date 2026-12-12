@@ -1,9 +1,12 @@
-name: CI
+# Repo-specific: tests and builds the council server in server/ (the iOS app uses the shared Build).
+name: Server
 
 on:
   push:
     branches: [main]
+    paths: [server/**, .github/workflows/server.yml]
   pull_request:
+    paths: [server/**, .github/workflows/server.yml]
 
 permissions:
   contents: read
@@ -27,18 +30,3 @@ jobs:
       - name: Workers bundle builds
         run: npx wrangler deploy --dry-run --outdir /tmp/worker-build
       - run: docker build -t cathedralknights-server .
-
-  ios:
-    runs-on: xcode-27
-    defaults:
-      run:
-        working-directory: ios
-    steps:
-      - uses: actions/checkout@v4
-      - run: command -v xcodegen || brew install xcodegen
-      - run: xcodegen generate
-      - name: Build and test (simulator, unsigned)
-        run: |
-          DEVICE=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [0-9A-Za-z ]+' | sed 's/ *$//')
-          xcodebuild test -project CathedralKnights.xcodeproj -scheme CathedralKnights \
-            -destination "platform=iOS Simulator,name=$DEVICE" CODE_SIGNING_ALLOWED=NO

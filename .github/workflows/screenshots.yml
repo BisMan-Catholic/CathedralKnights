@@ -1,0 +1,43 @@
+name: Screenshots
+
+# iPhone and iPad screenshots from CathedralKnightsUITests/ScreenshotTests, in
+# the Screenshots scheme (kept out of the main scheme so Build doesn't need the
+# live server). Runs after each TestFlight upload, or by hand from the Actions tab.
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        default: ""
+      # Declared so a call from TestFlight captures, even though its event is a push.
+      mode:
+        type: string
+        default: capture
+      upload:
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: App Store version to update (blank = MARKETING_VERSION in ios/project.yml)
+        required: false
+      upload:
+        description: Upload to App Store Connect (untick to only capture and save them)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    uses: BisMan-Catholic/.github/.github/workflows/app-screenshots.yml@main
+    with:
+      version: ${{ inputs.version }}
+      mode: capture
+      upload: ${{ inputs.upload }}
+      working-directory: ios
+      scheme: Screenshots
+      ios-tests: CathedralKnightsUITests/ScreenshotTests
+      devices: "medium large ipad"
+    secrets: inherit

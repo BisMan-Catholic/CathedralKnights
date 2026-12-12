@@ -1,6 +1,21 @@
-# Cathedral Knights
+<p align="center"><img src="branding/shield-1024.png" width="128" alt="Cathedral Knights shield"></p>
 
-The Council 6540 app for iPhone and iPad. Members get:
+<h1 align="center">Cathedral Knights</h1>
+
+<p align="center"><b>The Knights of Columbus Council 6540 app for iPhone and iPad.</b></p>
+
+<p align="center">
+  <a href="https://github.com/BisMan-Catholic/CathedralKnights/actions/workflows/build.yml"><img src="https://github.com/BisMan-Catholic/CathedralKnights/actions/workflows/build.yml/badge.svg" alt="Build"></a>
+  <a href="https://github.com/BisMan-Catholic/CathedralKnights/actions/workflows/validate.yml"><img src="https://github.com/BisMan-Catholic/CathedralKnights/actions/workflows/validate.yml/badge.svg" alt="Validate"></a>
+  <img src="https://img.shields.io/badge/iOS-17%2B-blue" alt="iOS 17+">
+  <img src="https://img.shields.io/badge/price-free-brightgreen" alt="Free">
+</p>
+
+---
+
+## Features
+
+Members get:
 
 - **Calendar**: every event from [cathedralknights.church](https://cathedralknights.church), plus the Cathedral parish's events from [cathedralparish.com](https://cathedralparish.com) as *Parish Events*, with filters, Add to Calendar and one-tap subscribe
 - **Event reminders**: local notifications chosen per category or per event, optionally the evening before too
@@ -26,7 +41,35 @@ branding/  Council logo, seal and app icon
 The roster is in the separate private repo **[CathedralKnights-Membership](https://github.com/BisMan-Catholic/CathedralKnights-Membership)**,
 so member data never lives in this repo.
 
-## How the pieces fit
+## Getting started
+
+1. Install Cathedral Knights from the App Store.
+2. Browse the calendar, messages and news right away. To see your membership card and dues, sign in with your member number and last name.
+3. Add your Council card (and Assembly card, for 4th degree) to Apple Wallet from the **Card** tab.
+4. Choose which events to be reminded about, and allow notifications for officers' announcements.
+
+Not a Knight yet? Tap **Join** (or scan the council's Tap to Join tag or QR code) to send the membership director your details.
+
+## Privacy
+
+Cathedral Knights has no ads, analytics or tracking. Signing in checks your member number and last name against the council roster, which the council keeps on its own server; your membership card and dues come from there. Tap to Join sends the details you type to the council's membership director. Event reminders stay on your phone. Read the full [privacy policy](PRIVACY.md).
+
+## Requirements
+
+- iPhone or iPad with iOS or iPadOS 17 or later, so older phones in the council still work
+- A member number, to sign in for the membership card and dues
+
+## Support
+
+Found a bug or have an idea? [Open an issue](https://github.com/BisMan-Catholic/CathedralKnights/issues). Please don't post member numbers or other personal details.
+
+---
+
+## Development
+
+The iOS app is in `ios/` and the council server in `server/`. iOS builds, TestFlight uploads, screenshots and App Store submissions use the shared workflows in [BisMan-Catholic/.github](https://github.com/BisMan-Catholic/.github) (with `working-directory: ios`); the server has its own **Server** and **Deploy server** workflows.
+
+### How the pieces fit
 
 ```
 cathedralknights.church (eCatholic) ──ics/rss──▶ server ◀──roster.csv── CathedralKnights-Membership (GitHub Action)
@@ -46,7 +89,7 @@ cathedralknights.church (eCatholic) ──ics/rss──▶ server ◀──roste
 | `/admin` | Officer dashboard: post messages with push, review Tap to Join requests |
 | `/admin/roster/sync` | Receives `roster.csv` from the Membership repo |
 
-## Membership cards and dues
+### Membership cards and dues
 
 - Members sign in with **member number + last name**. Both must match the roster.
 - A card is issued only when dues are current. Paid through `2026` → *Dues paid to December 31, 2026*, and the card is valid until the end of that day (Central). `DUES_GRACE_DAYS` can extend that.
@@ -59,9 +102,9 @@ cathedralknights.church (eCatholic) ──ics/rss──▶ server ◀──roste
 catalog are the official Knights of Columbus and Fourth Degree emblems from the Order's brand assets page, used under
 its emblem guidelines.
 
-## Setup
+### Setup
 
-### 1. Apple Developer (one time)
+#### 1. Apple Developer (one time)
 
 In Certificates, Identifiers & Profiles:
 
@@ -79,7 +122,7 @@ In Certificates, Identifiers & Profiles:
 
 If you use different identifiers, change them in `ios/Config/Base.xcconfig` and the server `.env`.
 
-### 2. Server on Cloudflare Workers (recommended)
+#### 2. Server on Cloudflare Workers (recommended)
 
 The server runs in the council's own Cloudflare account at **https://app.cathedralknights.workers.dev**,
 free for a council this size, and GitHub deploys it (`.github/workflows/deploy.yml`) on every push to `main`
@@ -107,7 +150,7 @@ uncomment `routes` in `server/wrangler.toml` and change `PUBLIC_URL` and `ios/Co
 Local test in the real Workers runtime: put test values in `server/.dev.vars` (git-ignored), then
 `npx wrangler d1 migrations apply cathedralknights --local && npm run cf:dev`.
 
-### 2b. Server in Docker (alternative)
+#### 2b. Server in Docker (alternative)
 
 ```sh
 cd server
@@ -122,12 +165,12 @@ Generate secrets with `openssl rand -hex 32` for `ROSTER_SYNC_TOKEN` and a long 
 
 Local development: `npm install && npm run dev`, then `npm test` (uses synthetic members and throwaway certificates).
 
-### 3. Membership repo
+#### 3. Membership repo
 
 In **CathedralKnights-Membership** set the `ROSTER_SYNC_TOKEN` secret (same value as the server) and the
 `SERVER_URL` variable. Replace the sample rows with the real roster and push. See that repo's README.
 
-### 4. iOS app
+#### 4. iOS app
 
 ```sh
 brew install xcodegen
@@ -138,7 +181,7 @@ xcodegen generate && open CathedralKnights.xcodeproj
 
 Minimum iOS 17, so older phones in the council still work.
 
-### 5. Tap to Join (App Clip)
+#### 5. Tap to Join (App Clip)
 
 1. In App Store Connect, add an **App Clip experience** for `https://app.cathedralknights.church/join`
    (title *Join the Cathedral Knights*, action *Open*).
@@ -148,12 +191,12 @@ Minimum iOS 17, so older phones in the council still work.
 3. Requests show up in **/admin** (with CSV export) and, if `JOIN_WEBHOOK_URL` is set, get posted there too.
    That can be a Home Assistant webhook, Zapier or n8n flow that emails the membership director.
 
-### 6. On the website
+#### 6. On the website
 
 Add a **Get the App** button and an **Add your card to Apple Wallet** link (`https://app.cathedralknights.church/card`)
 to the `/membership-card` page, whose paper-card form is currently closed.
 
-## Notes
+### Notes
 
 - The ICS feed has no per-event URLs, so "View on website" opens the calendar page. Online-meeting links
   (Google Meet, Zoom, Teams) are found in event descriptions and become **Tap to Join** from 15 minutes before
@@ -161,3 +204,7 @@ to the `/membership-card` page, whose paper-card form is currently closed.
 - Weekly men's groups are off by default for reminders. Members can switch them on.
 - Messages posted in `/admin` reach every phone with the app. eCatholic's own "Stay Connected" email/text
   groups are separate and still work.
+
+## License
+
+© 2026 BisMan Catholic. All rights reserved.
