@@ -49,8 +49,9 @@ cathedralknights.church (eCatholic) ──ics/rss──▶ server ◀──roste
 - Unpaid cards show as expired. Members removed from the roster or marked inactive get their cards voided.
 - Every card has a QR code that officers can scan to check standing. Turn it off with `PASS_VERIFY_BARCODE=false`.
 
-**Emblem artwork:** the images in `server/assets/passes/` and the `Emblem*` images in the app's asset catalog are
-placeholders. Swap in the official Knights of Columbus and Fourth Degree emblems, used under the Order's emblem guidelines.
+**Emblem artwork:** the Wallet card thumbnails in `server/assets/passes/` and the `Emblem*` images in the app's asset
+catalog are the official Knights of Columbus and Fourth Degree emblems from the Order's brand assets page, used under
+its emblem guidelines.
 
 ## Setup
 

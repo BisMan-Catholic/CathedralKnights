@@ -1,15 +1,16 @@
 # Pass artwork
 
 `shared/` is used for every card; `council/` and `assembly/` override it per card.
+After changing any image here, run `npm run assets` to rebuild `src/passes/assets.generated.ts`.
 
-The images here are **placeholders**. Replace them with the official artwork,
-used under the Knights of Columbus emblem guidelines (ask the State Council if unsure):
+The emblems are the official Knights of Columbus artwork from the Order's brand assets page
+(https://www.kofc.org/resources/brand-assets/), used under the Knights of Columbus emblem guidelines.
 
 | File | Size (@1x / @2x / @3x) | What goes there |
 |---|---|---|
-| `shared/icon*.png` | 29 / 58 / 87 px square | Lock-screen + notification icon (already the Cathedral Knights mark, from `branding/`) |
-| `shared/logo*.png` | up to 160×50 / 320×100 / 480×150 | Left of "Knights of Columbus" (transparent is fine) |
+| `shared/icon*.png` | 29 / 58 / 87 px square | Lock-screen + notification icon (the Cathedral Knights mark, from `branding/`) |
 | `council/thumbnail*.png` | 90 / 180 / 270 px | Knights of Columbus emblem (Council card) |
 | `assembly/thumbnail*.png` | 90 / 180 / 270 px | Fourth Degree emblem (Assembly card) |
 
+There is no `logo.png`, so the card's header has room for the full "Knights of Columbus" title.
 Use transparent PNGs.
