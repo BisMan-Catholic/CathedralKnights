@@ -31,6 +31,14 @@ final class CathedralKnightsTests: XCTestCase {
         XCTAssertFalse(meeting.isJoinable(at: meeting.end.addingTimeInterval(1)))
     }
 
+    func testTabOrderFillsInMissingTabs() {
+        // A saved order from an older version, with a duplicate, keeps the member's choices first.
+        let order = AppTab.normalized([.card, .messages, .card])
+        XCTAssertEqual(Array(order.prefix(2)), [.card, .messages])
+        XCTAssertEqual(Set(order), Set(AppTab.allCases))
+        XCTAssertEqual(order.count, AppTab.allCases.count)
+    }
+
     func testOngoingMultiDayEventLabel() throws {
         let drive = """
         {"generatedAt":"2026-12-11T18:00:00.000Z","timeZone":"America/Chicago","events":[

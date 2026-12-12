@@ -67,28 +67,26 @@ struct RootView: View {
     var body: some View {
         @Bindable var model = model
         TabView(selection: $model.selectedTab) {
-            HomeView()
-                .tabItem { Label("Home", systemImage: "house.fill") }
-                .tag(AppTab.home)
-            CalendarView()
-                .tabItem { Label("Calendar", systemImage: "calendar") }
-                .tag(AppTab.calendar)
-            MessagesView()
-                .tabItem { Label("Messages", systemImage: "bubble.left.and.bubble.right.fill") }
-                .badge(model.unreadMessages)
-                .tag(AppTab.messages)
-            CardView()
-                .tabItem { Label("Card", systemImage: "person.text.rectangle.fill") }
-                .tag(AppTab.card)
-            DuesView()
-                .tabItem { Label("Dues", systemImage: "creditcard.fill") }
-                .tag(AppTab.dues)
-            McGivneyView()
-                .tabItem { Label("McGivney", systemImage: "cross.fill") }
-                .tag(AppTab.mcgivney)
-            JoinView()
-                .tabItem { Label("Join", systemImage: "hand.wave.fill") }
-                .tag(AppTab.join)
+            ForEach(model.tabOrder) { tab in
+                content(for: tab)
+                    .tabItem { Label(tab.title, systemImage: tab.symbol) }
+                    .badge(tab == .messages ? model.unreadMessages : 0)
+                    .tag(tab)
+            }
+        }
+        .sheet(isPresented: $model.showTabEditor) { TabOrderEditor() }
+    }
+
+    @ViewBuilder
+    private func content(for tab: AppTab) -> some View {
+        switch tab {
+        case .home: HomeView()
+        case .calendar: CalendarView()
+        case .messages: MessagesView()
+        case .card: CardView()
+        case .dues: DuesView()
+        case .mcgivney: McGivneyView()
+        case .join: JoinView()
         }
     }
 }

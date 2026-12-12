@@ -3,7 +3,46 @@ import Observation
 import PassKit
 import SwiftUI
 
-enum AppTab: Hashable { case home, calendar, messages, card, dues, mcgivney, join }
+enum AppTab: String, CaseIterable, Hashable, Identifiable {
+    case home, calendar, messages, card, dues, mcgivney, join
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .home: "Home"
+        case .calendar: "Calendar"
+        case .messages: "Messages"
+        case .card: "Card"
+        case .dues: "Dues"
+        case .mcgivney: "McGivney"
+        case .join: "Join"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .home: "house.fill"
+        case .calendar: "calendar"
+        case .messages: "bubble.left.and.bubble.right.fill"
+        case .card: "person.text.rectangle.fill"
+        case .dues: "creditcard.fill"
+        case .mcgivney: "cross.fill"
+        case .join: "hand.wave.fill"
+        }
+    }
+
+    /// The order a member can rearrange in Arrange Tabs. On iPhone the first four sit in the
+    /// tab bar and the rest are under More.
+    static let defaultOrder: [AppTab] = allCases
+
+    /// Fills in tabs a saved order doesn't know about (added in a later version) and drops duplicates.
+    static func normalized(_ order: [AppTab]) -> [AppTab] {
+        var seen = Set<AppTab>()
+        let kept = order.filter { seen.insert($0).inserted }
+        return kept + allCases.filter { !seen.contains($0) }
+    }
+}
 
 @MainActor
 @Observable
@@ -23,6 +62,18 @@ final class AppModel {
 
     // Navigation
     var selectedTab: AppTab = .home
+    var showTabEditor = false
+
+    var tabOrder: [AppTab] = AppModel.loadTabOrder() {
+        didSet { UserDefaults.standard.set(tabOrder.map(\.rawValue), forKey: "tabOrder") }
+    }
+
+    private static func loadTabOrder() -> [AppTab] {
+        // Screenshots always use the standard order.
+        if ProcessInfo.processInfo.arguments.contains("-screenshots") { return AppTab.defaultOrder }
+        let saved = (UserDefaults.standard.stringArray(forKey: "tabOrder") ?? []).compactMap(AppTab.init(rawValue:))
+        return AppTab.normalized(saved)
+    }
     var focusedMessageID: Int?
 
     var reminderPrefs = ReminderPreferences.load() {

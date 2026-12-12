@@ -1,0 +1,50 @@
+import SwiftUI
+
+/// Lets a member drag the tabs into the order they want. On iPhone the first four sit in the tab
+/// bar and the rest go under More; on iPad every tab shows in the order chosen here.
+struct TabOrderEditor: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var order: [AppTab] = []
+
+    private var barCount: Int { UIDevice.current.userInterfaceIdiom == .pad ? order.count : 4 }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(Array(order.enumerated()), id: \.element) { index, tab in
+                        Label(tab.title, systemImage: tab.symbol)
+                            .foregroundStyle(index < barCount ? .primary : .secondary)
+                    }
+                    .onMove { order.move(fromOffsets: $0, toOffset: $1) }
+                } footer: {
+                    if barCount < order.count {
+                        Text("Drag to reorder. The first four tabs show in the tab bar; the rest are under More.")
+                    } else {
+                        Text("Drag to reorder.")
+                    }
+                }
+
+                Section {
+                    Button("Reset to Default") { withAnimation { order = AppTab.defaultOrder } }
+                        .disabled(order == AppTab.defaultOrder)
+                }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle("Arrange Tabs")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        model.tabOrder = order
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+            .onAppear { order = model.tabOrder }
+        }
+    }
+}
