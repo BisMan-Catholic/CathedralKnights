@@ -23,7 +23,7 @@ Members get:
 - **Membership card**: the Council card in Apple Wallet for everyone, plus the Assembly card for 4th degree, kept up to date as dues are paid
 - **Dues**: when a member's dues are paid through, and whether he pays them automatically, with a link to manage that recurring payment or to pay online
 - **Blessed Michael McGivney**: a tab on the Order's founder, with links to prayers, the Father McGivney Guild and reporting answered prayers
-- **Tap to Join**: an App Clip that opens from an NFC tag or QR code so a prospect can join in seconds, and a *Tap to Join* button that opens the online council meeting while it's on
+- **Tap to Join**: an App Clip that opens from an NFC tag or QR code and takes a prospect straight to the council's registration form, and a *Tap to Join* button that opens the online council meeting while it's on
 
 The website stays the source for events and news. The app reads its calendar feed (`/icalendar1.ics`) and news RSS,
 so officers keep posting on eCatholic as usual.
@@ -48,11 +48,11 @@ so member data never lives in this repo.
 3. Add your Council card (and Assembly card, for 4th degree) to Apple Wallet from the **Card** tab.
 4. Choose which events to be reminded about, and allow notifications for officers' announcements.
 
-Not a Knight yet? Tap **Join** (or scan the council's Tap to Join tag or QR code) to send the membership director your details.
+Not a Knight yet? Tap **Join** (or scan the council's Tap to Join tag or QR code) to open the council's registration form. A Brother Knight follows up with next steps.
 
 ## Privacy
 
-Cathedral Knights has no ads, analytics or tracking. Signing in checks your member number and last name against the council roster, which the council keeps on its own server; your membership card and dues come from there. Tap to Join sends the details you type to the council's membership director. Event reminders stay on your phone. Read the full [privacy policy](PRIVACY.md).
+Cathedral Knights has no ads, analytics or tracking. Signing in checks your member number and last name against the council roster, which the council keeps on its own server; your membership card and dues come from there. Tap to Join opens the registration form on the council's website. Event reminders stay on your phone. Read the full [privacy policy](PRIVACY.md).
 
 ## Requirements
 
@@ -188,8 +188,9 @@ Minimum iOS 17, so older phones in the council still work.
 2. Write NFC tags with `https://app.cathedralknights.church/join?src=nfc` and print QR codes for
    `…/join?src=qr` for the narthex, the parish ministry fair and the breakfast tables. Officers can also pull
    up the QR code in the app's **Join** tab and show it to the man in front of them.
-3. Requests show up in **/admin** (with CSV export) and, if `JOIN_WEBHOOK_URL` is set, get posted there too.
-   That can be a Home Assistant webhook, Zapier or n8n flow that emails the membership director.
+3. The App Clip and the app's **Join** tab open the registration forms on the council's website, so requests
+   arrive there. The server's `/api/join` endpoint still records requests in **/admin** (with CSV export) and posts
+   them to `JOIN_WEBHOOK_URL` if it's set, but the app doesn't use it.
 
 #### 6. On the website
 
