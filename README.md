@@ -24,6 +24,7 @@ Members get:
 - **Dues**: when a member's dues are paid through, and whether he pays them automatically, with a link to manage that recurring payment or to pay online
 - **Blessed Michael McGivney**: a tab on the Order's founder, with links to prayers, the Father McGivney Guild and reporting answered prayers
 - **Tap to Join**: an App Clip that opens from an NFC tag or QR code so a prospect can join in seconds, and a *Tap to Join* button that opens the online council meeting while it's on
+- **Widgets**: *Next Event* (the next event, the next three, or the week), *Council Message*, *Membership Card* (tap to open it in Apple Wallet) and *Council at a Glance* (upcoming events, the newest message and your dues) on the Home Screen, including the tall extra-large size on iOS 27; on the Lock Screen, *Next Meeting* counts the days to the next council meeting and *Next Event* shows what's next
 
 The website stays the source for events and news. The app reads its calendar feed (`/icalendar1.ics`) and news RSS,
 so officers keep posting on eCatholic as usual.
@@ -47,12 +48,13 @@ so member data never lives in this repo.
 2. Browse the calendar, messages and news right away. To see your membership card and dues, sign in with your member number and last name.
 3. Add your Council card (and Assembly card, for 4th degree) to Apple Wallet from the **Card** tab.
 4. Choose which events to be reminded about, and allow notifications for officers' announcements.
+5. Add the council's widgets to your Home Screen or Lock Screen: touch and hold an empty spot, tap **Edit** › **Add Widget**, and search for Cathedral Knights.
 
 Not a Knight yet? Tap **Join** (or scan the council's Tap to Join tag or QR code) to send the membership director your details.
 
 ## Privacy
 
-Cathedral Knights has no ads, analytics or tracking. Signing in checks your member number and last name against the council roster, which the council keeps on its own server; your membership card and dues come from there. Tap to Join sends the details you type to the council's membership director. Event reminders stay on your phone. Read the full [privacy policy](PRIVACY.md).
+Cathedral Knights has no ads, analytics or tracking. Signing in checks your member number and last name against the council roster, which the council keeps on its own server; your membership card and dues come from there. Tap to Join sends the details you type to the council's membership director. Event reminders stay on your phone, and the widgets only show what the app already has on it. Read the full [privacy policy](PRIVACY.md).
 
 ## Requirements
 
@@ -108,9 +110,12 @@ its emblem guidelines.
 
 In Certificates, Identifiers & Profiles:
 
-1. **App ID** `com.bismancatholic.cathedralknights` with Push Notifications, Associated Domains and Wallet.
+1. **App ID** `com.bismancatholic.cathedralknights` with Push Notifications, Associated Domains, Wallet and App Groups.
 2. **App Clip ID** `com.bismancatholic.cathedralknights.Clip`, with Associated Domains.
-3. **Pass Type ID** `pass.com.bismancatholic.cathedralknights`. Make the key and request on your Mac, upload
+3. **Widgets App ID** `com.bismancatholic.cathedralknights.Widgets` and **App Group** `group.com.bismancatholic.cathedralknights`,
+   with the group on both the app and the widgets. The app shares events, messages and the signed-in member's card
+   details with its widgets there.
+4. **Pass Type ID** `pass.com.bismancatholic.cathedralknights`. Make the key and request on your Mac, upload
    `pass.csr` under the Pass Type ID's **Create Certificate**, then convert what Apple gives back:
    ```sh
    openssl req -new -newkey rsa:2048 -nodes -keyout pass-key.pem -out pass.csr -subj "/CN=Cathedral Knights Pass"
@@ -118,7 +123,7 @@ In Certificates, Identifiers & Profiles:
    curl -sO https://www.apple.com/certificateauthority/AppleWWDRCAG4.cer
    openssl x509 -inform der -in AppleWWDRCAG4.cer -out AppleWWDRCAG4.pem
    ```
-4. **APNs key** (`.p8`, Sandbox & Production) for app notifications. Apple lets you download it once.
+5. **APNs key** (`.p8`, Sandbox & Production) for app notifications. Apple lets you download it once.
 
 If you use different identifiers, change them in `ios/Config/Base.xcconfig` and the server `.env`.
 

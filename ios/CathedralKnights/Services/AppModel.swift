@@ -93,6 +93,8 @@ final class AppModel {
     init() {
         token = Keychain.data(for: "session").flatMap { String(data: $0, encoding: .utf8) }
         member = Keychain.data(for: "member").flatMap { try? APIClient.decoder.decode(MemberProfile.self, from: $0) }
+        // Members signed in before the widgets existed get their card on the widgets right away, even offline.
+        WidgetSync.publish(member: token != nil ? member : nil)
     }
 
     // MARK: Content
@@ -111,6 +113,7 @@ final class AppModel {
         if let nw { news = nw }
         if let msg { messages = msg }
         lastError = (ev == nil && msg == nil) ? APIError.offline.localizedDescription : nil
+        WidgetSync.publish(config: cfg, events: ev?.events, messages: msg)
         if ev != nil { await ReminderScheduler.reschedule(events: events, prefs: reminderPrefs) }
         if token != nil { await refreshMember() }
     }
@@ -119,6 +122,7 @@ final class AppModel {
     func refreshEventsAndReminders() async {
         guard let ev = try? await api.events() else { return }
         events = ev.events
+        WidgetSync.publish(config: nil, events: events, messages: nil)
         await ReminderScheduler.reschedule(events: events, prefs: reminderPrefs)
     }
 
@@ -179,9 +183,19 @@ final class AppModel {
         self.member = member
         Keychain.set(token.map { Data($0.utf8) }, for: "session")
         Keychain.set(member.flatMap { try? APIClient.encoder.encode($0) }, for: "member")
+        WidgetSync.publish(member: member)
     }
 
     // MARK: Wallet
+
+    /// Opens the member's Council card in Apple Wallet (from the Membership Card widget). Shows the Card tab
+    /// instead when the card isn't in Wallet yet, so he can add it.
+    func openCardInWallet() {
+        selectedTab = .card
+        let passes = walletPasses()
+        let council = passes.first { !$0.localizedDescription.localizedCaseInsensitiveContains("Fourth Degree") } ?? passes.first
+        if let url = council?.passURL { UIApplication.shared.open(url) }
+    }
 
     /// Passes for this council already in the member's Wallet.
     func walletPasses() -> [PKPass] {

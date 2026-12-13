@@ -42,8 +42,21 @@ struct CathedralKnightsApp: App {
         if granted { UIApplication.shared.registerForRemoteNotifications() }
     }
 
-    /// Universal links from app.cathedralknights.church: /card, /dues, /join, /events, /messages.
+    /// Universal links from app.cathedralknights.church: /card, /dues, /join, /events, /messages,
+    /// and the widgets' cathedralknights:// links.
     private func handle(_ url: URL) {
+        if let link = AppLink(url: url) {
+            switch link {
+            case .calendar: model.selectedTab = .calendar
+            case let .messages(id):
+                if let id { model.focusedMessageID = id }
+                model.selectedTab = .messages
+            case .card: model.selectedTab = .card
+            case .wallet: model.openCardInWallet()
+            case .dues: model.selectedTab = .dues
+            }
+            return
+        }
         switch url.pathComponents.dropFirst().first {
         case "card": model.selectedTab = .card
         case "dues": model.selectedTab = .dues
