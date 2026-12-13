@@ -15,6 +15,14 @@
 	<key>ITSAppUsesNonExemptEncryption</key><false/>
 	<key>CKAPIBaseURL</key><string>$(API_BASE_URL)</string>
 	<key>CKPassTypeIdentifier</key><string>$(PASS_TYPE_IDENTIFIER)</string>
+	<key>CKAppGroupID</key><string>$(APP_GROUP_ID)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key><string>$(APP_BUNDLE_ID)</string>
+			<key>CFBundleURLSchemes</key><array><string>cathedralknights</string></array>
+		</dict>
+	</array>
 	<key>NSCalendarsWriteOnlyAccessUsageDescription</key><string>Add council events to your calendar.</string>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array><string>$(APP_BUNDLE_ID).refresh</string></array>

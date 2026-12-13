@@ -108,4 +108,78 @@ final class CathedralKnightsTests: XCTestCase {
         let cached = try APIClient.decoder.decode(MemberProfile.self, from: APIClient.encoder.encode(recurring))
         XCTAssertTrue(cached.paysRecurringDues)
     }
+
+    // MARK: Widgets
+
+    private func date(_ iso: String) -> Date { ISO8601DateFormatter().date(from: iso)! }
+
+    private func event(_ id: String, _ start: String, _ end: String, allDay: Bool = false,
+                       category: EventCategory = .social, source: EventSource = .council) -> WidgetEvent {
+        WidgetEvent(id: id, title: id, start: date(start), end: date(end), allDay: allDay, category: category, source: source)
+    }
+
+    func testWidgetUpcomingSkipsOngoingDrivesAndPastEvents() {
+        // Thursday Dec 17, 2026, 2 PM Central.
+        let now = date("2026-12-17T20:00:00Z")
+        let events = [
+            event("drive", "2026-11-30T06:00:00Z", "2026-12-25T06:00:00Z", allDay: true),
+            event("past", "2026-12-17T14:00:00Z", "2026-12-17T15:00:00Z"),
+            event("now", "2026-12-17T19:30:00Z", "2026-12-17T21:00:00Z"),
+            event("today", "2026-12-17T06:00:00Z", "2026-12-18T06:00:00Z", allDay: true),
+            event("meeting", "2026-12-23T01:00:00Z", "2026-12-23T02:30:00Z", category: .meeting),
+            event("parish", "2026-12-20T16:00:00Z", "2026-12-20T17:00:00Z", category: .meeting, source: .parish),
+            event("later", "2026-12-30T15:00:00Z", "2026-12-30T16:00:00Z"),
+        ]
+        XCTAssertEqual(WidgetSchedule.upcoming(events, at: now).map(\.id), ["today", "now", "parish", "meeting", "later"])
+        // The week runs through Wednesday the 23rd (Central).
+        XCTAssertEqual(WidgetSchedule.week(events, at: now).map(\.id), ["today", "now", "parish", "meeting"])
+        // Only the council's meetings count for the countdown. 7 PM Tue the 22nd Central is 5 days away.
+        let meeting = WidgetSchedule.nextMeeting(events, at: now)
+        XCTAssertEqual(meeting?.id, "meeting")
+        XCTAssertEqual(meeting.map { WidgetSchedule.daysUntil($0, from: now) }, 5)
+        XCTAssertTrue(events[2].isHappening(at: now))
+        XCTAssertFalse(["Today", "Tomorrow"].contains(WidgetSchedule.dayLabel(for: events[4].start, relativeTo: now)))
+        XCTAssertEqual(WidgetSchedule.dayLabel(for: date("2026-12-18T15:00:00Z"), relativeTo: now), "Tomorrow")
+    }
+
+    func testWidgetTimelineRollsOverAtEventsAndMidnight() {
+        let now = date("2026-12-17T20:00:00Z")
+        let events = [event("now", "2026-12-17T19:30:00Z", "2026-12-17T21:00:00Z"),
+                      event("tonight", "2026-12-18T01:00:00Z", "2026-12-18T02:00:00Z")]
+        let dates = WidgetSchedule.entryDates(for: events, from: now)
+        XCTAssertEqual(dates.first, now)
+        XCTAssertEqual(dates, dates.sorted())
+        XCTAssertTrue(dates.contains(date("2026-12-17T21:00:00Z")))
+        XCTAssertTrue(dates.contains(date("2026-12-18T01:00:00Z")))
+        XCTAssertTrue(dates.contains(date("2026-12-18T06:00:00Z"))) // midnight Central
+        XCTAssertFalse(dates.contains(date("2026-12-17T19:30:00Z"))) // already started
+    }
+
+    func testWidgetSnapshotRoundTripsAndTrims() throws {
+        let now = date("2026-12-17T20:00:00Z")
+        var snapshot = WidgetSnapshot(councilNumber: "6540")
+        snapshot.setEvents([event("b", "2026-12-20T16:00:00Z", "2026-12-20T17:00:00Z"),
+                            event("a", "2026-12-18T16:00:00Z", "2026-12-18T17:00:00Z"),
+                            event("old", "2026-12-01T16:00:00Z", "2026-12-01T17:00:00Z"),
+                            event("far", "2027-06-01T16:00:00Z", "2027-06-01T17:00:00Z")], at: now)
+        XCTAssertEqual(snapshot.events.map(\.id), ["a", "b"])
+        snapshot.setMessages((1...5).map { WidgetMessage(id: $0, title: "M\($0)", body: "", postedAt: now.addingTimeInterval(Double($0))) })
+        XCTAssertEqual(snapshot.messages.map(\.id), [5, 4, 3])
+        snapshot.member = WidgetMember(name: "John Q Sample", memberNumber: "1000001", degree: 3, councilNumber: "6540",
+                                       duesPaidThrough: 2026, duesCurrent: true, recurringDues: true)
+        XCTAssertEqual(snapshot.member?.degreeTitle, "Third")
+        XCTAssertEqual(snapshot.member?.nextRecurringPayment, 2027)
+        let decoded = try APIClient.decoder.decode(WidgetSnapshot.self, from: APIClient.encoder.encode(snapshot))
+        XCTAssertEqual(decoded.events, snapshot.events)
+        XCTAssertEqual(decoded.member, snapshot.member)
+        XCTAssertEqual(decoded.messages.map(\.id), [5, 4, 3])
+    }
+
+    func testWidgetLinksRoundTrip() {
+        for link: AppLink in [.calendar, .messages(id: 42), .messages(id: nil), .card, .wallet, .dues] {
+            XCTAssertEqual(AppLink(url: link.url), link, link.url.absoluteString)
+        }
+        XCTAssertEqual(AppLink.messages(id: 42).url.absoluteString, "cathedralknights://messages?id=42")
+        XCTAssertNil(AppLink(url: URL(string: "https://app.cathedralknights.workers.dev/card")!))
+    }
 }

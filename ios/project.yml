@@ -10,7 +10,7 @@ configFiles:
 settings:
   base:
     SWIFT_VERSION: "5.10"
-    MARKETING_VERSION: "1.0.0"
+    MARKETING_VERSION: "1.1.0"
     CURRENT_PROJECT_VERSION: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 targets:
@@ -20,6 +20,7 @@ targets:
     sources:
       - CathedralKnights
       - Shared
+      - WidgetShared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
@@ -31,6 +32,9 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     dependencies:
       - target: CathedralKnightsClip
+        embed: true
+        codeSign: true
+      - target: CathedralKnightsWidgets
         embed: true
         codeSign: true
   CathedralKnightsClip:
@@ -47,6 +51,25 @@ targets:
         INFOPLIST_FILE: CathedralKnightsClip/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+  # Home Screen and Lock Screen widgets. They read what the app shares through the App Group and
+  # fetch the public calendar and messages themselves.
+  CathedralKnightsWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - CathedralKnightsWidgets
+      - WidgetShared
+      - path: Shared/Models.swift
+      - path: Shared/APIClient.swift
+      - path: Shared/Theme.swift
+      - path: CathedralKnights/Resources/Assets.xcassets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).Widgets
+        CODE_SIGN_ENTITLEMENTS: CathedralKnightsWidgets/CathedralKnightsWidgets.entitlements
+        INFOPLIST_FILE: CathedralKnightsWidgets/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
   CathedralKnightsUITests:
     type: bundle.ui-testing

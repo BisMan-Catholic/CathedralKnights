@@ -4,7 +4,14 @@ All notable changes to Cathedral Knights are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
-## [1.0.0] - 2026-12-13
+## [1.1.0] - 2026-12-13
+
+### Added
+- Home Screen widgets: Next Event (the next event, the next three, or the week), Council Message, Membership Card, which opens your card in Apple Wallet, and Council at a Glance, with upcoming events, the newest message and your dues
+- The tall extra-large widget size on iOS 27, for Next Event and Council at a Glance
+- Lock Screen widgets: days until the next council meeting, and the next event
+
+## [1.0.0] - Unreleased
 
 First release.
 
@@ -19,4 +26,5 @@ First release.
 - Arrange the tabs from Home
 - iPhone and iPad
 
+[1.1.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.1.0
 [1.0.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.0.0
