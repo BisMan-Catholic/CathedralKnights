@@ -126,7 +126,7 @@ struct CalendarEvent: Decodable, Identifiable, Hashable, Sendable {
 }
 
 /// Which calendar an event came from.
-enum EventSource: String, Decodable, Hashable, Sendable {
+enum EventSource: String, Codable, Hashable, Sendable {
     case council, parish
 }
 
