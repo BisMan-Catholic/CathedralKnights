@@ -6,7 +6,11 @@ compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat"]
 
 # The council's domain. cathedralknights.app must be a zone in this same Cloudflare account.
-routes = [{ pattern = "cathedralknights.app", custom_domain = true }]
+# Every deploy replaces the Worker's custom domains with this list, so list each one.
+routes = [
+  { pattern = "cathedralknights.app", custom_domain = true },
+  { pattern = "www.cathedralknights.app", custom_domain = true },
+]
 # Keep the workers.dev address too: the 1.0 and 1.1 apps call it, and cards already in Wallet
 # fetch their updates from it.
 workers_dev = true
