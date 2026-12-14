@@ -64,7 +64,7 @@ The server is in [CathedralKnights](https://github.com/BisMan-Catholic/Cathedral
 
 **Google Wallet cards** come from the council server, which signs each *Add to Google Wallet* link. The Card tab shows the button once the server's Google Wallet issuer is set up (see the CathedralKnights README). The button is Google's own, from the Google Wallet brand guidelines (`res/layout/add_to_googlewallet_button.xml` and the `googlewallet` and `googlepay_button_background_image` resources it uses); keep them unchanged.
 
-**CI.** **Build** runs the tests, Android lint and a release build on every push and pull request. Publishing a draft release creates the version tag, and the tag runs **Google Play**, which uploads a signed bundle to internal testing. Both call the shared workflows in [BisMan-Catholic/.github](https://github.com/BisMan-Catholic/.github), whose README lists the Google Play secrets.
+**CI.** **Build** runs the tests, Android lint and a release build on every push and pull request. Publishing a draft release creates the version tag, and the tag runs **Google Play**, which uploads a signed bundle to internal testing. The signed AAB is also saved as a 30-day workflow artifact before upload, so it can be downloaded from the run if Play upload fails. Both workflows call shared workflows in [BisMan-Catholic/.github](https://github.com/BisMan-Catholic/.github), whose README lists the Google Play secrets.
 
 **Google Play listing assets.** Run **Google Play assets** from the Actions tab to generate the app icon, feature graphic and phone screenshots. Download the run's artifact to review and upload the images manually. Screenshots use synthetic demo content and do not contact the council server.
 
