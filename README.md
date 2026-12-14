@@ -23,11 +23,13 @@ Members get:
 - **Membership card**: the Council card in Apple Wallet for everyone, plus the Assembly card for 4th degree, kept up to date as dues are paid
 - **Dues**: when a member's dues are paid through, and whether he pays them automatically, with a link to manage that recurring payment or to pay online
 - **Blessed Michael McGivney**: a tab on the Order's founder, with links to prayers, the Father McGivney Guild and reporting answered prayers
+- **Catholic Resources**: the council website's [Catholic Resources](https://cathedralknights.church/resources) page, with the day's readings, Catholic news, Bishop Barron's reflections, videos and Catholic radio. Links to other sites open in Safari
 - **Tap to Join**: an App Clip that opens from an NFC tag or QR code and takes a prospect straight to the council's registration form, and a *Tap to Join* button that opens the online council meeting while it's on
 - **Widgets**: *Next Event* (the next event, the next three, or the week), *Council Message*, *Membership Card* (tap to open it in Apple Wallet) and *Council at a Glance* (upcoming events, the newest message and your dues) on the Home Screen, including the tall extra-large size on iOS 27; on the Lock Screen, *Next Meeting* counts the days to the next council meeting and *Next Event* shows what's next
 
 The website stays the source for events and news. The app reads its calendar feed (`/icalendar1.ics`) and news RSS,
-so officers keep posting on eCatholic as usual.
+so officers keep posting on eCatholic as usual. The *Resources* tab shows the website's Catholic Resources page itself
+(`LINK_RESOURCES` on the server), so it changes as soon as officers edit that page.
 Parish events come from the parish site's own feed (`PARISH_CALENDAR_ICS_URL`, set it to `off` to hide them). An event
 posted on both sites with the same title and start time shows once, as the council's. Parish events are off for
 reminders until a member turns them on.

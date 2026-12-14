@@ -29,6 +29,8 @@ struct CouncilConfig: Decodable, Sendable {
         let joinNew: URL?
         let joinTransfer: URL?
         let support: URL?
+        /// The council website's Catholic Resources page, shown in the Resources tab. Missing from older servers.
+        let resources: URL?
     }
     let council: Council
     let links: Links

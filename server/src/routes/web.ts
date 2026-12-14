@@ -51,6 +51,10 @@ export function webRoutes(db: DB) {
       <p><strong>Tap to Join.</strong> Tap to Join, in the app and in the App Clip, opens the registration forms on the Council's
       website (cathedralknights.church). What you enter there goes to the Council through that website, not through this app or
       our server.</p>
+      <p><strong>Catholic Resources.</strong> The Resources tab shows the Catholic Resources page of the Council's website
+      (cathedralknights.church/resources). That page includes videos, radio and news from other sites, such as YouTube, which see your
+      device's internet address as any website does. The app sends them nothing about you, and keeps none of their cookies or site data
+      after it quits. Links to other sites open in Safari.</p>
       <h2>What we don't do</h2>
       <p>No advertising, no tracking across apps or websites, no analytics, and we never sell or rent your information.</p>
       <h2>Who sees it and where it's kept</h2>

@@ -39,6 +39,26 @@ final class CathedralKnightsTests: XCTestCase {
         XCTAssertEqual(order.count, AppTab.allCases.count)
     }
 
+    func testResourcesTabKeepsCouncilLinksAndOpensOthersInSafari() {
+        let home = URL(string: "https://cathedralknights.church/resources")!
+        func action(_ link: String, mainFrame: Bool = true, tapped: Bool = true) -> ResourcesLinkPolicy.Action {
+            ResourcesLinkPolicy.action(for: URL(string: link), home: home, isMainFrame: mainFrame, tapped: tapped)
+        }
+        // The page itself, and other pages of the council's site, stay in the tab.
+        XCTAssertEqual(action(home.absoluteString, tapped: false), .load)
+        XCTAssertEqual(action("https://cathedralknights.church/prayer-requests"), .load)
+        XCTAssertEqual(action("https://www.cathedralknights.church/calendar"), .load)
+        // Other sites open in Safari when tapped, but their players embedded in the page load in place.
+        let reflection = URL(string: "https://www.wordonfire.org/reflections/")!
+        XCTAssertEqual(action(reflection.absoluteString), .openInSafari(reflection))
+        XCTAssertEqual(action("https://www.youtube.com/embed/videoseries", mainFrame: false, tapped: false), .load)
+        XCTAssertEqual(action("about:blank", mainFrame: false, tapped: false), .load)
+        // Mail and phone links go to their apps, and only when tapped.
+        let mail = URL(string: "mailto:council@example.com")!
+        XCTAssertEqual(action(mail.absoluteString), .openOutside(mail))
+        XCTAssertEqual(action(mail.absoluteString, tapped: false), .ignore)
+    }
+
     func testOngoingMultiDayEventLabel() throws {
         let drive = """
         {"generatedAt":"2026-12-11T18:00:00.000Z","timeZone":"America/Chicago","events":[
