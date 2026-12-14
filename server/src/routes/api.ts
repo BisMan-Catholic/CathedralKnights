@@ -6,6 +6,7 @@ import { type DB, now } from "../db.js";
 import { expandCalendar, mergeCalendars, parishEventsUrl, websiteCalendarUrl, type CalendarEvent } from "../feeds/calendar.js";
 import { parseNews } from "../feeds/news.js";
 import { JoinSchema, recordJoin } from "../join.js";
+import { googleSaveUrl, googleWalletConfigured } from "../passes/google.js";
 import { ensurePassRow, passKindsFor, renderPass, verificationUrl, type PassKind } from "../passes/membership.js";
 import {
   cardValidUntil, createSession, currentDuesYear, deleteSession, displayName, duesCurrent, memberForSession, verifyMember, type Member,
@@ -77,6 +78,7 @@ export function apiRoutes({ db, fetchText }: Deps) {
       council: config.council,
       links: { ...config.links, website: config.council.website, calendarSubscribe: config.feeds.calendar.replace(/^https?:/, "webcal:"), join: `${config.publicUrl}/join`, privacy: `${config.publicUrl}/privacy`, support: `${config.publicUrl}/support` },
       walletEnabled: walletConfigured(),
+      googleWalletEnabled: googleWalletConfigured(),
       currentDuesYear: currentDuesYear(),
     }),
   );
@@ -172,6 +174,15 @@ export function apiRoutes({ db, fetchText }: Deps) {
       "content-disposition": `attachment; filename="${out.filename}"`,
       "cache-control": "no-store",
     });
+  });
+
+  /** An "Add to Google Wallet" link for every card the member has (Android). */
+  api.get("/members/google-wallet", async (c) => {
+    const m = await authed(c);
+    if (!m) return c.json({ error: "unauthorized" }, 401);
+    if (!googleWalletConfigured()) return c.json({ error: "wallet_not_configured" }, 503);
+    if (!duesCurrent(m)) return c.json({ error: "dues_unpaid", message: duesMessage(m), duesUrl: config.links.dues }, 402);
+    return c.json({ url: await googleSaveUrl(db, m, passKindsFor(m)) }, 200, { "cache-control": "no-store" });
   });
 
   // ---- Push registration for the app ----

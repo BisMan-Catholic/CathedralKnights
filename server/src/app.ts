@@ -15,8 +15,8 @@ import { cachedFetch } from "./util/cache.js";
 export interface AppOptions {
   apns?: ApnsTransport;
   fetchText?: (url: string) => Promise<string>;
-  /** How Android notifications reach Firebase (tests pass a fake). */
-  fcmFetch?: FetchFn;
+  /** How the server reaches Google: Firebase for Android notifications, Google Wallet for cards (tests pass a fake). */
+  googleFetch?: FetchFn;
   log?: boolean;
 }
 
@@ -30,7 +30,7 @@ export function createApp(db: DB, opts: AppOptions = {}) {
   app.get("/healthz", (c) => c.json({ ok: true }));
   app.route("/api", apiRoutes({ db, apns, fetchText }));
   app.route("/wallet", walletRoutes(db));
-  app.route("/admin", adminRoutes(db, apns, opts.fcmFetch));
+  app.route("/admin", adminRoutes(db, apns, opts.googleFetch));
   app.route("/", webRoutes(db));
   app.onError((err, c) => {
     if (err instanceof HTTPException) return err.getResponse();

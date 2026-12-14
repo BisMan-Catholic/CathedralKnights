@@ -347,7 +347,7 @@ describe("API + Wallet", () => {
     resetFcmToken();
     try {
       const calls: { url: string; body: string }[] = [];
-      const fcmFetch = async (url: string, init?: RequestInit) => {
+      const googleFetch = async (url: string, init?: RequestInit) => {
         const body = String(init?.body ?? "");
         calls.push({ url, body });
         if (url === "https://oauth2.googleapis.com/token") return Response.json({ access_token: "access-1", expires_in: 3600 });
@@ -355,7 +355,7 @@ describe("API + Wallet", () => {
         if (t.startsWith("dead")) return Response.json({ error: { code: 404, status: "NOT_FOUND", details: [{ errorCode: "UNREGISTERED" }] } }, { status: 404 });
         return Response.json({ name: "projects/demo-project/messages/1" });
       };
-      app = createApp(db, { fetchText, fcmFetch });
+      app = createApp(db, { fetchText, googleFetch });
       const reg = (t: string) => app.request("/api/devices", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ platform: "android", token: t }) });
       await reg("live" + "a".repeat(40));
       await reg("dead" + "b".repeat(40));
@@ -376,6 +376,89 @@ describe("API + Wallet", () => {
       expect(msg.data).toMatchObject({ title: "Fish Fry", body: "Friday at 5", kind: "message" });
       expect(typeof msg.data.messageId).toBe("string");
       expect((await db.all("SELECT token FROM app_devices WHERE platform = 'android'")).map((r) => r.token)).toEqual(["live" + "a".repeat(40)]);
+    } finally {
+      initConfig(process.env);
+      resetFcmToken();
+    }
+  });
+
+  it("issues Google Wallet cards and updates the saved ones when the roster changes", async () => {
+    const { token: unconfigured } = await (await verify("1000001", "Sample")).json();
+    expect((await (await app.request("/api/config")).json()).googleWalletEnabled).toBe(false);
+    expect((await app.request("/api/members/google-wallet", { headers: { authorization: `Bearer ${unconfigured}` } })).status).toBe(503);
+
+    const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const sa = { client_email: "wallet@demo-project.iam.gserviceaccount.com", private_key: privateKey.export({ type: "pkcs8", format: "pem" }) };
+    const issuer = "3388000000000000000";
+    initConfig({ ...process.env, GOOGLE_WALLET_ISSUER_ID: issuer, GOOGLE_WALLET_SERVICE_ACCOUNT: JSON.stringify(sa) });
+    resetFcmToken();
+    try {
+      const calls: { url: string; method: string; body: string }[] = [];
+      const googleFetch = async (url: string, init?: RequestInit) => {
+        calls.push({ url, method: init?.method ?? "GET", body: String(init?.body ?? "") });
+        if (url === "https://oauth2.googleapis.com/token") return Response.json({ access_token: "wallet-1", expires_in: 3600 });
+        if (url.includes("genericObject")) {
+          const obj = JSON.parse(String(init?.body));
+          // The assembly card was never saved, so Google doesn't know it.
+          return obj.textModulesData[1].header === "ASSEMBLY NO" ? Response.json({ error: { code: 404 } }, { status: 404 }) : Response.json(obj);
+        }
+        return new Response("unexpected", { status: 500 });
+      };
+      app = createApp(db, { fetchText, googleFetch });
+      expect((await (await app.request("/api/config")).json()).googleWalletEnabled).toBe(true);
+
+      const unpaid = await (await verify("1000003", "OTesting")).json();
+      expect(unpaid.token).toBeUndefined();
+
+      const { token } = await (await verify("1000002", "Example")).json();
+      const res = await app.request("/api/members/google-wallet", { headers: { authorization: `Bearer ${token}` } });
+      expect(res.status).toBe(200);
+      const { url } = await res.json();
+      expect(url.startsWith("https://pay.google.com/gp/v/save/")).toBe(true);
+      const [h, p, sig] = url.slice("https://pay.google.com/gp/v/save/".length).split(".");
+      expect(createVerify("RSA-SHA256").update(`${h}.${p}`).verify(publicKey, Buffer.from(sig, "base64url"))).toBe(true);
+      const jwt = JSON.parse(Buffer.from(p, "base64url").toString());
+      expect(jwt).toMatchObject({ iss: sa.client_email, aud: "google", typ: "savetowallet", origins: ["https://app.example.test"] });
+      expect(jwt.payload.genericClasses[0]).toMatchObject({ id: `${issuer}.council_6540_membership`, multipleDevicesAndHoldersAllowedStatus: "ONE_USER_ALL_DEVICES" });
+      const [council, assembly] = jwt.payload.genericObjects;
+      const rows = await db.all<{ serial: string; kind: string; google_saved: number }>("SELECT serial, kind, google_saved FROM passes WHERE member_number = '1000002' ORDER BY kind DESC");
+      expect(council.id).toBe(`${issuer}.${rows[0].serial}`);
+      expect(rows.map((r) => r.google_saved)).toEqual([1, 1]);
+      expect(council).toMatchObject({
+        classId: `${issuer}.council_6540_membership`,
+        state: "ACTIVE",
+        header: { defaultValue: { value: "Peter Example Jr." } },
+        hexBackgroundColor: "#f4f4f6",
+        validTimeInterval: { end: { date: "2026-12-31T23:59:59-06:00" } },
+        barcode: { type: "QR_CODE", value: `https://app.example.test/v/${rows[0].serial}` },
+      });
+      expect(assembly.textModulesData[1]).toEqual({ id: "row2right", header: "ASSEMBLY NO", body: "1234" });
+      expect(assembly.logo.sourceUri.uri).toBe("https://app.example.test/wallet/google/assembly/logo.png");
+      const logo = await app.request("/wallet/google/assembly/logo.png");
+      expect(logo.headers.get("content-type")).toBe("image/png");
+      expect((await app.request("/wallet/google/other/logo.png")).status).toBe(404);
+
+      // The Financial Secretary records 2027 dues: the saved cards are updated at Google.
+      const roster = fx("roster.csv").replace("1000002,Peter,,Example,Jr.,4,6540,1234,2026", "1000002,Peter,,Example,Jr.,4,6540,1234,2027");
+      const sync = await (await app.request("/admin/roster/sync", { method: "POST", headers: { authorization: "Bearer test-sync-token" }, body: roster })).json();
+      expect(sync.googleWalletUpdates).toBe(1);
+      const puts = calls.filter((c) => c.method === "PUT");
+      expect(puts.map((c) => c.url).sort()).toEqual(rows.map((r) => `https://walletobjects.googleapis.com/walletobjects/v1/genericObject/${issuer}.${r.serial}`).sort());
+      expect(JSON.parse(puts.find((c) => c.body.includes("COUNCIL NO"))!.body).textModulesData[2].body).toBe("December 31, 2027");
+      const tokenCall = calls.find((c) => c.url === "https://oauth2.googleapis.com/token")!;
+      const claims = JSON.parse(Buffer.from(new URLSearchParams(tokenCall.body).get("assertion")!.split(".")[1], "base64url").toString());
+      expect(claims.scope).toBe("https://www.googleapis.com/auth/wallet_object.issuer");
+      // The card Google didn't know is no longer sent.
+      expect((await db.all<{ google_saved: number }>("SELECT google_saved FROM passes WHERE member_number = '1000002' ORDER BY kind DESC")).map((r) => r.google_saved)).toEqual([1, 0]);
+
+      // /card on an Android phone goes straight to Google Wallet.
+      const card = await app.request("/card", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": "Mozilla/5.0 (Linux; Android 16; Pixel 10)", "x-forwarded-for": "10.0.1.1" },
+        body: "memberNumber=1000001&lastName=Sample",
+      });
+      expect(card.status).toBe(303);
+      expect(card.headers.get("location")!.startsWith("https://pay.google.com/gp/v/save/")).toBe(true);
     } finally {
       initConfig(process.env);
       resetFcmToken();
