@@ -1,13 +1,15 @@
 # Cloudflare Workers deployment. Secrets (certificates, keys, passwords) are set with
 # `wrangler secret put NAME`, never in this file. See README › Deploy to Cloudflare.
-name = "app"   # → https://app.cathedralknights.workers.dev
+name = "app"   # → https://cathedralknights.app (and https://app.cathedralknights.workers.dev)
 main = "src/worker.ts"
 compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat"]
 
+# The council's domain. cathedralknights.app must be a zone in this same Cloudflare account.
+routes = [{ pattern = "cathedralknights.app", custom_domain = true }]
+# Keep the workers.dev address too: the 1.0 and 1.1 apps call it, and cards already in Wallet
+# fetch their updates from it.
 workers_dev = true
-# To serve on the council's domain later (the domain must be in this same Cloudflare account):
-# routes = [{ pattern = "app.cathedralknights.church", custom_domain = true }]
 
 [[d1_databases]]
 binding = "DB"
@@ -19,7 +21,7 @@ migrations_dir = "migrations"
 # variables (D1_DATABASE_ID, WALLET_MTLS_CERT_ID); see .github/workflows/deploy.yml.
 
 [vars]
-PUBLIC_URL = "https://app.cathedralknights.workers.dev"
+PUBLIC_URL = "https://cathedralknights.app"
 COUNCIL_TIME_ZONE = "America/Chicago"
 APP_BUNDLE_ID = "com.bismancatholic.cathedralknights"
 APP_CLIP_BUNDLE_ID = "com.bismancatholic.cathedralknights.Clip"

@@ -129,7 +129,7 @@ If you use different identifiers, change them in `ios/Config/Base.xcconfig` and 
 
 #### 2. Server on Cloudflare Workers (recommended)
 
-The server runs in the council's own Cloudflare account at **https://app.cathedralknights.workers.dev**,
+The server runs in the council's own Cloudflare account at **https://cathedralknights.app**,
 free for a council this size, and GitHub deploys it (`.github/workflows/deploy.yml`) on every push to `main`
 that touches `server/`. The website's DNS stays with eCatholic.
 
@@ -139,7 +139,7 @@ One-time setup, in **GitHub › Settings › Secrets and variables › Actions**
 |---|---|---|
 | Variable | `CLOUDFLARE_ACCOUNT_ID` | the council's Cloudflare account ID |
 | Variable | `D1_DATABASE_ID` | ID of the `cathedralknights` D1 database |
-| Secret | `CLOUDFLARE_API_TOKEN` | token limited to the council account (Workers, D1, SSL and Certificates) |
+| Secret | `CLOUDFLARE_API_TOKEN` | token limited to the council account (Workers, D1, SSL and Certificates, and Workers Routes on the `cathedralknights.app` zone) |
 | Secret | `APPLE_TEAM_ID` | your Team ID |
 | Secret | `PASS_SIGNER_CERT` / `PASS_SIGNER_KEY` / `APPLE_WWDR_CERT` | contents of `pass-cert.pem`, `pass-key.pem`, `AppleWWDRCAG4.pem` |
 | Secret | `APNS_KEY_ID` / `APNS_KEY` | APNs Key ID and the contents of the `.p8` file |
@@ -149,8 +149,9 @@ Then run **Actions › Deploy server › Run workflow** with *Upload the Pass Ty
 set the `WALLET_MTLS_CERT_ID` variable to the ID it prints, and run it again. That lets the server push card
 updates to Wallet. As a backup, the app also refreshes the cards already in Wallet each time it opens.
 
-To move to `app.cathedralknights.church` later, the domain has to be in the same Cloudflare account; then
-uncomment `routes` in `server/wrangler.toml` and change `PUBLIC_URL` and `ios/Config/Base.xcconfig`.
+`cathedralknights.app` is a zone in the same Cloudflare account, and `server/wrangler.toml` attaches it to the
+Worker as a custom domain. The Worker also stays at `https://app.cathedralknights.workers.dev`, because app
+versions 1.0 and 1.1 and the cards already in Wallet use that address.
 
 Local test in the real Workers runtime: put test values in `server/.dev.vars` (git-ignored), then
 `npx wrangler d1 migrations apply cathedralknights --local && npm run cf:dev`.
@@ -164,7 +165,7 @@ docker compose up -d --build
 ```
 
 `docker-compose.yml` runs the server next to a **Cloudflare Tunnel**, so it can live on any always-on machine
-and be published at `https://app.cathedralknights.church` without opening ports.
+and be published at `https://cathedralknights.app` without opening ports.
 
 Generate secrets with `openssl rand -hex 32` for `ROSTER_SYNC_TOKEN` and a long `ADMIN_PASSWORD`.
 
@@ -188,9 +189,9 @@ Minimum iOS 17, so older phones in the council still work.
 
 #### 5. Tap to Join (App Clip)
 
-1. In App Store Connect, add an **App Clip experience** for `https://app.cathedralknights.church/join`
+1. In App Store Connect, add an **App Clip experience** for `https://cathedralknights.app/join`
    (title *Join the Cathedral Knights*, action *Open*).
-2. Write NFC tags with `https://app.cathedralknights.church/join?src=nfc` and print QR codes for
+2. Write NFC tags with `https://cathedralknights.app/join?src=nfc` and print QR codes for
    `…/join?src=qr` for the narthex, the parish ministry fair and the breakfast tables. Officers can also pull
    up the QR code in the app's **Join** tab and show it to the man in front of them.
 3. The App Clip and the app's **Join** tab open the registration forms on the council's website, so requests
@@ -199,7 +200,7 @@ Minimum iOS 17, so older phones in the council still work.
 
 #### 6. On the website
 
-Add a **Get the App** button and an **Add your card to Apple Wallet** link (`https://app.cathedralknights.church/card`)
+Add a **Get the App** button and an **Add your card to Apple Wallet** link (`https://cathedralknights.app/card`)
 to the `/membership-card` page, whose paper-card form is currently closed.
 
 ### Notes
