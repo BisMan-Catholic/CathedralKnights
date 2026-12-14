@@ -5,10 +5,11 @@ name: Deploy server
 #
 # Settings → Secrets and variables → Actions
 #   Variables: CLOUDFLARE_ACCOUNT_ID, D1_DATABASE_ID, WALLET_MTLS_CERT_ID (after "Upload Wallet certificate"),
-#              ANDROID_CERT_SHA256 (optional, for Android app links)
+#              ANDROID_CERT_SHA256 (optional, for Android app links), GOOGLE_WALLET_ISSUER_ID (optional)
 #   Secrets:   CLOUDFLARE_API_TOKEN, APPLE_TEAM_ID, PASS_SIGNER_CERT, PASS_SIGNER_KEY, APPLE_WWDR_CERT,
 #              APNS_KEY_ID, APNS_KEY, ADMIN_PASSWORD, ROSTER_SYNC_TOKEN, JOIN_WEBHOOK_URL (optional),
-#              FCM_SERVICE_ACCOUNT (optional, for Android notifications)
+#              FCM_SERVICE_ACCOUNT (optional, for Android notifications),
+#              GOOGLE_WALLET_SERVICE_ACCOUNT (optional, for Google Wallet cards)
 # Secrets are copied into the Worker on every deploy, so GitHub is the one place to change them.
 
 on:
@@ -93,11 +94,13 @@ jobs:
           ROSTER_SYNC_TOKEN: ${{ secrets.ROSTER_SYNC_TOKEN }}
           JOIN_WEBHOOK_URL: ${{ secrets.JOIN_WEBHOOK_URL }}
           FCM_SERVICE_ACCOUNT: ${{ secrets.FCM_SERVICE_ACCOUNT }}
+          GOOGLE_WALLET_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_WALLET_SERVICE_ACCOUNT }}
+          GOOGLE_WALLET_ISSUER_ID: ${{ vars.GOOGLE_WALLET_ISSUER_ID }}
           ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
         run: |
           umask 077
           node -e '
-            const names = ["APPLE_TEAM_ID","PASS_SIGNER_CERT","PASS_SIGNER_KEY","APPLE_WWDR_CERT","APNS_KEY_ID","APNS_KEY","ADMIN_PASSWORD","ROSTER_SYNC_TOKEN","JOIN_WEBHOOK_URL","ANDROID_CERT_SHA256","FCM_SERVICE_ACCOUNT"];
+            const names = ["APPLE_TEAM_ID","PASS_SIGNER_CERT","PASS_SIGNER_KEY","APPLE_WWDR_CERT","APNS_KEY_ID","APNS_KEY","ADMIN_PASSWORD","ROSTER_SYNC_TOKEN","JOIN_WEBHOOK_URL","ANDROID_CERT_SHA256","FCM_SERVICE_ACCOUNT","GOOGLE_WALLET_ISSUER_ID","GOOGLE_WALLET_SERVICE_ACCOUNT"];
             const out = Object.fromEntries(names.filter(n => process.env[n]).map(n => [n, process.env[n]]));
             require("fs").writeFileSync("/tmp/secrets.json", JSON.stringify(out));
             console.log("secrets:", Object.keys(out).join(", ") || "(none)");'

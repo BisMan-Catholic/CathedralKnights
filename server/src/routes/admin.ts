@@ -5,6 +5,7 @@ import { config } from "../config.js";
 import { type DB, now } from "../db.js";
 import { joinRequestsCsv } from "../join.js";
 import { appPushConfigured, pushPassUpdates, pushToApp, type ApnsTransport } from "../push/apns.js";
+import { updateGoogleCards } from "../passes/google.js";
 import { androidPushConfigured, pushToAndroid, type FetchFn } from "../push/fcm.js";
 import { currentDuesYear, duesCurrent, listMembers, parseRoster, syncRoster } from "../roster.js";
 import { esc, page } from "../util/html.js";
@@ -26,7 +27,7 @@ async function pushMembers(db: DB, apns: ApnsTransport, memberNumbers: string[])
   });
 }
 
-export function adminRoutes(db: DB, apns: ApnsTransport, fcmFetch?: FetchFn) {
+export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch?: FetchFn) {
   const admin = new Hono();
 
   /**
@@ -40,8 +41,14 @@ export function adminRoutes(db: DB, apns: ApnsTransport, fcmFetch?: FetchFn) {
     if (errors.length) return c.json({ error: "invalid_roster", errors }, 422);
     if (c.req.query("dryRun")) return c.json({ ok: true, dryRun: true, members: members.length });
     const result = await syncRoster(db, members);
-    const pushed = await pushMembers(db, apns, result.changed);
-    return c.json({ ok: true, members: members.length, ...result, changed: result.changed.length, walletPushes: pushed });
+    const [pushed, google] = await Promise.all([
+      pushMembers(db, apns, result.changed),
+      updateGoogleCards(db, result.changed, googleFetch).catch((e) => {
+        console.error("google wallet update failed", e);
+        return 0;
+      }),
+    ]);
+    return c.json({ ok: true, members: members.length, ...result, changed: result.changed.length, walletPushes: pushed, googleWalletUpdates: google });
   });
 
   // Everything else is the officer dashboard (HTTP Basic auth).
@@ -122,7 +129,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport, fcmFetch?: FetchFn) {
       };
       const [ios, android] = await Promise.all([
         pushToApp(db, apns, alert).catch(failedPush("app")),
-        pushToAndroid(db, alert, fcmFetch).catch(failedPush("android")),
+        pushToAndroid(db, alert, googleFetch).catch(failedPush("android")),
       ]);
       await db.run("UPDATE messages SET pushed = 1 WHERE id = ?", r.lastRowId);
       note += ` Notified ${ios.sent + android.sent} phone(s).`;

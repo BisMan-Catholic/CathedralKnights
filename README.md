@@ -87,7 +87,8 @@ cathedralknights.church (eCatholic) ──ics/rss──▶ server ◀──roste
 |---|---|
 | `/api/*` | JSON for the app (events, news, messages, member sign-in, passes, join, push registration) |
 | `/wallet/v1/*` | Apple Wallet web service, so cards update themselves |
-| `/card` | Get the Wallet card from Safari (no app needed) |
+| `/wallet/google/*` | Emblems for Google Wallet cards, which Google fetches |
+| `/card` | Get the Wallet card from Safari, or Google Wallet on an Android phone (no app needed) |
 | `/join` | Tap to Join target for NFC tags / QR codes; opens the App Clip on iPhone, a web form elsewhere |
 | `/v/<serial>` | Page an officer sees when scanning the QR code on a card ("In good standing") |
 | `/.well-known/assetlinks.json` | Lets the Android app open `/card`, `/messages`, `/events` and `/dues` links itself |
@@ -147,6 +148,8 @@ One-time setup, in **GitHub › Settings › Secrets and variables › Actions**
 | Secret | `PASS_SIGNER_CERT` / `PASS_SIGNER_KEY` / `APPLE_WWDR_CERT` | contents of `pass-cert.pem`, `pass-key.pem`, `AppleWWDRCAG4.pem` |
 | Secret | `APNS_KEY_ID` / `APNS_KEY` | APNs Key ID and the contents of the `.p8` file |
 | Secret | `FCM_SERVICE_ACCOUNT` | optional: the whole JSON key of a Firebase service account, for Android notifications (see below) |
+| Variable | `GOOGLE_WALLET_ISSUER_ID` | optional: the council's Google Wallet issuer ID, for Google Wallet cards on Android (see below) |
+| Secret | `GOOGLE_WALLET_SERVICE_ACCOUNT` | optional: the whole JSON key of the service account that issues Google Wallet cards |
 | Secret | `ADMIN_PASSWORD` / `ROSTER_SYNC_TOKEN` | `openssl rand -hex 32` for each |
 | Variable | `ANDROID_CERT_SHA256` | optional: the app signing key's SHA-256 from Play Console › App integrity, so Android links open the app |
 
@@ -158,6 +161,18 @@ updates to Wallet. As a backup, the app also refreshes the cards already in Wall
 create a project for the council and add an Android app with package `com.bismancatholic.cathedralknights`. Then, in
 **Project settings › Service accounts**, choose **Generate new private key** and paste the whole downloaded JSON file into the
 `FCM_SERVICE_ACCOUNT` secret. The Android app's own Firebase file (`google-services.json`) is set up in the Android repo.
+
+**Google Wallet cards** give Android phones the same Council and Assembly cards. Once set up, the Android app's
+**Card** tab and `/card` on an Android phone show **Add to Google Wallet**, and roster changes update saved cards.
+
+1. Create an issuer account for the council in the [Google Pay & Wallet Console](https://pay.google.com/business/console/)
+   and put its issuer ID in the `GOOGLE_WALLET_ISSUER_ID` variable.
+2. In the [Google Cloud console](https://console.cloud.google.com), enable the
+   [Google Wallet API](https://console.cloud.google.com/apis/library/walletobjects.googleapis.com), create a service account,
+   and under **Keys** create a JSON key. Paste the whole file into the `GOOGLE_WALLET_SERVICE_ACCOUNT` secret.
+3. In the Pay & Wallet Console, under **Users**, invite the service account's email address with the **Developer** access level.
+4. Run **Deploy server**, add a card from an Android phone to check it, then request publishing access in the console.
+   Until Google approves it, only the console's own users and test accounts can save cards.
 
 `cathedralknights.app` is a zone in the same Cloudflare account, and `server/wrangler.toml` attaches it to the
 Worker as a custom domain. The Worker also stays at `https://app.cathedralknights.workers.dev`, because app

@@ -88,6 +88,16 @@ function build() {
       serviceAccount: optional("FCM_SERVICE_ACCOUNT"),
     },
 
+    googleWallet: {
+      /** Issuer ID from the Google Pay & Wallet Console, for Google Wallet cards on Android. */
+      issuerId: optional("GOOGLE_WALLET_ISSUER_ID"),
+      /**
+       * Service account key (the whole JSON file) added as a user of that issuer.
+       * It signs "Add to Google Wallet" links and updates cards already saved.
+       */
+      serviceAccount: optional("GOOGLE_WALLET_SERVICE_ACCOUNT"),
+    },
+
     app: {
       bundleId: optional("APP_BUNDLE_ID"),
       clipBundleId: optional("APP_CLIP_BUNDLE_ID"),

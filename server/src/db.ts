@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS passes (
   kind           TEXT NOT NULL CHECK (kind IN ('council','assembly')),
   auth_token     TEXT NOT NULL,
   updated_at     INTEGER NOT NULL,
+  google_saved   INTEGER NOT NULL DEFAULT 0,  -- 1 once an Add to Google Wallet link was issued; updates go to Google
   UNIQUE (member_number, kind)
 );
 
@@ -107,6 +108,7 @@ CREATE TABLE IF NOT EXISTS join_requests (
 export const MIGRATIONS: [table: string, column: string, definition: string][] = [
   ["members", "recurring_dues", "INTEGER NOT NULL DEFAULT 0"],
   ["app_devices", "platform", "TEXT NOT NULL DEFAULT 'ios'"],
+  ["passes", "google_saved", "INTEGER NOT NULL DEFAULT 0"],
 ];
 
 
