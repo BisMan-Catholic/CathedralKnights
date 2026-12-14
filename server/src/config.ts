@@ -86,6 +86,13 @@ function build() {
       appStoreId: optional("APP_STORE_ID"),
     },
 
+    android: {
+      /** The Android app's package name, for app links (assetlinks.json). */
+      packageName: env("ANDROID_PACKAGE", "com.bismancatholic.cathedralknights"),
+      /** SHA-256 fingerprints of the app's signing certificates (Play app signing key), comma-separated. */
+      certFingerprints: (optional("ANDROID_CERT_SHA256") ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+    },
+
     admin: {
       /** Officers sign in to /admin with this user/password (HTTP Basic). */
       user: env("ADMIN_USER", "officer"),

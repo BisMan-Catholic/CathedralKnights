@@ -6,7 +6,7 @@ import { type DB, now } from "../db.js";
 import { expandCalendar, mergeCalendars, parishEventsUrl, websiteCalendarUrl, type CalendarEvent } from "../feeds/calendar.js";
 import { parseNews } from "../feeds/news.js";
 import { JoinSchema, recordJoin } from "../join.js";
-import { ensurePassRow, passKindsFor, renderPass, type PassKind } from "../passes/membership.js";
+import { ensurePassRow, passKindsFor, renderPass, verificationUrl, type PassKind } from "../passes/membership.js";
 import {
   cardValidUntil, createSession, currentDuesYear, deleteSession, displayName, duesCurrent, memberForSession, verifyMember, type Member,
 } from "../roster.js";
@@ -22,7 +22,7 @@ export interface Deps {
 export const clientIp = (h: (n: string) => string | undefined) =>
   h("cf-connecting-ip") ?? h("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
 
-export function memberJson(m: Member) {
+export function memberJson(m: Member, verifyUrl?: string) {
   return {
     memberNumber: m.memberNumber,
     name: displayName(m),
@@ -36,7 +36,15 @@ export function memberJson(m: Member) {
     duesCurrent: duesCurrent(m),
     recurringDues: m.recurringDues,
     passes: passKindsFor(m),
+    /** What the Android app's card shows as a QR code: the same check page as the QR code on the Wallet card. */
+    verifyUrl: verifyUrl ?? null,
   };
+}
+
+/** The council card's check page, when cards carry a QR code. */
+async function memberVerifyUrl(db: DB, m: Member): Promise<string | undefined> {
+  if (!config.wallet.includeVerificationBarcode) return undefined;
+  return verificationUrl((await ensurePassRow(db, m.memberNumber, "council")).serial);
 }
 
 export function duesMessage(m: Member): string {
@@ -130,7 +138,7 @@ export function apiRoutes({ db, fetchText }: Deps) {
       }
       return c.json({ error: "not_found", message: "We couldn't match that member number and last name to the Council roster. Contact the Financial Secretary if you think this is wrong." }, 404);
     }
-    return c.json({ token: await createSession(db, out.member.memberNumber), member: memberJson(out.member) });
+    return c.json({ token: await createSession(db, out.member.memberNumber), member: memberJson(out.member, await memberVerifyUrl(db, out.member)) });
   });
 
   const authed = (c: { req: { header: (n: string) => string | undefined } }) =>
@@ -139,7 +147,7 @@ export function apiRoutes({ db, fetchText }: Deps) {
   api.get("/members/me", async (c) => {
     const m = await authed(c);
     if (!m) return c.json({ error: "unauthorized" }, 401);
-    return c.json({ member: memberJson(m), duesMessage: duesCurrent(m) ? null : duesMessage(m) });
+    return c.json({ member: memberJson(m, await memberVerifyUrl(db, m)), duesMessage: duesCurrent(m) ? null : duesMessage(m) });
   });
 
   api.delete("/members/session", async (c) => {
