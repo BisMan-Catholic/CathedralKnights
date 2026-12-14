@@ -26,7 +26,7 @@ function pem(name: string): string | undefined {
 function build() {
   return {
     port: Number(env("PORT", "8787")),
-    /** Public base URL of this server, e.g. https://app.cathedralknights.church */
+    /** Public base URL of this server, e.g. https://cathedralknights.app */
     publicUrl: env("PUBLIC_URL", "http://localhost:8787").replace(/\/$/, ""),
     databasePath: env("DATABASE_PATH", "./data/cathedralknights.db"),
 
