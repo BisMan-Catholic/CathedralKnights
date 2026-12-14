@@ -5,6 +5,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { config } from "./config.js";
 import type { DB } from "./db.js";
 import { noPush, type ApnsTransport } from "./push/apns.js";
+import type { FetchFn } from "./push/fcm.js";
 import { adminRoutes } from "./routes/admin.js";
 import { apiRoutes } from "./routes/api.js";
 import { walletRoutes } from "./routes/wallet.js";
@@ -14,10 +15,12 @@ import { cachedFetch } from "./util/cache.js";
 export interface AppOptions {
   apns?: ApnsTransport;
   fetchText?: (url: string) => Promise<string>;
+  /** How Android notifications reach Firebase (tests pass a fake). */
+  fcmFetch?: FetchFn;
   log?: boolean;
 }
 
-/** Builds the HTTP app. Call initConfig() first. Runtime-specific pieces (DB, APNs) are passed in. */
+/** Builds the HTTP app. Call initConfig() first. Runtime-specific pieces (DB, APNs, FCM fetch) are passed in. */
 export function createApp(db: DB, opts: AppOptions = {}) {
   const apns = opts.apns ?? noPush;
   const fetchText = opts.fetchText ?? cachedFetch(config.feeds.cacheSeconds);
@@ -27,7 +30,7 @@ export function createApp(db: DB, opts: AppOptions = {}) {
   app.get("/healthz", (c) => c.json({ ok: true }));
   app.route("/api", apiRoutes({ db, apns, fetchText }));
   app.route("/wallet", walletRoutes(db));
-  app.route("/admin", adminRoutes(db, apns));
+  app.route("/admin", adminRoutes(db, apns, opts.fcmFetch));
   app.route("/", webRoutes(db));
   app.onError((err, c) => {
     if (err instanceof HTTPException) return err.getResponse();

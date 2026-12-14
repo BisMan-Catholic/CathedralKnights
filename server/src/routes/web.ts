@@ -35,7 +35,8 @@ export function webRoutes(db: DB) {
     return c.html(page("Privacy Policy", `${header("Privacy Policy")}<main><div class="card">
       <p class="muted">Cathedral Knights app · Knights of Columbus Council ${esc(config.council.number)} · Updated December 2026</p>
       <p>The Cathedral Knights app is run by Knights of Columbus Council ${esc(config.council.number)} at ${esc(config.council.parish)}
-      for its members, their families and men interested in joining. It has no ads, no analytics, no tracking and no third-party SDKs.
+      for its members, their families and men interested in joining. It has no ads, no analytics and no tracking. The iPhone app uses
+      no third-party SDKs; the Android app uses Google's Firebase Cloud Messaging library only to receive the Council's notifications.
       The Council's own server, hosted on Cloudflare in the Council's account, provides the calendar, news, messages and membership cards.</p>
       <h2>What we collect</h2>
       <p><strong>Calendar and news</strong> come from the Council's and parish's public websites. Reading them, and the officers'
@@ -47,19 +48,20 @@ export function webRoutes(db: DB) {
       <p><strong>Apple Wallet.</strong> When you add your card to Wallet, Wallet registers your device with our server so your card can
       update itself (for example when dues are recorded). We store the device and push identifiers Wallet provides for that purpose.</p>
       <p><strong>Notifications.</strong> Event reminders are scheduled on your phone and are not sent to us. If you allow notifications,
-      we store your device's push token, with your member number when you're signed in, so officers' messages reach you.</p>
+      we store your device's push token, with your member number when you're signed in, so officers' messages reach you. On Android,
+      that token comes from Google's Firebase Cloud Messaging, which delivers the messages.</p>
       <p><strong>Tap to Join.</strong> Tap to Join, in the app and in the App Clip, opens the registration forms on the Council's
       website (cathedralknights.church). What you enter there goes to the Council through that website, not through this app or
       our server.</p>
       <h2>What we don't do</h2>
       <p>No advertising, no tracking across apps or websites, no analytics, and we never sell or rent your information.</p>
       <h2>Who sees it and where it's kept</h2>
-      <p>Only Council officers, for Council business. It's stored with our hosting provider (Cloudflare) and passed to Apple only as
-      needed to deliver Wallet card updates and notifications. Nothing is shared with anyone else, and the developer doesn't use it.</p>
+      <p>Only Council officers, for Council business. It's stored with our hosting provider (Cloudflare) and passed to Apple, or to
+      Google for Android phones, only as needed to deliver Wallet card updates and notifications. Nothing is shared with anyone else, and the developer doesn't use it.</p>
       <h2>Keeping and removing information</h2>
       <p>Roster information is kept while you're a member. Signing out removes your session from your phone and our server. Removing a
-      card from Wallet removes that device's registration for it, and a push token is removed once Apple reports it's no longer in use.
-      You can turn off notifications at any time in Settings. To have your notification registration or anything else corrected or
+      card from Wallet removes that device's registration for it, and a push token is removed once Apple or Google reports it's no longer
+      in use. You can turn off notifications at any time in your phone's settings. To have your notification registration or anything else corrected or
       removed, <a href="${contact}">contact the Council</a> or speak with the Financial Secretary.</p>
       <h2>Children</h2>
       <p>The app is meant for adults. Membership and joining are for Catholic men 18 and older, and we don't knowingly collect information

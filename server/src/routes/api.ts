@@ -177,14 +177,19 @@ export function apiRoutes({ db, fetchText }: Deps) {
   // ---- Push registration for the app ----
 
   api.post("/devices", async (c) => {
-    const parsed = z.object({ token: z.string().regex(/^[0-9a-fA-F]{64,200}$/), environment: z.enum(["production", "sandbox"]).default("production") })
-      .safeParse(await c.req.json().catch(() => ({})));
+    // iPhone/iPad: an APNs device token (hex). Android: a Firebase Cloud Messaging registration token.
+    const parsed = z.discriminatedUnion("platform", [
+      z.object({ platform: z.literal("ios"), token: z.string().regex(/^[0-9a-fA-F]{64,200}$/), environment: z.enum(["production", "sandbox"]).default("production") }),
+      z.object({ platform: z.literal("android"), token: z.string().regex(/^[A-Za-z0-9_:-]{20,4096}$/) }),
+    ]).safeParse({ platform: "ios", ...((await c.req.json().catch(() => ({}))) as Record<string, unknown>) });
     if (!parsed.success) return c.json({ error: "invalid" }, 400);
+    const d = parsed.data;
     const m = await authed(c);
-    await db.run(`INSERT INTO app_devices (token, member_number, environment, updated_at) VALUES (?, ?, ?, ?)
+    await db.run(`INSERT INTO app_devices (token, member_number, environment, platform, updated_at) VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT(token) DO UPDATE SET member_number = COALESCE(excluded.member_number, app_devices.member_number),
-                environment = excluded.environment, updated_at = excluded.updated_at`,
-      parsed.data.token.toLowerCase(), m?.memberNumber ?? null, parsed.data.environment, now());
+                environment = excluded.environment, platform = excluded.platform, updated_at = excluded.updated_at`,
+      d.platform === "ios" ? d.token.toLowerCase() : d.token, m?.memberNumber ?? null,
+      d.platform === "ios" ? d.environment : "production", d.platform, now());
     return c.body(null, 204);
   });
 
