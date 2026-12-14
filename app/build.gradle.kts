@@ -109,6 +109,8 @@ dependencies {
     implementation(libs.zxing.core)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
+    // Firebase brings in an old Fragment; the notification permission request needs 1.3 or later.
+    implementation(libs.androidx.fragment)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
