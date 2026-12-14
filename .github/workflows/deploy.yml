@@ -103,5 +103,7 @@ jobs:
       - name: Smoke test
         run: |
           sleep 5
-          curl -fsS https://app.cathedralknights.workers.dev/healthz
-          curl -fsS https://app.cathedralknights.workers.dev/api/config | head -c 300
+          for host in cathedralknights.app app.cathedralknights.workers.dev; do
+            curl -fsS "https://$host/healthz"
+            curl -fsS "https://$host/api/config" | head -c 300; echo
+          done

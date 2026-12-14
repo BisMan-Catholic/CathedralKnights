@@ -1,4 +1,4 @@
-# Server + Cloudflare Tunnel. The tunnel publishes it at PUBLIC_URL (e.g. app.cathedralknights.church)
+# Server + Cloudflare Tunnel. The tunnel publishes it at PUBLIC_URL (e.g. cathedralknights.app)
 # without opening any ports. Create the tunnel in Cloudflare Zero Trust and put its token in .env.
 services:
   server:
