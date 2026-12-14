@@ -4,7 +4,7 @@ import PassKit
 import SwiftUI
 
 enum AppTab: String, CaseIterable, Hashable, Identifiable {
-    case home, calendar, messages, card, dues, mcgivney, join
+    case home, calendar, messages, card, dues, mcgivney, resources, join
 
     var id: String { rawValue }
 
@@ -16,6 +16,7 @@ enum AppTab: String, CaseIterable, Hashable, Identifiable {
         case .card: "Card"
         case .dues: "Dues"
         case .mcgivney: "McGivney"
+        case .resources: "Resources"
         case .join: "Join"
         }
     }
@@ -28,6 +29,7 @@ enum AppTab: String, CaseIterable, Hashable, Identifiable {
         case .card: "person.text.rectangle.fill"
         case .dues: "creditcard.fill"
         case .mcgivney: "cross.fill"
+        case .resources: "books.vertical.fill"
         case .join: "hand.wave.fill"
         }
     }

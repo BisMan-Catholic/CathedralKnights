@@ -278,6 +278,11 @@ describe("API + Wallet", () => {
     expect(cfg.links.joinTransfer).toBe("https://cathedralknights.church/transfer");
   });
 
+  it("tells the app which page the Resources tab shows", async () => {
+    const cfg = await (await app.request("/api/config")).json();
+    expect(cfg.links.resources).toBe("https://cathedralknights.church/resources");
+  });
+
   it("serves the privacy policy and support pages", async () => {
     const privacy = await app.request("/privacy");
     expect(privacy.status).toBe(200);

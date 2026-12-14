@@ -99,6 +99,7 @@ struct RootView: View {
         case .card: CardView()
         case .dues: DuesView()
         case .mcgivney: McGivneyView()
+        case .resources: ResourcesView()
         case .join: JoinView()
         }
     }

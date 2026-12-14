@@ -4,6 +4,11 @@ All notable changes to Cathedral Knights are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-14
+
+### Added
+- Catholic Resources tab: the council website's resources page, with the day's readings, Catholic news, Bishop Barron's reflections, videos and Catholic radio. Links to other sites open in Safari
+
 ## [1.1.0] - 2026-12-13
 
 ### Added
@@ -26,5 +31,6 @@ First release.
 - Arrange the tabs from Home
 - iPhone and iPad
 
+[1.2.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.2.0
 [1.1.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.1.0
 [1.0.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.0.0
