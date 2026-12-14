@@ -11,3 +11,4 @@ captures/
 *.keystore
 keystore.properties
 play-service-account.json
+google-services.json

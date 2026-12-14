@@ -2,7 +2,7 @@
 
 _Last updated: December 2026_
 
-Cathedral Knights is the app of Knights of Columbus Council 6540, for its members, their families and men interested in joining. It has no ads, no analytics, no tracking and no third-party SDKs. The council's own server, hosted on Cloudflare in the council's account, provides the calendar, news, messages and membership cards.
+Cathedral Knights is the app of Knights of Columbus Council 6540, for its members, their families and men interested in joining. It has no ads, no analytics and no tracking. Its one library from outside Android and Kotlin is Google's Firebase Cloud Messaging, used only to receive officers' messages. The council's own server, hosted on Cloudflare in the council's account, provides the calendar, news, messages and membership cards.
 
 **Without signing in.** The calendar, news and officers' messages come from the council's and the parish's public websites. The app sends no personal information to see them.
 
@@ -10,15 +10,15 @@ Cathedral Knights is the app of Knights of Columbus Council 6540, for its member
 
 **Widgets.** The app shares a copy of the calendar, the newest officers' messages and, when you're signed in, your name, member number, degree and dues with its own widgets, in storage only Cathedral Knights can read on your phone. Signing out removes your card details from the widgets.
 
-**Notifications.** Event reminders are scheduled on your phone and never leave it.
+**Notifications.** Event reminders are scheduled on your phone and never leave it. For officers' messages, Google's Firebase Cloud Messaging gives your phone a notification token, which the app sends to the council's server, with your member number when you're signed in, so those messages reach you. Google delivers each message to your phone; Firebase sends no analytics or delivery reports from the app. You can turn notifications off at any time in your phone's settings.
 
 **Catholic Resources.** The Resources tab shows the council website's resources page, with feeds and players from other sites embedded in it, as a web page would. No cookies or site data are kept once you leave the tab.
 
 **Join.** The Join tab opens the registration forms on the council's website (cathedralknights.church). What you enter there goes to the council through that website, not through the app or the council's server.
 
-**Who sees your information.** Only the council's officers, for council business. It's stored with the council's hosting provider, Cloudflare. Nothing is sold or shared with anyone else, and the developer doesn't use it.
+**Who sees your information.** Only the council's officers, for council business. It's stored with the council's hosting provider, Cloudflare, and passed to Google only as needed to deliver notifications. Nothing is sold or shared with anyone else, and the developer doesn't use it.
 
-**Keeping and deleting your information.** Roster information is kept while you're a member. Signing out removes your session from the phone and the server. To have anything corrected or removed, contact the council, speak with the Financial Secretary, or open an issue.
+**Keeping and deleting your information.** Roster information is kept while you're a member. Signing out removes your session from the phone and the server. A notification token is removed once Google reports it's no longer in use. To have your notification registration or anything else corrected or removed, contact the council, speak with the Financial Secretary, or open an issue.
 
 **Children.** The app is meant for adults. Membership and joining are for Catholic men 18 and older, and the council doesn't knowingly collect information from children.
 

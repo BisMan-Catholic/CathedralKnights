@@ -9,7 +9,7 @@ All notable changes to Cathedral Knights for Android are written here. The forma
 - Home, with the next event, the newest council message, a Tap to Join button while an online meeting is on, a dues reminder and quick links.
 - Calendar of council and parish events, with filters, event details, Add to my calendar, Share and subscribing in Google Calendar.
 - Event reminders by category or by event, at the lead time you pick and optionally the evening before.
-- Messages from the council's officers, and the website's news.
+- Messages from the council's officers, and the website's news. Officers' messages arrive as notifications, and tapping one opens it.
 - Membership card: sign in with your member number and last name to see your Council card, and your Assembly card for 4th degree, in the app.
 - Dues: when your dues are paid through, recurring payments, and paying online.
 - Blessed Michael McGivney and Catholic Resources tabs.

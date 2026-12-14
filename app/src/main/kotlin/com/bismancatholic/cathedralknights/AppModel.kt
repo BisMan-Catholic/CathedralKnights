@@ -14,6 +14,7 @@ import com.bismancatholic.cathedralknights.core.ReminderPreferences
 import com.bismancatholic.cathedralknights.core.WidgetMember
 import com.bismancatholic.cathedralknights.data.LocalStore
 import com.bismancatholic.cathedralknights.data.SecureStore
+import com.bismancatholic.cathedralknights.push.PushService
 import com.bismancatholic.cathedralknights.reminders.ReminderScheduler
 import com.bismancatholic.cathedralknights.widgets.WidgetStore
 import kotlinx.coroutines.CoroutineScope
@@ -81,6 +82,7 @@ class AppModel(private val context: Context) {
 
     suspend fun refreshAll() {
         _state.update { it.copy(isRefreshing = true) }
+        registerPush()
         val client = api
         coroutineScope {
             val c = async { runCatching { client.config() }.getOrNull() }
@@ -121,6 +123,24 @@ class AppModel(private val context: Context) {
 
     fun refresh() {
         scope.launch { refreshAll() }
+    }
+
+    /** A quiet refresh, for when a council message arrives while the app is closed. */
+    fun refreshSoon() {
+        scope.launch { refreshInBackground() }
+    }
+
+    // Notifications from officers
+
+    /**
+     * Sends this phone's notification token to the council server, with the member number when signed in.
+     * Runs each time the app opens and after signing in, so a new token or a new member is always known.
+     */
+    fun registerPush(token: String? = null) {
+        scope.launch {
+            val fcmToken = token ?: PushService.currentToken(context) ?: return@launch
+            runCatching { api.registerDevice(fcmToken) }
+        }
     }
 
     // Navigation
@@ -172,6 +192,7 @@ class AppModel(private val context: Context) {
         val res = ApiClient(BuildConfig.API_BASE_URL).verify(memberNumber.filter(Char::isDigit), lastName.trim())
         store(res.token, res.member)
         _state.update { it.copy(duesMessage = null) }
+        registerPush()
     }
 
     suspend fun refreshMember() {

@@ -6,6 +6,31 @@ plugins {
 
 val ckApiBaseUrl: String = providers.gradleProperty("ckApiBaseUrl").get()
 
+/**
+ * Firebase settings for council notifications, from the git-ignored app/google-services.json
+ * (CI writes it from the GOOGLE_SERVICES_JSON secret). Without the file the app builds and runs
+ * with notifications from officers turned off. Read here instead of with the google-services
+ * plugin, so a missing file never breaks the build.
+ */
+@Suppress("UNCHECKED_CAST")
+val firebase: Map<String, String> = providers.fileContents(layout.projectDirectory.file("google-services.json")).asText.orNull
+    ?.let { text ->
+        val root = groovy.json.JsonSlurper().parseText(text) as Map<String, Any?>
+        val project = root["project_info"] as Map<String, Any?>
+        val client = (root["client"] as List<Map<String, Any?>>).first {
+            val info = it["client_info"] as Map<String, Any?>
+            (info["android_client_info"] as Map<String, Any?>)["package_name"] == "com.bismancatholic.cathedralknights"
+        }
+        val apiKey = (client["api_key"] as List<Map<String, Any?>>).first()["current_key"]
+        mapOf(
+            "google_app_id" to (client["client_info"] as Map<String, Any?>)["mobilesdk_app_id"].toString(),
+            "google_api_key" to apiKey.toString(),
+            "gcm_defaultSenderId" to project["project_number"].toString(),
+            "project_id" to project["project_id"].toString(),
+        )
+    }
+    .orEmpty()
+
 android {
     namespace = "com.bismancatholic.cathedralknights"
     compileSdk {
@@ -22,6 +47,8 @@ android {
         versionName = providers.gradleProperty("ckVersionName").get()
         buildConfigField("String", "API_BASE_URL", "\"$ckApiBaseUrl\"")
         manifestPlaceholders["apiHost"] = ckApiBaseUrl.removePrefix("https://").substringBefore('/')
+        // The same string resources the google-services plugin would make; Firebase starts itself from them.
+        firebase.forEach { (name, value) -> resValue("string", name, value) }
     }
 
     signingConfigs {
@@ -54,6 +81,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true
     }
 
     testOptions {
@@ -79,6 +107,8 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.zxing.core)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)

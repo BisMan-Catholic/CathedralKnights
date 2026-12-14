@@ -47,6 +47,17 @@ class ApiClientTest {
     }
 
     @Test
+    fun registersAndroidDevice() = runTest {
+        server.enqueue(MockResponse.Builder().code(204).build())
+        client("abc").registerDevice("fcm-token:123")
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/api/devices", req.url.encodedPath)
+        assertEquals("Bearer abc", req.headers["Authorization"])
+        assertEquals("""{"platform":"android","token":"fcm-token:123"}""", req.body?.utf8())
+    }
+
+    @Test
     fun unauthorized() = runTest {
         server.enqueue(MockResponse.Builder().code(401).body("""{"error":"unauthorized"}""").build())
         val e = assertFailsWith<ApiException.Server> { client("old").me() }

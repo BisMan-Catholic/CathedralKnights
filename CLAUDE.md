@@ -44,8 +44,12 @@ reached, run `core` tests alone and say the app wasn't built.
 - The app sends data only to the council's server. Keep `PRIVACY.md` in step
   with what the app and server store, and the Play Console data safety form
   with it. Never commit member data.
-- No analytics, ads, tracking or third-party SDKs. Libraries are AndroidX,
-  Kotlin, OkHttp and ZXing; ask before adding another.
+- No analytics, ads or tracking. Libraries are AndroidX, Kotlin, OkHttp,
+  ZXing and Firebase Cloud Messaging (officers' messages only; no other
+  Firebase product). Ask before adding another.
+- Firebase settings come from the git-ignored `app/google-services.json`,
+  read in `app/build.gradle.kts` (no google-services plugin). CI writes it
+  from the repo secret `GOOGLE_SERVICES_JSON`. Never commit it.
 
 ## Releases
 

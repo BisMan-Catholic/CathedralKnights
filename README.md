@@ -18,7 +18,7 @@ The same app as [Cathedral Knights for iPhone](https://github.com/BisMan-Catholi
 
 - **Calendar**: every event from [cathedralknights.church](https://cathedralknights.church), plus the Cathedral parish's events as *Parish Events*, with filters, Add to my calendar and subscribing in Google Calendar
 - **Event reminders**: notifications chosen per category or per event, optionally the evening before too
-- **Messages**: announcements from officers plus the website's news
+- **Messages**: announcements from officers (sent as notifications) plus the website's news
 - **Membership card**: the Council card in the app for everyone, plus the Assembly card for 4th degree, kept up to date as dues are paid
 - **Dues**: when a member's dues are paid through, and whether he pays them automatically, with a link to manage that recurring payment or to pay online
 - **Blessed Michael McGivney**: a tab on the Order's founder, with links to prayers, the Father McGivney Guild and reporting answered prayers
@@ -31,12 +31,12 @@ The same app as [Cathedral Knights for iPhone](https://github.com/BisMan-Catholi
 
 1. Install Cathedral Knights from Google Play.
 2. Open the **Card** tab and sign in with your member number and last name, as the Council has them.
-3. Allow notifications when asked, so event reminders reach you.
+3. Allow notifications when asked, so event reminders and officers' announcements reach you.
 4. Touch and hold your home screen, tap **Widgets** and pick a Cathedral Knights widget.
 
 ## Privacy
 
-No ads, no analytics, no tracking and no third-party SDKs. The council's own server provides the calendar, news, messages and membership cards. See [PRIVACY.md](PRIVACY.md).
+No ads, no analytics and no tracking. The only library from outside AndroidX and Kotlin's own is Google's Firebase Cloud Messaging, which delivers officers' announcements. The council's own server provides the calendar, news, messages and membership cards. See [PRIVACY.md](PRIVACY.md).
 
 ## Requirements
 
@@ -59,6 +59,8 @@ Kotlin and Jetpack Compose, built with Gradle.
 ```
 
 The server is in [CathedralKnights](https://github.com/BisMan-Catholic/CathedralKnights) (`server/`). The app talks to the address in `ckApiBaseUrl` in `gradle.properties`.
+
+**Notifications from officers** use Firebase Cloud Messaging. Put the council's `google-services.json` (Firebase console › Project settings › Your apps) in `app/`, where git ignores it; without it the app builds and runs with those notifications off. For Google Play builds, save the file's contents as the `GOOGLE_SERVICES_JSON` secret in this repo. The server sends the notifications once its `FCM_SERVICE_ACCOUNT` secret is set (see the CathedralKnights README).
 
 **CI.** **Build** runs the tests, Android lint and a release build on every push and pull request. Publishing a draft release creates the version tag, and the tag runs **Google Play**, which uploads a signed bundle to internal testing. Both call the shared workflows in [BisMan-Catholic/.github](https://github.com/BisMan-Catholic/.github), whose README lists the Google Play secrets.
 

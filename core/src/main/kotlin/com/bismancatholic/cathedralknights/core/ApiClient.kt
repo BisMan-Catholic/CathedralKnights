@@ -77,6 +77,9 @@ class ApiClient(
     @Serializable
     private data class VerifyBody(val memberNumber: String, val lastName: String)
 
+    @Serializable
+    private data class DeviceBody(val platform: String, val token: String)
+
     // Endpoints
 
     suspend fun config(): CouncilConfig = get("api/config")
@@ -88,6 +91,14 @@ class ApiClient(
         decode(send("api/members/verify", "POST", body = json.encodeToString(VerifyBody.serializer(), VerifyBody(memberNumber, lastName))))
 
     suspend fun me(): MeResponse = get("api/members/me")
+
+    /**
+     * Registers this phone's Firebase Cloud Messaging token for officers' messages.
+     * Signed in, the server also notes the member number with it.
+     */
+    suspend fun registerDevice(fcmToken: String) {
+        send("api/devices", "POST", body = json.encodeToString(DeviceBody.serializer(), DeviceBody("android", fcmToken)))
+    }
 
     suspend fun signOut() {
         runCatching { send("api/members/session", "DELETE") }
