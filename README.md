@@ -88,6 +88,7 @@ cathedralknights.church (eCatholic) ──ics/rss──▶ server ◀──roste
 | `/card` | Get the Wallet card from Safari (no app needed) |
 | `/join` | Tap to Join target for NFC tags / QR codes; opens the App Clip on iPhone, a web form elsewhere |
 | `/v/<serial>` | Page an officer sees when scanning the QR code on a card ("In good standing") |
+| `/.well-known/assetlinks.json` | Lets the Android app open `/card`, `/messages`, `/events` and `/dues` links itself |
 | `/admin` | Officer dashboard: post messages with push, review Tap to Join requests |
 | `/admin/roster/sync` | Receives `roster.csv` from the Membership repo |
 
@@ -97,7 +98,7 @@ cathedralknights.church (eCatholic) ──ics/rss──▶ server ◀──roste
 - A card is issued only when dues are current. Paid through `2026` → *Dues paid to December 31, 2026*, and the card is valid until the end of that day (Central). `DUES_GRACE_DAYS` can extend that.
 - When the Financial Secretary records 2027 dues in the Membership repo, the server pushes the update and the card in Wallet changes to *December 31, 2027* on its own, with a "thank you, Brother" notification.
 - Unpaid cards show as expired. Members removed from the roster or marked inactive get their cards voided.
-- Every card has a QR code that officers can scan to check standing. Turn it off with `PASS_VERIFY_BARCODE=false`.
+- Every card has a QR code that officers can scan to check standing. The Android app shows the same QR code on its Card tab. Turn it off with `PASS_VERIFY_BARCODE=false`.
 - The **Dues** tab reads the roster's optional `recurring_dues` column. Members marked `yes` see that they pay automatically, with a *Manage* link (`LINK_MANAGE_PAYMENTS`, the council site's payments page). Everyone else gets *Pay Dues Online* (`LINK_DUES`).
 
 **Emblem artwork:** the Wallet card thumbnails in `server/assets/passes/` and the `Emblem*` images in the app's asset
@@ -144,6 +145,7 @@ One-time setup, in **GitHub › Settings › Secrets and variables › Actions**
 | Secret | `PASS_SIGNER_CERT` / `PASS_SIGNER_KEY` / `APPLE_WWDR_CERT` | contents of `pass-cert.pem`, `pass-key.pem`, `AppleWWDRCAG4.pem` |
 | Secret | `APNS_KEY_ID` / `APNS_KEY` | APNs Key ID and the contents of the `.p8` file |
 | Secret | `ADMIN_PASSWORD` / `ROSTER_SYNC_TOKEN` | `openssl rand -hex 32` for each |
+| Variable | `ANDROID_CERT_SHA256` | optional: the app signing key's SHA-256 from Play Console › App integrity, so Android links open the app |
 
 Then run **Actions › Deploy server › Run workflow** with *Upload the Pass Type ID certificate* ticked once,
 set the `WALLET_MTLS_CERT_ID` variable to the ID it prints, and run it again. That lets the server push card
