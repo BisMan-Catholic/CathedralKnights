@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cathedral Knights</string>
+    <string name="channel_reminders">Event reminders</string>
+    <string name="channel_reminders_description">Reminders before council events you chose in Calendar › Reminders.</string>
+    <string name="channel_messages">Council messages</string>
+    <string name="channel_messages_description">Announcements from the Grand Knight and officers.</string>
+    <string name="widget_next_event">Next Event</string>
+    <string name="widget_next_event_description">The next council event.</string>
+    <string name="widget_message">Council Message</string>
+    <string name="widget_message_description">The newest message from the Grand Knight and officers.</string>
+    <string name="widget_card">Member Card</string>
+    <string name="widget_card_description">Your name, member number and dues.</string>
+    <string name="widget_overview">Council Overview</string>
+    <string name="widget_overview_description">The next council meeting, the week ahead and the newest message.</string>
+</resources>

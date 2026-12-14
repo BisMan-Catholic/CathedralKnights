@@ -1,2 +1,67 @@
-# CathedralKnights-Android
-Cathedral Knights for Android: the Knights of Columbus Council 6540 app
+<p align="center"><img src="branding/shield-1024.png" width="128" alt="Cathedral Knights shield"></p>
+
+<h1 align="center">Cathedral Knights for Android</h1>
+
+<p align="center"><b>The Knights of Columbus Council 6540 app for Android phones and tablets.</b></p>
+
+<p align="center">
+  <a href="https://github.com/BisMan-Catholic/CathedralKnights-Android/actions/workflows/build.yml"><img src="https://github.com/BisMan-Catholic/CathedralKnights-Android/actions/workflows/build.yml/badge.svg" alt="Build"></a>
+  <img src="https://img.shields.io/badge/Android-8%2B-blue" alt="Android 8+">
+  <img src="https://img.shields.io/badge/price-free-brightgreen" alt="Free">
+</p>
+
+---
+
+## Features
+
+The same app as [Cathedral Knights for iPhone](https://github.com/BisMan-Catholic/CathedralKnights), from the same council server. Members get:
+
+- **Calendar**: every event from [cathedralknights.church](https://cathedralknights.church), plus the Cathedral parish's events as *Parish Events*, with filters, Add to my calendar and subscribing in Google Calendar
+- **Event reminders**: notifications chosen per category or per event, optionally the evening before too
+- **Messages**: announcements from officers plus the website's news
+- **Membership card**: the Council card in the app for everyone, plus the Assembly card for 4th degree, kept up to date as dues are paid
+- **Dues**: when a member's dues are paid through, and whether he pays them automatically, with a link to manage that recurring payment or to pay online
+- **Blessed Michael McGivney**: a tab on the Order's founder, with links to prayers, the Father McGivney Guild and reporting answered prayers
+- **Catholic Resources**: the council website's resources page, with the day's readings, news, videos and radio
+- **Join**: register as a new Knight or transfer in, and a QR code and invite link for members to share
+- **Widgets**: Next Event, Council Message, Member Card and Council Overview on the home screen
+- **Arrange Tabs**: pick which four tabs sit in the tab bar; the rest are under More
+
+## Getting started
+
+1. Install Cathedral Knights from Google Play.
+2. Open the **Card** tab and sign in with your member number and last name, as the Council has them.
+3. Allow notifications when asked, so event reminders reach you.
+4. Touch and hold your home screen, tap **Widgets** and pick a Cathedral Knights widget.
+
+## Privacy
+
+No ads, no analytics, no tracking and no third-party SDKs. The council's own server provides the calendar, news, messages and membership cards. See [PRIVACY.md](PRIVACY.md).
+
+## Requirements
+
+Android 8.0 or later.
+
+## Support
+
+Open an [issue](https://github.com/BisMan-Catholic/CathedralKnights-Android/issues), or contact the council through [cathedralknights.church](https://cathedralknights.church).
+
+## Development
+
+Kotlin and Jetpack Compose, built with Gradle.
+
+- `core/`: plain Kotlin shared by the app and its tests: the council server's data and client, the reminder planner, links into the app and the widgets' data. Its tests run on any computer with a JDK.
+- `app/`: the Android app: screens, reminders (alarms), the background refresh and the Glance widgets.
+
+```
+./gradlew test                 # unit tests
+./gradlew :app:assembleDebug   # debug APK
+```
+
+The server is in [CathedralKnights](https://github.com/BisMan-Catholic/CathedralKnights) (`server/`). The app talks to the address in `ckApiBaseUrl` in `gradle.properties`.
+
+**CI.** **Build** runs the tests, Android lint and a release build on every push and pull request. Publishing a draft release creates the version tag, and the tag runs **Google Play**, which uploads a signed bundle to internal testing. Both call the shared workflows in [BisMan-Catholic/.github](https://github.com/BisMan-Catholic/.github), whose README lists the Google Play secrets.
+
+## License
+
+© 2026 BisMan Catholic. All rights reserved.

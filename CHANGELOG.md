@@ -1,0 +1,20 @@
+# Changelog
+
+All notable changes to Cathedral Knights for Android are written here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org).
+
+## [1.0.0] - 2026-12-14
+
+### Added
+
+- Home, with the next event, the newest council message, a Tap to Join button while an online meeting is on, a dues reminder and quick links.
+- Calendar of council and parish events, with filters, event details, Add to my calendar, Share and subscribing in Google Calendar.
+- Event reminders by category or by event, at the lead time you pick and optionally the evening before.
+- Messages from the council's officers, and the website's news.
+- Membership card: sign in with your member number and last name to see your Council card, and your Assembly card for 4th degree, in the app.
+- Dues: when your dues are paid through, recurring payments, and paying online.
+- Blessed Michael McGivney and Catholic Resources tabs.
+- Join, with the registration links, and a QR code and invite link for members.
+- Home screen widgets: Next Event, Council Message, Member Card and Council Overview.
+- Arrange Tabs.
+
+[1.0.0]: https://github.com/BisMan-Catholic/CathedralKnights-Android/releases/tag/v1.0.0

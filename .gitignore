@@ -1,0 +1,13 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.kotlin/
+# Signing keys and Play/Firebase credentials never go in git.
+*.jks
+*.keystore
+keystore.properties
+play-service-account.json

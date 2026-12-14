@@ -1,0 +1,210 @@
+package com.bismancatholic.cathedralknights
+
+import android.content.Context
+import com.bismancatholic.cathedralknights.core.ApiClient
+import com.bismancatholic.cathedralknights.core.ApiException
+import com.bismancatholic.cathedralknights.core.AppLink
+import com.bismancatholic.cathedralknights.core.AppTab
+import com.bismancatholic.cathedralknights.core.CalendarEvent
+import com.bismancatholic.cathedralknights.core.CouncilConfig
+import com.bismancatholic.cathedralknights.core.CouncilMessage
+import com.bismancatholic.cathedralknights.core.MemberProfile
+import com.bismancatholic.cathedralknights.core.NewsItem
+import com.bismancatholic.cathedralknights.core.ReminderPreferences
+import com.bismancatholic.cathedralknights.core.WidgetMember
+import com.bismancatholic.cathedralknights.data.LocalStore
+import com.bismancatholic.cathedralknights.data.SecureStore
+import com.bismancatholic.cathedralknights.reminders.ReminderScheduler
+import com.bismancatholic.cathedralknights.widgets.WidgetStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.Instant
+
+/** Everything the screens show. */
+data class AppState(
+    val config: CouncilConfig? = null,
+    val events: List<CalendarEvent> = emptyList(),
+    val news: List<NewsItem> = emptyList(),
+    val messages: List<CouncilMessage> = emptyList(),
+    val lastError: String? = null,
+    val isRefreshing: Boolean = false,
+    val member: MemberProfile? = null,
+    val signedIn: Boolean = false,
+    val duesMessage: String? = null,
+    val selectedTab: AppTab = AppTab.HOME,
+    val tabOrder: List<AppTab> = AppTab.defaultOrder,
+    val showTabEditor: Boolean = false,
+    val focusedMessageId: Int? = null,
+    val reminderPrefs: ReminderPreferences = ReminderPreferences(),
+    val lastSeenMessageId: Int = 0,
+) {
+    val upcomingEvents: List<CalendarEvent> get() = events.filter { !it.end.isBefore(Instant.now()) }
+    val nextEvent: CalendarEvent? get() = upcomingEvents.firstOrNull()
+    val joinableMeeting: CalendarEvent? get() = events.firstOrNull { it.isJoinable() }
+    val unreadMessages: Int get() = messages.count { it.id > lastSeenMessageId }
+}
+
+/** The app's state and the things a member can do. Mirrors AppModel in the iOS app. */
+class AppModel(private val context: Context) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val secure = SecureStore(context)
+    private val local = LocalStore(context)
+
+    private val _state = MutableStateFlow(
+        AppState(
+            member = local.member,
+            signedIn = secure.get(TOKEN) != null && local.member != null,
+            tabOrder = local.tabOrder,
+            reminderPrefs = local.reminderPrefs,
+            lastSeenMessageId = local.lastSeenMessageId,
+        )
+    )
+    val state: StateFlow<AppState> = _state.asStateFlow()
+
+    private val token: String? get() = secure.get(TOKEN)
+    val api: ApiClient get() = ApiClient(BuildConfig.API_BASE_URL, token)
+
+    init {
+        // Members signed in before the widgets existed get their card on the widgets right away, even offline.
+        WidgetStore.update(context) { it.copy(member = if (_state.value.signedIn) _state.value.member?.let(::widgetMember) else null) }
+    }
+
+    // Content
+
+    suspend fun refreshAll() {
+        _state.update { it.copy(isRefreshing = true) }
+        val client = api
+        coroutineScope {
+            val c = async { runCatching { client.config() }.getOrNull() }
+            val e = async { runCatching { client.events() }.getOrNull()?.events }
+            val n = async { runCatching { client.news() }.getOrNull() }
+            val m = async { runCatching { client.messages() }.getOrNull() }
+            val cfg = c.await()
+            val events = e.await()
+            val news = n.await()
+            val messages = m.await()
+            _state.update {
+                it.copy(
+                    config = cfg ?: it.config,
+                    events = events ?: it.events,
+                    news = news ?: it.news,
+                    messages = messages ?: it.messages,
+                    lastError = if (events == null && messages == null) ApiException.Offline().message else null,
+                    isRefreshing = false,
+                )
+            }
+            WidgetStore.publish(context, config = cfg, events = events, messages = messages)
+            if (events != null) ReminderScheduler.reschedule(context, events, _state.value.reminderPrefs)
+        }
+        if (token != null) refreshMember()
+    }
+
+    /** Background refresh keeps reminders and widgets current even if the app isn't opened. */
+    suspend fun refreshInBackground() {
+        val client = api
+        val events = runCatching { client.events() }.getOrNull()?.events
+        val messages = runCatching { client.messages() }.getOrNull()
+        if (events != null) _state.update { it.copy(events = events) }
+        if (messages != null) _state.update { it.copy(messages = messages) }
+        WidgetStore.publish(context, config = null, events = events, messages = messages)
+        if (events != null) ReminderScheduler.reschedule(context, events, _state.value.reminderPrefs)
+        if (token != null) refreshMember()
+    }
+
+    fun refresh() {
+        scope.launch { refreshAll() }
+    }
+
+    // Navigation
+
+    fun select(tab: AppTab) = _state.update { it.copy(selectedTab = tab) }
+
+    fun open(link: AppLink) {
+        _state.update {
+            it.copy(
+                selectedTab = link.tab,
+                focusedMessageId = (link as? AppLink.Messages)?.id ?: it.focusedMessageId,
+            )
+        }
+    }
+
+    fun focusMessage(id: Int) = _state.update { it.copy(selectedTab = AppTab.MESSAGES, focusedMessageId = id) }
+    fun clearFocusedMessage() = _state.update { it.copy(focusedMessageId = null) }
+
+    fun showTabEditor(show: Boolean) = _state.update { it.copy(showTabEditor = show) }
+
+    fun setTabOrder(order: List<AppTab>) {
+        local.tabOrder = order
+        _state.update { it.copy(tabOrder = order) }
+    }
+
+    // Unread messages
+
+    fun markMessagesRead() {
+        val newest = _state.value.messages.maxOfOrNull { it.id } ?: return
+        if (newest <= _state.value.lastSeenMessageId) return
+        local.lastSeenMessageId = newest
+        _state.update { it.copy(lastSeenMessageId = newest) }
+    }
+
+    // Reminders
+
+    fun setReminderPrefs(prefs: ReminderPreferences) {
+        local.reminderPrefs = prefs
+        _state.update { it.copy(reminderPrefs = prefs) }
+        scope.launch { ReminderScheduler.reschedule(context, _state.value.events, prefs) }
+    }
+
+    fun togglePinned(event: CalendarEvent) = setReminderPrefs(_state.value.reminderPrefs.togglePinned(event))
+
+    // Member
+
+    /** Throws [ApiException] for the sign-in screen to show. */
+    suspend fun signIn(memberNumber: String, lastName: String) {
+        val res = ApiClient(BuildConfig.API_BASE_URL).verify(memberNumber.filter(Char::isDigit), lastName.trim())
+        store(res.token, res.member)
+        _state.update { it.copy(duesMessage = null) }
+    }
+
+    suspend fun refreshMember() {
+        try {
+            val me = api.me()
+            store(token, me.member)
+            _state.update { it.copy(duesMessage = me.duesMessage) }
+        } catch (e: ApiException) {
+            if (e.isUnauthorized) signOutLocally()
+            // Offline: keep the cached card so it still shows.
+        }
+    }
+
+    suspend fun signOut() {
+        api.signOut()
+        signOutLocally()
+    }
+
+    private fun signOutLocally() {
+        store(null, null)
+        _state.update { it.copy(duesMessage = null) }
+    }
+
+    private fun store(token: String?, member: MemberProfile?) {
+        secure.set(TOKEN, token)
+        local.member = member
+        _state.update { it.copy(member = member, signedIn = token != null && member != null) }
+        WidgetStore.update(context) { it.copy(member = member?.let(::widgetMember)) }
+    }
+
+    private fun widgetMember(m: MemberProfile) = WidgetMember(m)
+
+    private companion object {
+        const val TOKEN = "session"
+    }
+}
