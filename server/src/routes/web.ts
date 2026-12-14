@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { config, walletConfigured } from "../config.js";
 import type { DB } from "../db.js";
+import { googleSaveUrl, googleWalletConfigured } from "../passes/google.js";
 import { getPassRow, passKindsFor } from "../passes/membership.js";
 import { cardValidUntil, displayName, duesCurrent, getMember, verifyMember } from "../roster.js";
 import { rateLimiter } from "../util/cache.js";
@@ -18,7 +19,7 @@ const clipBanner = () => {
 
 /**
  * Browser fallbacks so nothing depends on having the app:
- *  /card  – member number + last name → Wallet pass(es) straight from Safari
+ *  /card  – member number + last name → Wallet pass(es) straight from Safari, or Google Wallet on Android
  *  /join  – Tap to Join target for NFC tags / QR codes (opens the App Clip on iPhone)
  *  /v/:id – what an officer sees when scanning the QR on a card
  */
@@ -47,6 +48,9 @@ export function webRoutes(db: DB) {
       your phone and, with your member number, on our server until you sign out.</p>
       <p><strong>Apple Wallet.</strong> When you add your card to Wallet, Wallet registers your device with our server so your card can
       update itself (for example when dues are recorded). We store the device and push identifiers Wallet provides for that purpose.</p>
+      <p><strong>Google Wallet.</strong> On Android, your card is added to Google Wallet. Google keeps the card's details (your name,
+      member number, council and assembly numbers and when dues are paid through) in your Google account, and our server sends Google
+      the new details when they change. We store only that the card was issued.</p>
       <p><strong>Notifications.</strong> Event reminders are scheduled on your phone and are not sent to us. If you allow notifications,
       we store your device's push token, with your member number when you're signed in, so officers' messages reach you. On Android,
       that token comes from Google's Firebase Cloud Messaging, which delivers the messages.</p>
@@ -121,10 +125,10 @@ export function webRoutes(db: DB) {
   const cardForm = (error = "") =>
     page(
       "Membership card",
-      `${header("Add your card to Apple Wallet")}<main>
+      `${header("Add your card to Wallet")}<main>
       <div class="card">
         <p>Enter your member number and last name exactly as the Council has them. Members whose dues are current get their Council card${" "}
-        and, for Sir Knights of the 4th Degree, their Assembly card too.</p>
+        and, for Sir Knights of the 4th Degree, their Assembly card too: in Apple Wallet on an iPhone, or Google Wallet on an Android phone.</p>
         ${error ? `<p class="bad">${error}</p>` : ""}
         <form method="post" action="/card">
           <label for="n">Member number</label><input id="n" name="memberNumber" inputmode="numeric" autocomplete="off" required>
@@ -139,7 +143,9 @@ export function webRoutes(db: DB) {
 
   web.post("/card", async (c) => {
     if (!limit(clientIp((n) => c.req.header(n)))) return c.html(cardForm("Too many tries. Please wait 15 minutes."), 429);
-    if (!walletConfigured()) return c.html(cardForm("Wallet cards aren't set up yet. Please check back soon."), 503);
+    // Android phones get Google Wallet cards; everything else gets the Apple Wallet file.
+    const android = /android/i.test(c.req.header("user-agent") ?? "");
+    if (!(android ? googleWalletConfigured() : walletConfigured())) return c.html(cardForm("Wallet cards aren't set up yet. Please check back soon."), 503);
     const form = await c.req.parseBody();
     const out = await verifyMember(db, String(form.memberNumber ?? ""), String(form.lastName ?? ""));
     if (!out.ok) {
@@ -149,6 +155,7 @@ export function webRoutes(db: DB) {
           : "We couldn't match that member number and last name to the Council roster.";
       return c.html(cardForm(msg), out.reason === "dues_unpaid" ? 402 : 404);
     }
+    if (android) return c.redirect(await googleSaveUrl(db, out.member, passKindsFor(out.member)), 303);
     const file = await passesForMember(db, out.member, passKindsFor(out.member));
     return c.body(file.body as unknown as ArrayBuffer, 200, {
       "content-type": file.contentType,

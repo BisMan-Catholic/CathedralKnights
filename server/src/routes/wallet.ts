@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { config } from "../config.js";
 import { type DB, now } from "../db.js";
+import { PASS_ASSETS } from "../passes/assets.generated.js";
 import { getPassRow, renderPass } from "../passes/membership.js";
 
 /**
@@ -60,6 +61,17 @@ export function walletRoutes(db: DB) {
     return c.body(out.bytes as unknown as ArrayBuffer, 200, {
       "content-type": "application/vnd.apple.pkpass",
       "last-modified": new Date(out.updatedAt * 1000).toUTCString(),
+    });
+  });
+
+  // Emblems for Google Wallet cards, which Google fetches from here.
+  w.get("/google/:kind/logo.png", (c) => {
+    const kind = c.req.param("kind");
+    const b64 = kind === "council" || kind === "assembly" ? PASS_ASSETS[kind]?.["thumbnail@3x.png"] : undefined;
+    if (!b64) return c.body(null, 404);
+    return c.body(Uint8Array.from(Buffer.from(b64, "base64")) as unknown as ArrayBuffer, 200, {
+      "content-type": "image/png",
+      "cache-control": "public, max-age=86400",
     });
   });
 
