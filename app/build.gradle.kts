@@ -8,7 +8,9 @@ val ckApiBaseUrl: String = providers.gradleProperty("ckApiBaseUrl").get()
 
 android {
     namespace = "com.bismancatholic.cathedralknights"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         // Never changes after the first Play Store release.
