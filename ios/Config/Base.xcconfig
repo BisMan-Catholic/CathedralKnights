@@ -4,7 +4,10 @@ PASS_TYPE_IDENTIFIER = pass.com.bismancatholic.cathedralknights
 // Shared by the app and its widgets.
 APP_GROUP_ID = group.com.bismancatholic.cathedralknights
 // "/$()/" keeps xcconfig from treating // as a comment.
-API_BASE_URL = https:/$()/app.cathedralknights.workers.dev
-API_HOST = app.cathedralknights.workers.dev
+API_BASE_URL = https:/$()/cathedralknights.app
+API_HOST = cathedralknights.app
+// The server's first address. Kept in the associated domains so links and QR codes made
+// for it still open the app and the App Clip.
+API_LEGACY_HOST = app.cathedralknights.workers.dev
 
 #include? "Local.xcconfig"

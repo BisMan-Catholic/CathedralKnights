@@ -180,6 +180,6 @@ final class CathedralKnightsTests: XCTestCase {
             XCTAssertEqual(AppLink(url: link.url), link, link.url.absoluteString)
         }
         XCTAssertEqual(AppLink.messages(id: 42).url.absoluteString, "cathedralknights://messages?id=42")
-        XCTAssertNil(AppLink(url: URL(string: "https://app.cathedralknights.workers.dev/card")!))
+        XCTAssertNil(AppLink(url: URL(string: "https://cathedralknights.app/card")!))
     }
 }

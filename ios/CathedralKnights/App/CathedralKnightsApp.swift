@@ -42,7 +42,7 @@ struct CathedralKnightsApp: App {
         if granted { UIApplication.shared.registerForRemoteNotifications() }
     }
 
-    /// Universal links from app.cathedralknights.church: /card, /dues, /join, /events, /messages,
+    /// Universal links from cathedralknights.app: /card, /dues, /join, /events, /messages,
     /// and the widgets' cathedralknights:// links.
     private func handle(_ url: URL) {
         if let link = AppLink(url: url) {
