@@ -12,6 +12,7 @@ import { expandCalendar, mergeCalendars } from "../src/feeds/calendar.js";
 import { parseNews } from "../src/feeds/news.js";
 import { htmlToText } from "../src/util/html.js";
 import { createApp } from "../src/app.js";
+import { initConfig } from "../src/config.js";
 
 const fx = (n: string) => readFileSync(join(__dirname, "fixtures", n), "utf8");
 const DEC_2026 = new Date("2026-12-11T18:00:00Z");
@@ -178,6 +179,31 @@ describe("API + Wallet", () => {
     const cfg = await (await app.request("/api/config")).json();
     expect(cfg.links.managePayments).toBe("https://cathedralknights.church/payments");
     expect(cfg.links.dues).toBe("https://cathedralknights.church/dues");
+  });
+
+  it("gives the signed-in member the council card's check page", async () => {
+    const { token, member } = await (await verify("1000001", "Sample")).json();
+    expect(member.verifyUrl).toMatch(/^https:\/\/app\.example\.test\/v\/[0-9a-f-]{36}$/);
+    const me = await (await app.request("/api/members/me", { headers: { authorization: `Bearer ${token}` } })).json();
+    expect(me.member.verifyUrl).toBe(member.verifyUrl);
+    const check = await app.request(new URL(member.verifyUrl).pathname);
+    expect(check.status).toBe(200);
+    expect(await check.text()).toContain("In good standing");
+  });
+
+  it("publishes Android app links only once a signing key is set", async () => {
+    expect(await (await app.request("/.well-known/assetlinks.json")).json()).toEqual([]);
+    process.env.ANDROID_CERT_SHA256 = "AA:BB, CC:DD";
+    initConfig(process.env);
+    try {
+      expect(await (await app.request("/.well-known/assetlinks.json")).json()).toEqual([{
+        relation: ["delegate_permission/common.handle_all_urls"],
+        target: { namespace: "android_app", package_name: "com.bismancatholic.cathedralknights", sha256_cert_fingerprints: ["AA:BB", "CC:DD"] },
+      }]);
+    } finally {
+      delete process.env.ANDROID_CERT_SHA256;
+      initConfig(process.env);
+    }
   });
 
   it("issues a council card for 3rd degree and both cards for 4th degree", async () => {

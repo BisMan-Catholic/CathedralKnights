@@ -105,6 +105,19 @@ export function webRoutes(db: DB) {
     });
   });
 
+  /** Lets the Android app open /card, /messages, /events and /dues links itself. */
+  web.get("/.well-known/assetlinks.json", (c) => {
+    const { packageName, certFingerprints } = config.android;
+    return c.json(
+      certFingerprints.length
+        ? [{
+            relation: ["delegate_permission/common.handle_all_urls"],
+            target: { namespace: "android_app", package_name: packageName, sha256_cert_fingerprints: certFingerprints },
+          }]
+        : [],
+    );
+  });
+
   // ---------- Membership card ----------
 
   const cardForm = (error = "") =>
