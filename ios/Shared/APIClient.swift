@@ -26,7 +26,7 @@ struct APIClient: Sendable {
 
     static var configuredBaseURL: URL {
         let raw = Bundle.main.object(forInfoDictionaryKey: "CKAPIBaseURL") as? String ?? ""
-        return URL(string: raw) ?? URL(string: "https://app.cathedralknights.church")!
+        return URL(string: raw) ?? URL(string: "https://cathedralknights.app")!
     }
 
     init(baseURL: URL = APIClient.configuredBaseURL, token: String? = nil) {
