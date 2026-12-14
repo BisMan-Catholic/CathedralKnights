@@ -45,6 +45,7 @@ android {
         targetSdk = 36
         versionCode = providers.gradleProperty("ckVersionCode").get().toInt()
         versionName = providers.gradleProperty("ckVersionName").get()
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_BASE_URL", "\"$ckApiBaseUrl\"")
         manifestPlaceholders["apiHost"] = ckApiBaseUrl.removePrefix("https://").substringBefore('/')
         // The same string resources the google-services plugin would make; Firebase starts itself from them.
@@ -68,6 +69,9 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            ndk {
+                debugSymbolLevel = "FULL"
+            }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfigs.findByName("upload")?.let { signingConfig = it }
         }
@@ -115,4 +119,7 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.uiautomator)
 }

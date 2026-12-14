@@ -8,6 +8,7 @@ import com.bismancatholic.cathedralknights.core.AppTab
 import com.bismancatholic.cathedralknights.core.CalendarEvent
 import com.bismancatholic.cathedralknights.core.CouncilConfig
 import com.bismancatholic.cathedralknights.core.CouncilMessage
+import com.bismancatholic.cathedralknights.core.EventCategory
 import com.bismancatholic.cathedralknights.core.MemberProfile
 import com.bismancatholic.cathedralknights.core.NewsItem
 import com.bismancatholic.cathedralknights.core.ReminderPreferences
@@ -28,6 +29,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 /** Everything the screens show. */
 data class AppState(
@@ -79,6 +82,111 @@ class AppModel(private val context: Context) {
     }
 
     // Content
+
+    fun loadStoreScreenshotData() {
+        check(BuildConfig.DEBUG) { "Screenshot demo data is only available in debug builds." }
+
+        val zone = ZoneId.of("America/Chicago")
+        val today = LocalDate.now(zone)
+        val now = Instant.now()
+        val meetingStart = today.plusDays(1).atTime(19, 0).atZone(zone).toInstant()
+        val serviceStart = today.plusDays(2).atTime(9, 0).atZone(zone).toInstant()
+        val website = "https://cathedralknights.church"
+        val member = MemberProfile(
+            memberNumber = "000000",
+            name = "Brother Demo",
+            firstName = "Brother",
+            lastName = "Demo",
+            degree = 3,
+            councilNumber = "6540",
+            duesPaidThrough = today.year,
+            validUntil = today.plusYears(1).atStartOfDay(zone).toInstant(),
+            duesCurrent = true,
+        )
+
+        _state.update {
+            it.copy(
+                config = CouncilConfig(
+                    council = CouncilConfig.Council(
+                        name = "Cathedral Knights",
+                        number = "6540",
+                        parish = "Cathedral of the Holy Spirit",
+                        address = "Bismarck, North Dakota",
+                        website = website,
+                        supremeKnight = "Demo Officer",
+                        timeZone = zone.id,
+                    ),
+                    links = CouncilConfig.Links(
+                        dues = "$website/dues",
+                        donate = "$website/donate",
+                        prayerRequests = "$website/prayer-requests",
+                        contact = "$website/contact",
+                        groups = "$website/groups",
+                        insurance = "$website/insurance",
+                        volunteer = "$website/volunteer",
+                        join = "$website/join",
+                        website = website,
+                        calendarSubscribe = "$website/calendar.ics",
+                    ),
+                ),
+                events = listOf(
+                    CalendarEvent(
+                        "demo-meeting",
+                        "demo-meeting",
+                        "Council Meeting",
+                        meetingStart,
+                        meetingStart.plusSeconds(3_600),
+                        location = "Cathedral Parish Center",
+                        description = "A sample council gathering.",
+                        rawCategory = EventCategory.MEETING,
+                    ),
+                    CalendarEvent(
+                        "demo-service",
+                        "demo-service",
+                        "Community Service Project",
+                        serviceStart,
+                        serviceStart.plusSeconds(7_200),
+                        location = "Bismarck, North Dakota",
+                        description = "A sample service opportunity.",
+                        rawCategory = EventCategory.SERVICE,
+                    ),
+                ),
+                news = listOf(
+                    NewsItem(
+                        id = "demo-news",
+                        title = "Council Community Update",
+                        link = "$website/news",
+                        published = now.minusSeconds(3_600),
+                        summary = "News and announcements from the council.",
+                    ),
+                ),
+                messages = listOf(
+                    CouncilMessage(
+                        id = 42,
+                        title = "Council Meeting This Week",
+                        body = "Join fellow members for an evening of fellowship, updates, and planning.",
+                        author = "Council Officers",
+                        postedAt = now.minusSeconds(1_800),
+                    ),
+                    CouncilMessage(
+                        id = 41,
+                        title = "Volunteer at the Community Pantry",
+                        body = "Members are invited to help with this month's community service project.",
+                        author = "Council Officers",
+                        postedAt = now.minusSeconds(86_400),
+                    ),
+                ),
+                lastError = null,
+                isRefreshing = false,
+                member = member,
+                signedIn = true,
+                duesMessage = null,
+                selectedTab = AppTab.HOME,
+                tabOrder = AppTab.defaultOrder,
+                lastSeenMessageId = 40,
+            )
+        }
+    }
 
     suspend fun refreshAll() {
         _state.update { it.copy(isRefreshing = true) }

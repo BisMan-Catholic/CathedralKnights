@@ -6,6 +6,7 @@ local.properties
 .DS_Store
 captures/
 .kotlin/
+play-store-assets/
 # Signing keys and Play/Firebase credentials never go in git.
 *.jks
 *.keystore

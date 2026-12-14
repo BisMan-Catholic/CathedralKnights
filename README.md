@@ -66,6 +66,8 @@ The server is in [CathedralKnights](https://github.com/BisMan-Catholic/Cathedral
 
 **CI.** **Build** runs the tests, Android lint and a release build on every push and pull request. Publishing a draft release creates the version tag, and the tag runs **Google Play**, which uploads a signed bundle to internal testing. Both call the shared workflows in [BisMan-Catholic/.github](https://github.com/BisMan-Catholic/.github), whose README lists the Google Play secrets.
 
+**Google Play listing assets.** Run **Google Play assets** from the Actions tab to generate the app icon, feature graphic and phone screenshots. Download the run's artifact to review and upload the images manually. Screenshots use synthetic demo content and do not contact the council server.
+
 ## License
 
 © 2026 BisMan Catholic. All rights reserved.
