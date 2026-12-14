@@ -66,7 +66,7 @@ The server is in [CathedralKnights](https://github.com/BisMan-Catholic/Cathedral
 
 **CI.** **Build** runs the tests, Android lint and a release build on every push and pull request. Publishing a draft release creates the version tag, and the tag runs **Google Play**, which uploads a signed bundle to internal testing. The signed AAB is also saved as a 30-day workflow artifact before upload, so it can be downloaded from the run if Play upload fails. Both workflows call shared workflows in [BisMan-Catholic/.github](https://github.com/BisMan-Catholic/.github), whose README lists the Google Play secrets.
 
-**Google Play listing assets.** Run **Google Play assets** from the Actions tab to generate the app icon, feature graphic and phone screenshots. Download the run's artifact to review and upload the images manually. Screenshots use synthetic demo content and do not contact the council server.
+**Google Play listing assets.** Run **Google Play assets** from the Actions tab to generate the app icon, feature graphic, and phone, foldable, 7-inch tablet, and 10-inch tablet screenshots. Download the run's artifact to review and upload the images manually. To generate them locally, run `python3 scripts/generate_play_store_graphics.py` and `bash scripts/capture_play_store_screenshots.sh`; this requires Pillow, Android CLI and the Android SDK. Check the screenshots with `python3 scripts/validate_play_store_screenshots.py`. Assets are written to the git-ignored `play-store-assets/` folder. Screenshots use synthetic demo content and do not contact the council server.
 
 ## License
 

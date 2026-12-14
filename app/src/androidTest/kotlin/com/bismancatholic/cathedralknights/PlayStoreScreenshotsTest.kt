@@ -24,17 +24,27 @@ class PlayStoreScreenshotsTest {
             .putExtra(MainActivity.EXTRA_STORE_SCREENSHOTS, true)
 
         context.startActivity(intent)
-        assertTrue(device.wait(Until.hasObject(By.text("Council Meeting")), 10_000))
+        val model = (context.applicationContext as CathedralKnightsApplication).model
+        assertTrue(
+            "Synthetic home screen did not appear.",
+            device.wait(Until.hasObject(By.text("Vivat Jesus, Brother!")), 10_000),
+        )
+        assertTrue(
+            "Synthetic screenshot event was not loaded.",
+            model.state.value.events.any { it.id == "demo-meeting" },
+        )
         capture(device, context, "01-home.png")
 
-        val model = (context.applicationContext as CathedralKnightsApplication).model
         listOf(
-            AppTab.CALENDAR to "02-calendar.png",
-            AppTab.MESSAGES to "03-messages.png",
-            AppTab.CARD to "04-card.png",
-        ).forEach { (tab, filename) ->
+            Triple(AppTab.CALENDAR, "02-calendar.png", "Council Meeting"),
+            Triple(AppTab.MESSAGES, "03-messages.png", "Council Meeting This Week"),
+            Triple(AppTab.CARD, "04-card.png", "Membership Card"),
+        ).forEach { (tab, filename, expectedText) ->
             instrumentation.runOnMainSync { model.select(tab) }
-            device.waitForIdle()
+            assertTrue(
+                "$expectedText screen did not appear.",
+                device.wait(Until.hasObject(By.text(expectedText)), 10_000),
+            )
             capture(device, context, filename)
         }
     }
