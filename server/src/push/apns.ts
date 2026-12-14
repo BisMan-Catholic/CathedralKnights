@@ -39,7 +39,7 @@ export function apnsReason(text: string): string | undefined {
 
 let cachedJwt: { value: string; at: number } | undefined;
 
-function pemToDer(pem: string): ArrayBuffer {
+export function pemToDer(pem: string): ArrayBuffer {
   const b64 = pem.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
@@ -47,7 +47,7 @@ function pemToDer(pem: string): ArrayBuffer {
   return out.buffer;
 }
 
-const b64url = (data: ArrayBuffer | Uint8Array | string) => {
+export const b64url = (data: ArrayBuffer | Uint8Array | string) => {
   const bytes = typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data);
   let s = "";
   for (const b of bytes) s += String.fromCharCode(b);
@@ -77,10 +77,10 @@ export interface AppAlert {
   data?: Record<string, unknown>;
 }
 
-/** Sends an alert to every registered app device; removes tokens Apple reports as dead. */
+/** Sends an alert to every registered iPhone and iPad; removes tokens Apple reports as dead. Android: push/fcm.ts. */
 export async function pushToApp(db: DB, transport: ApnsTransport, alert: AppAlert): Promise<{ sent: number; failed: number }> {
   if (!appPushConfigured()) return { sent: 0, failed: 0 };
-  const rows = await db.all<{ token: string; environment: string }>("SELECT token, environment FROM app_devices");
+  const rows = await db.all<{ token: string; environment: string }>("SELECT token, environment FROM app_devices WHERE platform = 'ios'");
   const body = JSON.stringify({
     aps: { alert: { title: alert.title, body: alert.body }, sound: "default", "thread-id": "council-messages" },
     ...alert.data,

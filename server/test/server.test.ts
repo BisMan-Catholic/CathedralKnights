@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { unzipSync, strFromU8 } from "fflate";
-import { createHash } from "node:crypto";
+import { createHash, createVerify, generateKeyPairSync } from "node:crypto";
 import type { DB } from "../src/db.js";
 import { openSqlite as openDb } from "../src/platform/node-sqlite.js";
 import { parseRoster, syncRoster, cardValidUntil, duesCurrent, getMember } from "../src/roster.js";
@@ -13,6 +13,7 @@ import { parseNews } from "../src/feeds/news.js";
 import { htmlToText } from "../src/util/html.js";
 import { createApp } from "../src/app.js";
 import { initConfig } from "../src/config.js";
+import { fcmTokenIsDead, resetFcmToken } from "../src/push/fcm.js";
 
 const fx = (n: string) => readFileSync(join(__dirname, "fixtures", n), "utf8");
 const DEC_2026 = new Date("2026-12-11T18:00:00Z");
@@ -320,5 +321,71 @@ describe("API + Wallet", () => {
     expect(post.status).toBe(302);
     const msgs = await (await app.request("/api/messages")).json();
     expect(msgs.messages[0]).toMatchObject({ title: "Breakfast", body: "Sign up to cook" });
+  });
+
+  it("registers iPhone and Android devices for notifications", async () => {
+    const post = (body: unknown, headers: Record<string, string> = {}) =>
+      app.request("/api/devices", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+    expect((await post({ token: "AB".repeat(32) })).status).toBe(204);
+    expect((await post({ platform: "ios", token: "not-hex" })).status).toBe(400);
+    const { token } = await (await verify("1000001", "Sample")).json();
+    const fcmToken = "fcm_Token-123:APA91b" + "x".repeat(120);
+    expect((await post({ platform: "android", token: fcmToken }, { authorization: `Bearer ${token}` })).status).toBe(204);
+    expect((await post({ platform: "android", token: "short" })).status).toBe(400);
+    expect((await post({ platform: "windows", token: fcmToken })).status).toBe(400);
+    const rows = await db.all<{ token: string; platform: string; member_number: string | null }>("SELECT token, platform, member_number FROM app_devices ORDER BY platform");
+    expect(rows).toEqual([
+      { token: fcmToken, platform: "android", member_number: "1000001" },
+      { token: "ab".repeat(32), platform: "ios", member_number: null },
+    ]);
+  });
+
+  it("sends council messages to Android phones through Firebase and forgets dead tokens", async () => {
+    const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const sa = { project_id: "demo-project", client_email: "push@demo-project.iam.gserviceaccount.com", private_key: privateKey.export({ type: "pkcs8", format: "pem" }) };
+    initConfig({ ...process.env, FCM_SERVICE_ACCOUNT: JSON.stringify(sa) });
+    resetFcmToken();
+    try {
+      const calls: { url: string; body: string }[] = [];
+      const fcmFetch = async (url: string, init?: RequestInit) => {
+        const body = String(init?.body ?? "");
+        calls.push({ url, body });
+        if (url === "https://oauth2.googleapis.com/token") return Response.json({ access_token: "access-1", expires_in: 3600 });
+        const t = JSON.parse(body).message.token as string;
+        if (t.startsWith("dead")) return Response.json({ error: { code: 404, status: "NOT_FOUND", details: [{ errorCode: "UNREGISTERED" }] } }, { status: 404 });
+        return Response.json({ name: "projects/demo-project/messages/1" });
+      };
+      app = createApp(db, { fetchText, fcmFetch });
+      const reg = (t: string) => app.request("/api/devices", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ platform: "android", token: t }) });
+      await reg("live" + "a".repeat(40));
+      await reg("dead" + "b".repeat(40));
+
+      const auth = { authorization: `Basic ${Buffer.from("officer:test-admin").toString("base64")}`, "content-type": "application/x-www-form-urlencoded" };
+      const res = await app.request("/admin/messages", { method: "POST", headers: auth, body: "title=Fish+Fry&body=Friday+at+5&push=1" });
+      expect(decodeURIComponent(res.headers.get("location")!)).toContain("Notified 1 phone(s)");
+
+      const [tokenCall, ...sends] = calls;
+      const assertion = new URLSearchParams(tokenCall.body).get("assertion")!;
+      const [h, p, sig] = assertion.split(".");
+      expect(JSON.parse(Buffer.from(p, "base64url").toString())).toMatchObject({ iss: sa.client_email, scope: "https://www.googleapis.com/auth/firebase.messaging" });
+      expect(createVerify("RSA-SHA256").update(`${h}.${p}`).verify(publicKey, Buffer.from(sig, "base64url"))).toBe(true);
+
+      expect(sends).toHaveLength(2);
+      expect(sends[0].url).toBe("https://fcm.googleapis.com/v1/projects/demo-project/messages:send");
+      const msg = JSON.parse(sends.find((c) => c.body.includes("live"))!.body).message;
+      expect(msg.data).toMatchObject({ title: "Fish Fry", body: "Friday at 5", kind: "message" });
+      expect(typeof msg.data.messageId).toBe("string");
+      expect((await db.all("SELECT token FROM app_devices WHERE platform = 'android'")).map((r) => r.token)).toEqual(["live" + "a".repeat(40)]);
+    } finally {
+      initConfig(process.env);
+      resetFcmToken();
+    }
+  });
+
+  it("tells dead Firebase tokens from other errors", () => {
+    expect(fcmTokenIsDead(404, "")).toBe(true);
+    expect(fcmTokenIsDead(400, JSON.stringify({ error: { status: "INVALID_ARGUMENT", message: "The registration token is not a valid FCM registration token" } }))).toBe(true);
+    expect(fcmTokenIsDead(400, JSON.stringify({ error: { status: "INVALID_ARGUMENT", message: "Invalid JSON payload" } }))).toBe(false);
+    expect(fcmTokenIsDead(503, "unavailable")).toBe(false);
   });
 });

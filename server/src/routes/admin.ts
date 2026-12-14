@@ -5,6 +5,7 @@ import { config } from "../config.js";
 import { type DB, now } from "../db.js";
 import { joinRequestsCsv } from "../join.js";
 import { appPushConfigured, pushPassUpdates, pushToApp, type ApnsTransport } from "../push/apns.js";
+import { androidPushConfigured, pushToAndroid, type FetchFn } from "../push/fcm.js";
 import { currentDuesYear, duesCurrent, listMembers, parseRoster, syncRoster } from "../roster.js";
 import { esc, page } from "../util/html.js";
 
@@ -25,7 +26,7 @@ async function pushMembers(db: DB, apns: ApnsTransport, memberNumbers: string[])
   });
 }
 
-export function adminRoutes(db: DB, apns: ApnsTransport) {
+export function adminRoutes(db: DB, apns: ApnsTransport, fcmFetch?: FetchFn) {
   const admin = new Hono();
 
   /**
@@ -81,7 +82,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport) {
           <label for="b">Message</label><textarea id="b" name="body" rows="4" required maxlength="2000"></textarea>
           <label for="l">Link (optional)</label><input id="l" name="link" type="url" placeholder="${esc(config.council.website)}/…">
           <label for="a">From</label><input id="a" name="author" placeholder="Grand Knight">
-          <label><input type="checkbox" name="push" value="1" checked style="width:auto"> Send a notification to everyone's phone ${appPushConfigured() ? "" : "<span class='bad'>(push not configured)</span>"}</label>
+          <label><input type="checkbox" name="push" value="1" checked style="width:auto"> Send a notification to everyone's phone ${appPushConfigured() || androidPushConfigured() ? "" : "<span class='bad'>(push not configured)</span>"}</label>
           <button type="submit">Post message</button>
         </form></div>
 
@@ -114,12 +115,17 @@ export function adminRoutes(db: DB, apns: ApnsTransport) {
       title, body, /^https?:\/\//.test(link) ? link : null, String(f.author ?? "").trim() || null, now());
     let note = "Message posted.";
     if (f.push === "1") {
-      const res = await pushToApp(db, apns, { title, body, data: { messageId: r.lastRowId, kind: "message" } }).catch((e) => {
-        console.error("app push failed", e);
+      const alert = { title, body, data: { messageId: r.lastRowId, kind: "message" } };
+      const failedPush = (what: string) => (e: unknown) => {
+        console.error(`${what} push failed`, e);
         return { sent: 0, failed: 0 };
-      });
+      };
+      const [ios, android] = await Promise.all([
+        pushToApp(db, apns, alert).catch(failedPush("app")),
+        pushToAndroid(db, alert, fcmFetch).catch(failedPush("android")),
+      ]);
       await db.run("UPDATE messages SET pushed = 1 WHERE id = ?", r.lastRowId);
-      note += ` Notified ${res.sent} phone(s).`;
+      note += ` Notified ${ios.sent + android.sent} phone(s).`;
     }
     return c.redirect(`/admin?ok=${encodeURIComponent(note)}`);
   });

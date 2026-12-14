@@ -6,6 +6,7 @@ import { initConfig, walletConfigured } from "./config.js";
 import { nodeApns } from "./platform/node-apns.js";
 import { openSqlite } from "./platform/node-sqlite.js";
 import { appPushConfigured } from "./push/apns.js";
+import { androidPushConfigured } from "./push/fcm.js";
 
 // VAR_FILE=/path → VAR=<file contents>, for certificates and keys mounted as files.
 const env: Record<string, string | undefined> = { ...process.env };
@@ -19,5 +20,5 @@ const app = createApp(db, { apns: nodeApns, log: true });
 
 serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`Cathedral Knights server on :${info.port} (public ${config.publicUrl})`);
-  console.log(`  Wallet passes: ${walletConfigured() ? "ready" : "not configured"} · App push: ${appPushConfigured() ? "ready" : "not configured"}`);
+  console.log(`  Wallet passes: ${walletConfigured() ? "ready" : "not configured"} · iPhone push: ${appPushConfigured() ? "ready" : "not configured"} · Android push: ${androidPushConfigured() ? "ready" : "not configured"}`);
 });

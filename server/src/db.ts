@@ -65,12 +65,14 @@ CREATE TABLE IF NOT EXISTS pass_registrations (
   PRIMARY KEY (device_id, pass_type, serial)
 );
 
--- iPhones running the app that accept push notifications.
+-- Phones running the app that accept push notifications.
+-- platform 'ios' = APNs device token, 'android' = Firebase Cloud Messaging registration token.
 CREATE TABLE IF NOT EXISTS app_devices (
   token          TEXT PRIMARY KEY,
   member_number  TEXT,
   environment    TEXT NOT NULL DEFAULT 'production',
-  updated_at     INTEGER NOT NULL
+  updated_at     INTEGER NOT NULL,
+  platform       TEXT NOT NULL DEFAULT 'ios'
 );
 
 -- Council messages posted by officers.
@@ -104,6 +106,7 @@ CREATE TABLE IF NOT EXISTS join_requests (
 /** Columns added after the first release: [table, column, definition]. Mirrors migrations/0002+. */
 export const MIGRATIONS: [table: string, column: string, definition: string][] = [
   ["members", "recurring_dues", "INTEGER NOT NULL DEFAULT 0"],
+  ["app_devices", "platform", "TEXT NOT NULL DEFAULT 'ios'"],
 ];
 
 
