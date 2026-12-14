@@ -31,6 +31,8 @@ data class CouncilConfig(
     val council: Council,
     val links: Links,
     val walletEnabled: Boolean = false,
+    /** The server can issue Google Wallet cards. */
+    val googleWalletEnabled: Boolean = false,
     val currentDuesYear: Int = 0,
 ) {
     @Serializable

@@ -19,7 +19,7 @@ The same app as [Cathedral Knights for iPhone](https://github.com/BisMan-Catholi
 - **Calendar**: every event from [cathedralknights.church](https://cathedralknights.church), plus the Cathedral parish's events as *Parish Events*, with filters, Add to my calendar and subscribing in Google Calendar
 - **Event reminders**: notifications chosen per category or per event, optionally the evening before too
 - **Messages**: announcements from officers (sent as notifications) plus the website's news
-- **Membership card**: the Council card in the app for everyone, plus the Assembly card for 4th degree, kept up to date as dues are paid
+- **Membership card**: the Council card in the app for everyone, plus the Assembly card for 4th degree, kept up to date as dues are paid, and *Add to Google Wallet* to carry them in Google Wallet
 - **Dues**: when a member's dues are paid through, and whether he pays them automatically, with a link to manage that recurring payment or to pay online
 - **Blessed Michael McGivney**: a tab on the Order's founder, with links to prayers, the Father McGivney Guild and reporting answered prayers
 - **Catholic Resources**: the council website's resources page, with the day's readings, news, videos and radio
@@ -61,6 +61,8 @@ Kotlin and Jetpack Compose, built with Gradle.
 The server is in [CathedralKnights](https://github.com/BisMan-Catholic/CathedralKnights) (`server/`). The app talks to the address in `ckApiBaseUrl` in `gradle.properties`.
 
 **Notifications from officers** use Firebase Cloud Messaging. Put the council's `google-services.json` (Firebase console › Project settings › Your apps) in `app/`, where git ignores it; without it the app builds and runs with those notifications off. For Google Play builds, save the file's contents as the `GOOGLE_SERVICES_JSON` secret in this repo. The server sends the notifications once its `FCM_SERVICE_ACCOUNT` secret is set (see the CathedralKnights README).
+
+**Google Wallet cards** come from the council server, which signs each *Add to Google Wallet* link. The Card tab shows the button once the server's Google Wallet issuer is set up (see the CathedralKnights README). The button is Google's own, from the Google Wallet brand guidelines (`res/layout/add_to_googlewallet_button.xml` and the `googlewallet` and `googlepay_button_background_image` resources it uses); keep them unchanged.
 
 **CI.** **Build** runs the tests, Android lint and a release build on every push and pull request. Publishing a draft release creates the version tag, and the tag runs **Google Play**, which uploads a signed bundle to internal testing. Both call the shared workflows in [BisMan-Catholic/.github](https://github.com/BisMan-Catholic/.github), whose README lists the Google Play secrets.
 

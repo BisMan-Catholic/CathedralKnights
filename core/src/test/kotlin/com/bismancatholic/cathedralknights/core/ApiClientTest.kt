@@ -58,6 +58,20 @@ class ApiClientTest {
     }
 
     @Test
+    fun googleWalletLink() = runTest {
+        server.enqueue(MockResponse.Builder().body("""{"url":"https://pay.google.com/gp/v/save/abc.def.ghi"}""").build())
+        assertEquals("https://pay.google.com/gp/v/save/abc.def.ghi", client("abc").googleWalletUrl())
+        val req = server.takeRequest()
+        assertEquals("/api/members/google-wallet", req.url.encodedPath)
+        assertEquals("Bearer abc", req.headers["Authorization"])
+
+        server.enqueue(MockResponse.Builder().code(402).body("""{"error":"dues_unpaid","message":"Pay first","duesUrl":"https://x/dues"}""").build())
+        val e = assertFailsWith<ApiException.Server> { client("abc").googleWalletUrl() }
+        assertTrue(e.isDuesUnpaid)
+        assertEquals("https://x/dues", e.duesUrl)
+    }
+
+    @Test
     fun unauthorized() = runTest {
         server.enqueue(MockResponse.Builder().code(401).body("""{"error":"unauthorized"}""").build())
         val e = assertFailsWith<ApiException.Server> { client("old").me() }

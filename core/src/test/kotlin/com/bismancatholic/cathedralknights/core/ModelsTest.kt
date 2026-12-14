@@ -65,6 +65,7 @@ class ModelsTest {
         val c = json.decodeFromString<CouncilConfig>(text)
         assertNull(c.links.resources)
         assertNull(c.links.managePayments)
+        assertFalse(c.googleWalletEnabled)
         assertEquals("6540", c.council.number)
     }
 }

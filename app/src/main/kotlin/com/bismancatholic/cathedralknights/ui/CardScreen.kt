@@ -214,6 +214,10 @@ private fun MemberCard(member: MemberProfile, state: AppState, model: AppModel) 
                 )
             }
 
+            if (member.duesCurrent && state.config?.googleWalletEnabled == true) {
+                GoogleWalletSection(model)
+            }
+
             if (!member.duesCurrent) {
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     DuesReminderCard(member, state.duesMessage) { state.config?.links?.dues?.let(context::openInApp) }
@@ -234,6 +238,35 @@ private fun MemberCard(member: MemberProfile, state: AppState, model: AppModel) 
             },
             dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/** Adds the member's cards to Google Wallet: the server signs a link and Google Wallet opens it. */
+@Composable
+private fun GoogleWalletSection(model: AppModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 16.dp)) {
+        AddToGoogleWalletButton(
+            enabled = !busy,
+            onClick = {
+                busy = true
+                error = null
+                scope.launch {
+                    try {
+                        context.openOutside(model.api.googleWalletUrl())
+                    } catch (e: ApiException) {
+                        error = e.message
+                    } finally {
+                        busy = false
+                    }
+                }
+            },
+        )
+        if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        error?.let { Text(it, color = Brand.red, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center) }
     }
 }
 

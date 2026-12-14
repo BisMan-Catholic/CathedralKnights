@@ -80,6 +80,9 @@ class ApiClient(
     @Serializable
     private data class DeviceBody(val platform: String, val token: String)
 
+    @Serializable
+    private data class GoogleWalletLink(val url: String)
+
     // Endpoints
 
     suspend fun config(): CouncilConfig = get("api/config")
@@ -99,6 +102,12 @@ class ApiClient(
     suspend fun registerDevice(fcmToken: String) {
         send("api/devices", "POST", body = json.encodeToString(DeviceBody.serializer(), DeviceBody("android", fcmToken)))
     }
+
+    /**
+     * An "Add to Google Wallet" link for the signed-in member's cards (the Council card, and the
+     * Assembly card for 4th degree). Opening it saves them in Google Wallet.
+     */
+    suspend fun googleWalletUrl(): String = get<GoogleWalletLink>("api/members/google-wallet").url
 
     suspend fun signOut() {
         runCatching { send("api/members/session", "DELETE") }

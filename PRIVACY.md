@@ -8,6 +8,8 @@ Cathedral Knights is the app of Knights of Columbus Council 6540, for its member
 
 **Signing in.** You sign in with your member number and last name, which the server checks against the council's roster. The roster (name, member number, degree, council and assembly numbers, and when your dues are paid through) comes from the council's own records; the app doesn't collect it. Signing in creates a random session code, kept on your phone encrypted with a key that never leaves it and, with your member number, on the council's server until you sign out. Your card details are kept on your phone so the card shows offline. Nothing is backed up to your Google account; on a new phone you sign in again.
 
+**Google Wallet.** If you tap Add to Google Wallet, the council's server gives your phone a link that adds your cards to Google Wallet. Google then keeps the cards' details (your name, member number, council and assembly numbers and when your dues are paid through) in your Google account, and the council's server sends Google the new details when they change, such as when your dues are recorded. You can remove a card from Google Wallet at any time.
+
 **Widgets.** The app shares a copy of the calendar, the newest officers' messages and, when you're signed in, your name, member number, degree and dues with its own widgets, in storage only Cathedral Knights can read on your phone. Signing out removes your card details from the widgets.
 
 **Notifications.** Event reminders are scheduled on your phone and never leave it. For officers' messages, Google's Firebase Cloud Messaging gives your phone a notification token, which the app sends to the council's server, with your member number when you're signed in, so those messages reach you. Google delivers each message to your phone; Firebase sends no analytics or delivery reports from the app. You can turn notifications off at any time in your phone's settings.
@@ -16,7 +18,7 @@ Cathedral Knights is the app of Knights of Columbus Council 6540, for its member
 
 **Join.** The Join tab opens the registration forms on the council's website (cathedralknights.church). What you enter there goes to the council through that website, not through the app or the council's server.
 
-**Who sees your information.** Only the council's officers, for council business. It's stored with the council's hosting provider, Cloudflare, and passed to Google only as needed to deliver notifications. Nothing is sold or shared with anyone else, and the developer doesn't use it.
+**Who sees your information.** Only the council's officers, for council business. It's stored with the council's hosting provider, Cloudflare, and passed to Google only as needed to deliver notifications and keep your Google Wallet cards up to date. Nothing is sold or shared with anyone else, and the developer doesn't use it.
 
 **Keeping and deleting your information.** Roster information is kept while you're a member. Signing out removes your session from the phone and the server. A notification token is removed once Google reports it's no longer in use. To have your notification registration or anything else corrected or removed, contact the council, speak with the Financial Secretary, or open an issue.
 
