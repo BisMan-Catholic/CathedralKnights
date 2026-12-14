@@ -80,6 +80,14 @@ function build() {
       production: env("APNS_PRODUCTION", "false") === "true",
     },
 
+    fcm: {
+      /**
+       * Firebase service account key (the whole JSON file) for Android notifications.
+       * Needs the Firebase Cloud Messaging API Admin role; the project comes from its project_id.
+       */
+      serviceAccount: optional("FCM_SERVICE_ACCOUNT"),
+    },
+
     app: {
       bundleId: optional("APP_BUNDLE_ID"),
       clipBundleId: optional("APP_CLIP_BUNDLE_ID"),

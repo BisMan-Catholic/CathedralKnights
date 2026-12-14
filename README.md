@@ -146,12 +146,18 @@ One-time setup, in **GitHub › Settings › Secrets and variables › Actions**
 | Secret | `APPLE_TEAM_ID` | your Team ID |
 | Secret | `PASS_SIGNER_CERT` / `PASS_SIGNER_KEY` / `APPLE_WWDR_CERT` | contents of `pass-cert.pem`, `pass-key.pem`, `AppleWWDRCAG4.pem` |
 | Secret | `APNS_KEY_ID` / `APNS_KEY` | APNs Key ID and the contents of the `.p8` file |
+| Secret | `FCM_SERVICE_ACCOUNT` | optional: the whole JSON key of a Firebase service account, for Android notifications (see below) |
 | Secret | `ADMIN_PASSWORD` / `ROSTER_SYNC_TOKEN` | `openssl rand -hex 32` for each |
 | Variable | `ANDROID_CERT_SHA256` | optional: the app signing key's SHA-256 from Play Console › App integrity, so Android links open the app |
 
 Then run **Actions › Deploy server › Run workflow** with *Upload the Pass Type ID certificate* ticked once,
 set the `WALLET_MTLS_CERT_ID` variable to the ID it prints, and run it again. That lets the server push card
 updates to Wallet. As a backup, the app also refreshes the cards already in Wallet each time it opens.
+
+**Android notifications** go through Firebase Cloud Messaging. In the [Firebase console](https://console.firebase.google.com),
+create a project for the council and add an Android app with package `com.bismancatholic.cathedralknights`. Then, in
+**Project settings › Service accounts**, choose **Generate new private key** and paste the whole downloaded JSON file into the
+`FCM_SERVICE_ACCOUNT` secret. The Android app's own Firebase file (`google-services.json`) is set up in the Android repo.
 
 `cathedralknights.app` is a zone in the same Cloudflare account, and `server/wrangler.toml` attaches it to the
 Worker as a custom domain. The Worker also stays at `https://app.cathedralknights.workers.dev`, because app
