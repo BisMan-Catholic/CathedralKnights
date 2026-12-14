@@ -9,6 +9,9 @@ follow [Semantic Versioning](https://semver.org/).
 ### Added
 - Catholic Resources tab: the council website's resources page, with the day's readings, Catholic news, Bishop Barron's reflections, videos and Catholic radio. Links to other sites open in Safari
 
+### Changed
+- The app talks to the council server at its new address, cathedralknights.app. Links and QR codes made for the old address still open the app
+
 ## [1.1.0] - 2026-12-13
 
 ### Added
