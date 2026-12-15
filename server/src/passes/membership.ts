@@ -49,9 +49,13 @@ export function memberSinceYear(m: Member): string {
   return m.firstDegreeDate.slice(0, 4);
 }
 
-/** Membership codes from the KofC extract. A code not listed here is shown as it is. */
-const MEMBER_TYPES: Record<string, string> = { A: "Associate", I: "Insurance" };
-const MEMBER_CLASSES: Record<string, string> = { R: "Regular", H: "Honorary", L: "Honorary Life" };
+/**
+ * Membership codes from the KofC extract, named as the council's roster export names them. The
+ * export shows D members as Associate, and leaves the class blank for R (regular), so an R member
+ * gets no class line. A code not listed here is shown as it is.
+ */
+const MEMBER_TYPES: Record<string, string> = { A: "Associate", D: "Associate", I: "Insurance" };
+const MEMBER_CLASSES: Record<string, string> = { H: "Honorary", L: "Honorary Life" };
 
 function years(n: number): string {
   return n < 1 ? "Less than 1 year" : n === 1 ? "1 year" : `${n} years`;
@@ -69,7 +73,7 @@ function money(balance: number): string {
 export function rosterDetails(m: Member): { key: string; label: string; value: string }[] {
   const out: { key: string; label: string; value: string }[] = [];
   if (m.memberType) out.push({ key: "memberType", label: "Member type", value: MEMBER_TYPES[m.memberType] ?? m.memberType });
-  if (m.memberClass) out.push({ key: "memberClass", label: "Member class", value: MEMBER_CLASSES[m.memberClass] ?? m.memberClass });
+  if (m.memberClass && m.memberClass !== "R") out.push({ key: "memberClass", label: "Member class", value: MEMBER_CLASSES[m.memberClass] ?? m.memberClass });
   if (m.firstDegreeDate) out.push({ key: "firstDegree", label: "First Degree", value: longDate(m.firstDegreeDate) });
   if (m.fourthDegreeDate) out.push({ key: "fourthDegree", label: "Fourth Degree", value: longDate(m.fourthDegreeDate) });
   if (m.yearsOfServiceCouncil !== null) out.push({ key: "councilService", label: "Council service", value: years(m.yearsOfServiceCouncil) });
