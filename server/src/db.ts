@@ -55,12 +55,13 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 
 -- Officers signed in to the dashboard (/admin). A row is deleted on sign out or once it's older than ADMIN_SESSION_SECONDS.
--- pending_two_factor = 1 until the officer enters their authenticator or backup code.
+-- pending_two_factor = 1 until the officer finishes the second step (authenticator code, backup code or passkey).
 CREATE TABLE IF NOT EXISTS admin_sessions (
   token_hash          TEXT PRIMARY KEY,
   created_at          INTEGER NOT NULL,
   username            TEXT NOT NULL DEFAULT '',
-  pending_two_factor  INTEGER NOT NULL DEFAULT 0
+  pending_two_factor  INTEGER NOT NULL DEFAULT 0,
+  challenge           TEXT NOT NULL DEFAULT ''   -- the passkey request this session is waiting on, used once
 );
 
 -- Officers the main admin added. The main admin (ADMIN_USER / ADMIN_PASSWORD) has no row.
@@ -80,7 +81,27 @@ CREATE TABLE IF NOT EXISTS officer_two_factor (
   confirmed     INTEGER NOT NULL DEFAULT 0,   -- 0 until the first code is entered during setup
   last_step     INTEGER NOT NULL DEFAULT 0,   -- last 30-second step used, so a code works only once
   backup_codes  TEXT NOT NULL DEFAULT '',     -- comma-separated SHA-256 hashes of unused backup codes
-  created_at    INTEGER NOT NULL
+  created_at    INTEGER NOT NULL,
+  admin_marker  TEXT NOT NULL DEFAULT ''      -- main admin only: hash of ADMIN_PASSWORD at setup; a new password resets it
+);
+
+-- Passkeys (WebAuthn) an officer can use as their second step.
+CREATE TABLE IF NOT EXISTS officer_passkeys (
+  id            TEXT PRIMARY KEY,             -- credential ID, base64url
+  username      TEXT NOT NULL,
+  name          TEXT NOT NULL DEFAULT '',
+  public_key    TEXT NOT NULL,                -- JWK
+  alg           INTEGER NOT NULL,             -- COSE algorithm: -7 ES256, -257 RS256
+  sign_count    INTEGER NOT NULL DEFAULT 0,
+  admin_marker  TEXT NOT NULL DEFAULT '',     -- main admin only, as in officer_two_factor
+  created_at    INTEGER NOT NULL,
+  last_used_at  INTEGER
+);
+
+-- Which second step an officer uses first when they have both: 'code' or 'passkey'.
+CREATE TABLE IF NOT EXISTS officer_settings (
+  username     TEXT PRIMARY KEY,
+  main_method  TEXT NOT NULL DEFAULT 'code'
 );
 
 -- One row per issued Wallet pass. kind = 'council' (every member) or 'assembly' (4th degree).
@@ -157,6 +178,7 @@ export const MIGRATIONS: [table: string, column: string, definition: string][] =
   ["members", "dues_assessment_balance", "REAL"],
   ["admin_sessions", "username", "TEXT NOT NULL DEFAULT ''"],
   ["admin_sessions", "pending_two_factor", "INTEGER NOT NULL DEFAULT 0"],
+  ["admin_sessions", "challenge", "TEXT NOT NULL DEFAULT ''"],
 ];
 
 
