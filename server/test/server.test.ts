@@ -246,6 +246,13 @@ describe("API + Wallet", () => {
   const verify = (memberNumber: string, lastName: string) =>
     app.request("/api/members/verify", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": `10.0.0.${Math.random() * 250 | 0}` }, body: JSON.stringify({ memberNumber, lastName }) });
 
+  /** Signs in to the officer dashboard and returns the session cookie header. */
+  const officer = async (password = "test-admin") => {
+    const res = await app.request("https://app.example.test/admin/sign-in", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: `user=officer&password=${password}` });
+    const cookie = res.headers.get("set-cookie")?.split(";")[0];
+    return { res, cookie: cookie ?? "" };
+  };
+
   it("rejects roster sync without the token", async () => {
     expect((await app.request("/admin/roster/sync", { method: "POST", body: "x" })).status).toBe(401);
   });
@@ -368,7 +375,7 @@ describe("API + Wallet", () => {
     const join = await app.request("/api/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ firstName: "Pros", lastName: "Pect", email: "p@example.test", phone: "555-0100", source: "appclip" }) });
     expect(join.status).toBe(201);
     expect((await app.request("/api/join", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(400);
-    const csv = await (await app.request("/admin/join.csv", { headers: { authorization: `Basic ${Buffer.from("officer:test-admin").toString("base64")}` } })).text();
+    const csv = await (await app.request("/admin/join.csv", { headers: { cookie: (await officer()).cookie } })).text();
     expect(csv).toContain("Pect");
 
     const { token } = await (await verify("1000001", "Sample")).json();
@@ -401,12 +408,48 @@ describe("API + Wallet", () => {
   });
 
   it("officer dashboard needs a password and can post messages", async () => {
-    expect((await app.request("/admin")).status).toBe(401);
-    const auth = { authorization: `Basic ${Buffer.from("officer:test-admin").toString("base64")}` };
-    const post = await app.request("/admin/messages", { method: "POST", headers: { ...auth, "content-type": "application/x-www-form-urlencoded" }, body: "title=Breakfast&body=Sign+up+to+cook" });
+    const out = await app.request("/admin");
+    expect(out.status).toBe(303);
+    expect(out.headers.get("location")).toBe("/admin/sign-in");
+    expect(await (await app.request("/admin/sign-in")).text()).toContain('action="/admin/sign-in"');
+    expect((await app.request("/admin/messages", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "title=X&body=Y" })).status).toBe(303);
+    expect((await app.request("/admin", { headers: { authorization: `Basic ${Buffer.from("officer:test-admin").toString("base64")}` } })).status).toBe(303);
+
+    const wrong = await officer("nope");
+    expect(wrong.res.status).toBe(401);
+    expect(wrong.cookie).toBe("");
+
+    const { res, cookie } = await officer();
+    expect(res.status).toBe(303);
+    expect(res.headers.get("set-cookie")).toMatch(/HttpOnly/i);
+    expect(res.headers.get("set-cookie")).toMatch(/SameSite=Lax/i);
+    expect(res.headers.get("set-cookie")).toMatch(/Secure/i);
+    const dash = await app.request("/admin", { headers: { cookie } });
+    expect(dash.status).toBe(200);
+    expect(await dash.text()).toContain('action="/admin/sign-out"');
+
+    const post = await app.request("/admin/messages", { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: "title=Breakfast&body=Sign+up+to+cook" });
     expect(post.status).toBe(302);
     const msgs = await (await app.request("/api/messages")).json();
     expect(msgs.messages[0]).toMatchObject({ title: "Breakfast", body: "Sign up to cook" });
+  });
+
+  it("signing out ends the officer's session", async () => {
+    const { cookie } = await officer();
+    const out = await app.request("/admin/sign-out", { method: "POST", headers: { cookie } });
+    expect(out.status).toBe(303);
+    expect(out.headers.get("location")).toBe("/admin/sign-in?signed-out=1");
+    expect(out.headers.get("set-cookie")).toMatch(/Max-Age=0/i);
+    expect(await (await app.request("/admin/sign-in?signed-out=1")).text()).toContain("signed out");
+    // The old cookie no longer works, even if a browser kept it.
+    expect((await app.request("/admin", { headers: { cookie } })).status).toBe(303);
+    expect(await db.get("SELECT COUNT(*) AS n FROM admin_sessions")).toEqual({ n: 0 });
+  });
+
+  it("officer sessions run out after 12 hours", async () => {
+    const { cookie } = await officer();
+    vi.setSystemTime(DEC_2026.getTime() + 12 * 3600 * 1000 + 1000);
+    expect((await app.request("/admin", { headers: { cookie } })).status).toBe(303);
   });
 
   it("registers iPhone and Android devices for notifications", async () => {
@@ -446,7 +489,7 @@ describe("API + Wallet", () => {
       await reg("live" + "a".repeat(40));
       await reg("dead" + "b".repeat(40));
 
-      const auth = { authorization: `Basic ${Buffer.from("officer:test-admin").toString("base64")}`, "content-type": "application/x-www-form-urlencoded" };
+      const auth = { cookie: (await officer()).cookie, "content-type": "application/x-www-form-urlencoded" };
       const res = await app.request("/admin/messages", { method: "POST", headers: auth, body: "title=Fish+Fry&body=Friday+at+5&push=1" });
       expect(decodeURIComponent(res.headers.get("location")!)).toContain("Notified 1 phone(s)");
 

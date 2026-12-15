@@ -17,7 +17,8 @@ export function page(title: string, body: string, head = ""): string {
 @media (prefers-color-scheme:dark){:root{--bg:#0e1117;--card:#171b23;--text:#eef0f4;--muted:#9aa3b2}}
 *{box-sizing:border-box}body{margin:0;font:17px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--text)}
 header{background:var(--navy);color:#fff;padding:20px 20px 18px}header small{color:var(--gold);letter-spacing:.08em;text-transform:uppercase;font-weight:600;font-size:12px}
-header h1{margin:4px 0 0;font-size:24px}main{max-width:640px;margin:0 auto;padding:20px}
+header h1{margin:4px 0 0;font-size:24px}header.bar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header .signout{margin:0;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.7);padding:9px 14px;font-size:15px}main{max-width:640px;margin:0 auto;padding:20px}
 .card{background:var(--card);border-radius:14px;padding:18px;margin:0 0 16px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
 label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}input,textarea,select{width:100%;font:inherit;padding:11px 12px;border-radius:10px;border:1px solid #c9ccd4;background:var(--card);color:var(--text)}
 button,.btn{display:inline-block;background:var(--navy);color:#fff;border:0;border-radius:12px;padding:13px 18px;font:600 17px/1 inherit;text-decoration:none;margin-top:16px;cursor:pointer}
