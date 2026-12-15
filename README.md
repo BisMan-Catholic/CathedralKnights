@@ -170,7 +170,8 @@ create a project for the council and add an Android app with package `com.bisman
    and under **Keys** create a JSON key. Paste the whole file into the `GOOGLE_WALLET_SERVICE_ACCOUNT` secret.
 3. In the Pay & Wallet Console, under **Users**, invite the service account's email address with the **Developer** access level.
 4. Run **Deploy server**, add a card from an Android phone to check it, then request publishing access in the console.
-   Until Google approves it, only the console's own users and test accounts can save cards.
+   Until Google approves it, only the console's own users and test accounts can save cards. If Google turns the
+   server down (for example, the service account isn't invited yet), the app and `/card` show Google's own reason.
 
 `cathedralknights.app` is a zone in the same Cloudflare account, and `server/wrangler.toml` attaches it to the
 Worker as a custom domain. The Worker also stays at `https://app.cathedralknights.workers.dev`, because app
