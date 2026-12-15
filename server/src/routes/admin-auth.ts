@@ -50,9 +50,13 @@ const outsidePage = (title: string, body: string) =>
   page(`Officer ${title.toLowerCase()}`, `<header><small>Council ${esc(config.council.number)} · Officers</small><h1>${esc(title)}</h1></header><main>${body}</main>`, NOINDEX);
 
 /** Page shell for a signed-in officer: header with Sign out, then tabs. */
-export function officerPage(o: Officer, tab: "dashboard" | "officers" | "account", title: string, body: string): string {
+export type Tab = "overview" | "roster" | "messages" | "officers" | "account";
+
+export function officerPage(o: Officer, tab: Tab, title: string, body: string): string {
   const tabs = [
-    ["dashboard", "/admin", "Dashboard"],
+    ["overview", "/admin", "Overview"],
+    ["roster", "/admin/roster", "Roster"],
+    ["messages", "/admin/messages", "Messages"],
     ...(o.main ? [["officers", "/admin/officers", "Officers"]] : []),
     ["account", "/admin/account", "Account"],
   ]

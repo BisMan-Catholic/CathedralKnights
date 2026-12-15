@@ -497,6 +497,39 @@ describe("API + Wallet", () => {
     expect(msgs.messages[0]).toMatchObject({ title: "Breakfast", body: "Sign up to cook" });
   });
 
+  it("dashboard tabs: overview counts, the roster for every officer, and messages", async () => {
+    const { cookie } = await officer();
+    await db.run("UPDATE members SET dues_assessment_balance = 42.5, member_type = 'I', first_degree_date = '1998-05-02', years_of_service_council = 12 WHERE member_number = '1000001'");
+    await db.run("UPDATE members SET dues_assessment_balance = -10, clergy_status = 'Father', member_class = 'H' WHERE member_number = '1000002'");
+    await db.run("INSERT INTO app_devices (token, member_number, updated_at, platform) VALUES ('a', NULL, 1, 'android'), ('b', '1000001', 1, 'ios')");
+    await db.run("INSERT INTO join_requests (first_name, last_name, email, phone, created_at) VALUES ('Prospect', 'Person', 'p@example.test', '555-0100', ?)", Math.floor(DEC_2026.getTime() / 1000) - 86400);
+
+    const overview = await (await app.request("/admin", { headers: { cookie } })).text();
+    expect(overview).toContain('aria-current="page">Overview');
+    for (const tab of ['href="/admin/roster"', 'href="/admin/messages"', 'href="/admin/account"']) expect(overview).toContain(tab);
+    expect(overview).toContain("behind on dues");
+    expect(overview).toContain("$42.50 owed by 1 member, $10.00 in credit");
+    expect(overview).toMatch(/<td>Insurance<\/td><td><div class="fill"[^>]*><\/div><\/td><td>1<\/td>/);
+    expect(overview).toMatch(/<td>1990s<\/td>/);
+    expect(overview).toMatch(/<td>10 to 19 years<\/td>/);
+    expect(overview).toMatch(/<td>Dec 2026<\/td><td><div class="fill"[^>]*><\/div><\/td><td>1<\/td>/);
+    expect(overview).toContain("Android phones with notifications");
+    expect(overview).not.toContain('name="title"');
+
+    const roster = await (await app.request("/admin/roster", { headers: { cookie } })).text();
+    expect(roster).toContain("1000001");
+    expect(roster).toContain("Father Peter Example Jr.");
+    expect(roster).toContain("$42.50 owed");
+    expect(roster).toContain("Insurance");
+    expect(roster).toContain("Honorary");
+    expect(roster).toContain('id="q"');
+
+    const messages = await (await app.request("/admin/messages", { headers: { cookie } })).text();
+    expect(messages).toContain('action="/admin/messages"');
+    const posted = await app.request("/admin/messages", { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: "title=Hi&body=There" });
+    expect(posted.headers.get("location")).toMatch(/^\/admin\/messages\?ok=/);
+  });
+
   it("signing out ends the officer's session", async () => {
     const { cookie } = await officer();
     const out = await app.request("/admin/sign-out", { method: "POST", headers: { cookie } });
@@ -549,7 +582,7 @@ describe("API + Wallet", () => {
       const secret = (await db.get<{ secret: string }>("SELECT secret FROM officer_two_factor WHERE username = 'precorder'"))!.secret;
       expect((await post("/admin/account/two-factor/confirm", cookie, { code: totpCode(secret, totpStep()) })).status).toBe(200);
 
-      const page = await (await app.request("/admin", { headers: { cookie } })).text();
+      const page = await (await app.request("/admin/messages", { headers: { cookie } })).text();
       expect(page).toContain('value="Pat Recorder"');
       expect(page).not.toContain('href="/admin/officers"');
       expect((await app.request("/admin/officers", { headers: { cookie } })).status).toBe(403);
