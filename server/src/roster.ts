@@ -16,6 +16,23 @@ export interface Member {
   active: boolean;
   /** Pays dues automatically on the council website (roster column recurring_dues). */
   recurringDues: boolean;
+  // Details from the KofC fraternal and billing extracts, shown on the Wallet cards.
+  /** Clergy title shown before the name, like "Father" (roster column clergy_status), or "". */
+  clergyTitle: string;
+  /** Membership type code (member_type), like "A" or "I", or "". */
+  memberType: string;
+  /** Membership class code (member_class), like "R", "H" or "L", or "". */
+  memberClass: string;
+  /** First Degree date as YYYY-MM-DD (first_degree_date), or "". The member-since year comes from it. */
+  firstDegreeDate: string;
+  /** Fourth Degree date as YYYY-MM-DD (fourth_degree_date), or "". */
+  fourthDegreeDate: string;
+  /** Continuous years of service in the council (years_of_service_council), or null when blank. */
+  yearsOfServiceCouncil: number | null;
+  /** Continuous years of service in the assembly (years_of_service_assembly), or null when blank. */
+  yearsOfServiceAssembly: number | null;
+  /** Dues and assessments balance in dollars (dues_assessment_balance): owed above 0, credit below. Null when blank. */
+  duesAssessmentBalance: number | null;
 }
 
 export const ROSTER_COLUMNS = [
@@ -30,10 +47,40 @@ export const ROSTER_COLUMNS = [
   "dues_paid_through",
   "status",
   "recurring_dues",
+  "dues_assessment_balance",
+  "member_type",
+  "member_class",
+  "years_of_service_council",
+  "first_degree_date",
+  "fourth_degree_date",
+  "years_of_service_assembly",
+  "clergy_status",
 ] as const;
 
 const RECURRING_YES = ["yes", "y", "true", "1"];
 const RECURRING_NO = ["no", "n", "false", "0", ""];
+
+/** "09-24-2023" (the extract's MM-DD-YYYY), "9/24/2023" or "2023-09-24" → "2023-09-24". Blank → "". Anything else → undefined. */
+export function parseRosterDate(text: string): string | undefined {
+  if (!text) return "";
+  let y: number, mo: number, d: number;
+  const us = text.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (us) [mo, d, y] = [Number(us[1]), Number(us[2]), Number(us[3])];
+  else if (iso) [y, mo, d] = [Number(iso[1]), Number(iso[2]), Number(iso[3])];
+  else return undefined;
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  if (y < 1882 || date.getUTCMonth() !== mo - 1 || date.getUTCDate() !== d) return undefined;
+  return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+/** A blank number is null; anything that isn't a number is undefined. */
+function parseOptionalNumber(text: string, integer: boolean): number | null | undefined {
+  if (!text) return null;
+  const n = Number(text.replace(/[$,]/g, ""));
+  if (!Number.isFinite(n) || (integer && (!Number.isInteger(n) || n < 0))) return undefined;
+  return n;
+}
 
 // ---------- CSV ----------
 
@@ -109,6 +156,16 @@ export function parseRoster(text: string): RosterParseResult {
     if (![...RECURRING_YES, ...RECURRING_NO].includes(recurring)) errors.push(`line ${line}: recurring_dues must be yes or no (or blank for no)`);
     const assembly = get(r, "assembly_number") || (degree === 4 ? config.council.defaultAssembly ?? "" : "");
     if (degree === 4 && !assembly) errors.push(`line ${line}: 4th degree member needs assembly_number (or set DEFAULT_ASSEMBLY_NUMBER)`);
+    const date = (name: string) => {
+      const value = parseRosterDate(get(r, name));
+      if (value === undefined) errors.push(`line ${line}: ${name} must be a date like 09-24-2023, or blank`);
+      return value ?? "";
+    };
+    const number = (name: string, integer: boolean) => {
+      const value = parseOptionalNumber(get(r, name), integer);
+      if (value === undefined) errors.push(`line ${line}: ${name} must be ${integer ? "a whole number of years" : "an amount like 40.00"}, or blank`);
+      return value ?? null;
+    };
     members.push({
       memberNumber,
       firstName: get(r, "first_name"),
@@ -121,6 +178,14 @@ export function parseRoster(text: string): RosterParseResult {
       duesPaidThrough: paid,
       active: status === "active",
       recurringDues: RECURRING_YES.includes(recurring),
+      clergyTitle: get(r, "clergy_status"),
+      memberType: get(r, "member_type").toUpperCase(),
+      memberClass: get(r, "member_class").toUpperCase(),
+      firstDegreeDate: date("first_degree_date"),
+      fourthDegreeDate: date("fourth_degree_date"),
+      yearsOfServiceCouncil: number("years_of_service_council", true),
+      yearsOfServiceAssembly: number("years_of_service_assembly", true),
+      duesAssessmentBalance: number("dues_assessment_balance", false),
     });
   });
   return { members, errors };
@@ -146,6 +211,11 @@ export function displayName(m: Member): string {
   return [m.firstName, m.middleInitial, m.lastName, m.suffix].filter(Boolean).join(" ");
 }
 
+/** The name on the Wallet cards: the clergy title, if any, then the name ("Father John Q Sample"). */
+export function cardName(m: Member): string {
+  return [m.clergyTitle, displayName(m)].filter(Boolean).join(" ");
+}
+
 // ---------- DB ----------
 
 function rowToMember(r: Record<string, unknown>): Member {
@@ -161,6 +231,14 @@ function rowToMember(r: Record<string, unknown>): Member {
     duesPaidThrough: Number(r.dues_paid_through),
     active: Number(r.active) === 1,
     recurringDues: Number(r.recurring_dues) === 1,
+    clergyTitle: String(r.clergy_status ?? ""),
+    memberType: String(r.member_type ?? ""),
+    memberClass: String(r.member_class ?? ""),
+    firstDegreeDate: String(r.first_degree_date ?? ""),
+    fourthDegreeDate: String(r.fourth_degree_date ?? ""),
+    yearsOfServiceCouncil: r.years_of_service_council == null ? null : Number(r.years_of_service_council),
+    yearsOfServiceAssembly: r.years_of_service_assembly == null ? null : Number(r.years_of_service_assembly),
+    duesAssessmentBalance: r.dues_assessment_balance == null ? null : Number(r.dues_assessment_balance),
   };
 }
 
@@ -182,20 +260,28 @@ export interface SyncResult {
 }
 
 const cardKey = (m: Member) =>
-  JSON.stringify([m.firstName, m.middleInitial, m.lastName, m.suffix, m.degree, m.councilNumber, m.assemblyNumber, m.duesPaidThrough, m.active]);
+  JSON.stringify([m.firstName, m.middleInitial, m.lastName, m.suffix, m.degree, m.councilNumber, m.assemblyNumber, m.duesPaidThrough, m.active,
+    m.clergyTitle, m.memberType, m.memberClass, m.firstDegreeDate, m.fourthDegreeDate,
+    m.yearsOfServiceCouncil, m.yearsOfServiceAssembly, m.duesAssessmentBalance]);
 
 /** Everything stored for a member. Recurring dues isn't on the card, so it changes no Wallet pass. */
 const rowKey = (m: Member) => JSON.stringify([cardKey(m), m.recurringDues]);
 
 const UPSERT = `
   INSERT INTO members (member_number, first_name, middle_initial, last_name, suffix, degree,
-                       council_number, assembly_number, dues_paid_through, active, recurring_dues, updated_at)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       council_number, assembly_number, dues_paid_through, active, recurring_dues, updated_at,
+                       clergy_status, member_type, member_class, first_degree_date, fourth_degree_date,
+                       years_of_service_council, years_of_service_assembly, dues_assessment_balance)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(member_number) DO UPDATE SET
     first_name=excluded.first_name, middle_initial=excluded.middle_initial, last_name=excluded.last_name,
     suffix=excluded.suffix, degree=excluded.degree, council_number=excluded.council_number,
     assembly_number=excluded.assembly_number, dues_paid_through=excluded.dues_paid_through,
-    active=excluded.active, recurring_dues=excluded.recurring_dues, updated_at=excluded.updated_at`;
+    active=excluded.active, recurring_dues=excluded.recurring_dues, updated_at=excluded.updated_at,
+    clergy_status=excluded.clergy_status, member_type=excluded.member_type, member_class=excluded.member_class,
+    first_degree_date=excluded.first_degree_date, fourth_degree_date=excluded.fourth_degree_date,
+    years_of_service_council=excluded.years_of_service_council, years_of_service_assembly=excluded.years_of_service_assembly,
+    dues_assessment_balance=excluded.dues_assessment_balance`;
 
 /**
  * Replaces the members table with the roster, in one transaction. Members missing from the
@@ -215,7 +301,9 @@ export async function syncRoster(db: DB, members: Member[]): Promise<SyncResult>
     } else if (rowKey(prev) !== rowKey(m)) result.updated++;
     if (!prev || rowKey(prev) !== rowKey(m)) {
       stmts.push([UPSERT, [m.memberNumber, m.firstName, m.middleInitial, m.lastName, m.suffix, m.degree,
-        m.councilNumber, m.assemblyNumber, m.duesPaidThrough, m.active ? 1 : 0, m.recurringDues ? 1 : 0, ts]]);
+        m.councilNumber, m.assemblyNumber, m.duesPaidThrough, m.active ? 1 : 0, m.recurringDues ? 1 : 0, ts,
+        m.clergyTitle, m.memberType, m.memberClass, m.firstDegreeDate, m.fourthDegreeDate,
+        m.yearsOfServiceCouncil, m.yearsOfServiceAssembly, m.duesAssessmentBalance]]);
     }
     existing.delete(m.memberNumber);
   }

@@ -1,9 +1,9 @@
 import { config } from "../config.js";
 import type { DB } from "../db.js";
-import { type Member, cardValidUntil, displayName, duesCurrent, getMember } from "../roster.js";
+import { type Member, cardName, cardValidUntil, duesCurrent, getMember } from "../roster.js";
 import { defaultFetch, googleAccessToken, parseServiceAccount, signJwt, type FetchFn, type ServiceAccount } from "../util/google-auth.js";
 import { isoWithOffset } from "../util/time.js";
-import { DESIGNS, ensurePassRow, type PassKind, verificationUrl } from "./membership.js";
+import { DESIGNS, ensurePassRow, memberSinceYear, type PassKind, rosterDetails, verificationUrl } from "./membership.js";
 
 /**
  * Google Wallet cards for Android: the same Council and Assembly cards as Apple Wallet, as
@@ -48,19 +48,24 @@ export function buildGoogleClass(): Record<string, unknown> {
   };
 }
 
-/** The card as a Google Wallet generic object. Rows 2 and 3 on the front come from the row2/row3 text modules. */
+/**
+ * The card as a Google Wallet generic object. Rows 2 and 3 on the front come from the row2/row3 text
+ * modules, which are full, so the member-since year goes in the subheader above the name.
+ */
 export function buildGoogleObject(m: Member, kind: PassKind, serial: string): Record<string, unknown> {
   const d = DESIGNS[kind];
   const council = config.council;
   const current = duesCurrent(m);
   const verify = verificationUrl(serial);
+  const since = memberSinceYear(m);
+  const title = kind === "assembly" ? "Sir Knight" : "Member";
   const obj: Record<string, unknown> = {
     id: googleObjectId(serial),
     classId: googleClassId(),
     state: m.active ? "ACTIVE" : "INACTIVE",
     cardTitle: text("Knights of Columbus"),
-    subheader: text(kind === "assembly" ? "Sir Knight" : "Member"),
-    header: text(displayName(m)),
+    subheader: text(!since ? title : kind === "assembly" ? `Sir Knight · Member since ${since}` : `Member since ${since}`),
+    header: text(cardName(m)),
     hexBackgroundColor: BACKGROUND[kind],
     logo: {
       sourceUri: { uri: `${config.publicUrl}/wallet/google/${kind}/logo.png` },
@@ -73,6 +78,7 @@ export function buildGoogleObject(m: Member, kind: PassKind, serial: string): Re
       { id: "row3right", header: "SUPREME KNIGHT", body: council.supremeKnight },
       { id: "status", header: "Status", body: current ? "Member in good standing" : m.active ? "Dues not current" : "Not an active member" },
       { id: "degree", header: "Degree", body: ["", "First", "Second", "Third", "Fourth"][m.degree] ?? String(m.degree) },
+      ...rosterDetails(m).map((f) => ({ id: f.key, header: f.label, body: f.value })),
       { id: "council", header: "Council", body: `${council.name} · Council ${m.councilNumber}\n${council.parish}\n${council.address}` },
       ...(kind === "assembly" ? [{ id: "assembly", header: "Assembly", body: `Assembly ${m.assemblyNumber}` }] : []),
     ],
