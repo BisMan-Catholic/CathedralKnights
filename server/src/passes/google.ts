@@ -8,8 +8,8 @@ import { DESIGNS, ensurePassRow, type PassKind, verificationUrl } from "./member
 /**
  * Google Wallet cards for Android: the same Council and Assembly cards as Apple Wallet, as
  * Google Wallet "generic" passes (https://developers.google.com/wallet/generic).
- *  - The app (or /card on an Android phone) gets an "Add to Google Wallet" link: a JWT signed by
- *    the service account that carries the whole card, so nothing is created until the member saves it.
+ *  - The app (or /card on an Android phone) gets an "Add to Google Wallet" link. The server first
+ *    creates the card at Google through the Wallet API, then signs a short JWT that names it.
  *  - When the roster changes a card, the server updates the saved card through the Wallet API.
  * Each card's ID is <issuer ID>.<pass serial>, so it is the same card as the Apple one in the passes table.
  */
@@ -92,18 +92,67 @@ export function buildGoogleObject(m: Member, kind: PassKind, serial: string): Re
   return obj;
 }
 
+/** Google turned down a Wallet request: its own words, so whoever sets up the server can see why. */
+export class GoogleWalletError extends Error {
+  constructor(readonly status: number, detail: string) {
+    super(`Google Wallet said: ${detail}`);
+  }
+}
+
+async function walletCall(fetchFn: FetchFn, bearer: string, method: string, path: string, body?: unknown): Promise<Response> {
+  return fetchFn(`${API}/${path}`, {
+    method,
+    headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+async function failure(res: Response): Promise<GoogleWalletError> {
+  const text = await res.text();
+  let detail = `HTTP ${res.status}`;
+  try {
+    const message = (JSON.parse(text) as { error?: { message?: string } }).error?.message;
+    if (message) detail = message;
+  } catch {
+    // not JSON; keep the status
+  }
+  console.warn("google wallet", res.status, text.slice(0, 300));
+  return new GoogleWalletError(res.status, detail);
+}
+
+/** Creates the card class at Google the first time, and keeps it current after that. */
+async function saveClass(fetchFn: FetchFn, bearer: string): Promise<void> {
+  const cls = buildGoogleClass();
+  let res = await walletCall(fetchFn, bearer, "POST", "genericClass", cls);
+  if (res.status === 409) res = await walletCall(fetchFn, bearer, "PUT", `genericClass/${encodeURIComponent(cls.id as string)}`, cls);
+  if (!res.ok) throw await failure(res);
+}
+
+/** Creates the member's card at Google, or updates it if it is already there. */
+async function saveObject(fetchFn: FetchFn, bearer: string, obj: Record<string, unknown>): Promise<void> {
+  let res = await walletCall(fetchFn, bearer, "POST", "genericObject", obj);
+  if (res.status === 409) res = await walletCall(fetchFn, bearer, "PUT", `genericObject/${encodeURIComponent(obj.id as string)}`, obj);
+  if (!res.ok) throw await failure(res);
+}
+
 /**
- * An "Add to Google Wallet" link for these cards. Marks them as saved, so later roster changes
- * are sent to Google (a card the member never saves just gets a 404 there, and is unmarked).
+ * An "Add to Google Wallet" link for these cards. The class and cards are created at Google first,
+ * so the link only names them and any problem (such as the service account not being allowed to
+ * use the issuer) comes back here as a GoogleWalletError rather than a vague error in Google Wallet.
+ * The cards are marked as saved, so later roster changes are sent to Google.
  */
-export async function googleSaveUrl(db: DB, m: Member, kinds: PassKind[]): Promise<string> {
+export async function googleSaveUrl(db: DB, m: Member, kinds: PassKind[], fetchFn: FetchFn = defaultFetch): Promise<string> {
   const sa = serviceAccount();
   if (!sa || !config.googleWallet.issuerId) throw new Error("Google Wallet is not configured");
-  const objects: Record<string, unknown>[] = [];
+  const bearer = await googleAccessToken(sa, SCOPE, fetchFn);
+  await saveClass(fetchFn, bearer);
+  const ids: string[] = [];
   for (const kind of kinds) {
     const row = await ensurePassRow(db, m.memberNumber, kind);
-    objects.push(buildGoogleObject(m, kind, row.serial));
+    const obj = buildGoogleObject(m, kind, row.serial);
+    await saveObject(fetchFn, bearer, obj);
     await db.run("UPDATE passes SET google_saved = 1 WHERE serial = ?", row.serial);
+    ids.push(obj.id as string);
   }
   const jwt = await signJwt(sa, {
     iss: sa.clientEmail,
@@ -111,7 +160,7 @@ export async function googleSaveUrl(db: DB, m: Member, kinds: PassKind[]): Promi
     typ: "savetowallet",
     iat: Math.floor(Date.now() / 1000),
     origins: [config.publicUrl],
-    payload: { genericClasses: [buildGoogleClass()], genericObjects: objects },
+    payload: { genericObjects: ids.map((id) => ({ id })) },
   });
   return SAVE_URL + jwt;
 }

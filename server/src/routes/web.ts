@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import { config, walletConfigured } from "../config.js";
 import type { DB } from "../db.js";
-import { googleSaveUrl, googleWalletConfigured } from "../passes/google.js";
+import { GoogleWalletError, googleSaveUrl, googleWalletConfigured } from "../passes/google.js";
+import type { FetchFn } from "../util/google-auth.js";
 import { getPassRow, passKindsFor } from "../passes/membership.js";
 import { cardValidUntil, displayName, duesCurrent, getMember, verifyMember } from "../roster.js";
 import { rateLimiter } from "../util/cache.js";
@@ -23,7 +24,7 @@ const clipBanner = () => {
  *  /join  – Tap to Join target for NFC tags / QR codes (opens the App Clip on iPhone)
  *  /v/:id – what an officer sees when scanning the QR on a card
  */
-export function webRoutes(db: DB) {
+export function webRoutes(db: DB, googleFetch?: FetchFn) {
   const web = new Hono();
   const limit = rateLimiter(10, 15 * 60);
 
@@ -159,7 +160,14 @@ export function webRoutes(db: DB) {
           : "We couldn't match that member number and last name to the Council roster.";
       return c.html(cardForm(msg), out.reason === "dues_unpaid" ? 402 : 404);
     }
-    if (android) return c.redirect(await googleSaveUrl(db, out.member, passKindsFor(out.member)), 303);
+    if (android) {
+      try {
+        return c.redirect(await googleSaveUrl(db, out.member, passKindsFor(out.member), googleFetch), 303);
+      } catch (e) {
+        if (e instanceof GoogleWalletError) return c.html(cardForm(`${esc(e.message)}. Please tell a council officer.`), 502);
+        throw e;
+      }
+    }
     const file = await passesForMember(db, out.member, passKindsFor(out.member));
     return c.body(file.body as unknown as ArrayBuffer, 200, {
       "content-type": file.contentType,
