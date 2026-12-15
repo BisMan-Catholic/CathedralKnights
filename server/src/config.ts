@@ -112,7 +112,7 @@ function build() {
     },
 
     admin: {
-      /** Officers sign in to /admin with this user/password (HTTP Basic). */
+      /** Officers sign in to /admin with this user name and password (a sign-in page, then a session cookie). */
       user: env("ADMIN_USER", "officer"),
       password: optional("ADMIN_PASSWORD"),
       /** Token the GitHub Action uses to push members/roster.csv. */

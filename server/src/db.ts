@@ -54,6 +54,12 @@ CREATE TABLE IF NOT EXISTS sessions (
   created_at     INTEGER NOT NULL
 );
 
+-- Officers signed in to the dashboard (/admin). A row is deleted on sign out or once it's older than ADMIN_SESSION_SECONDS.
+CREATE TABLE IF NOT EXISTS admin_sessions (
+  token_hash  TEXT PRIMARY KEY,
+  created_at  INTEGER NOT NULL
+);
+
 -- One row per issued Wallet pass. kind = 'council' (every member) or 'assembly' (4th degree).
 CREATE TABLE IF NOT EXISTS passes (
   serial         TEXT PRIMARY KEY,
