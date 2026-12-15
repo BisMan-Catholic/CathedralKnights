@@ -62,13 +62,11 @@ export function officerPage(o: Officer, tab: Tab, title: string, body: string): 
   ]
     .map(([key, href, label]) => `<a href="${href}"${key === tab ? ' aria-current="page"' : ""}>${label}</a>`)
     .join("");
-  // The roster table needs the room; the other tabs read better narrow.
-  const wide = tab === "roster" ? " wide" : "";
   return page(
     title,
     `<header class="bar"><div><small>Council ${esc(config.council.number)} · Officers</small><h1>${esc(title)}</h1></div>
     <div class="who"><span>${esc(displayName(o))}</span><form method="post" action="/admin/sign-out"><button type="submit" class="signout">Sign out</button></form></div></header>
-    <nav class="tabs${wide}">${tabs}</nav><main${wide ? ' class="wide"' : ""}>${body}</main>`,
+    <nav class="tabs wide">${tabs}</nav><main class="wide">${body}</main>`,
     NOINDEX,
   );
 }

@@ -33,7 +33,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;p
 .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}.stats strong{font-size:22px}
 .chart td{border:0;padding:3px 4px}.chart td:first-child{width:38%}.chart td:last-child{width:3.5em;text-align:right;font-variant-numeric:tabular-nums}
 .chart .fill{height:12px;border-radius:6px;background:var(--navy);min-width:2px}@media (prefers-color-scheme:dark){.chart .fill{background:var(--gold)}}
-.scroll{overflow-x:auto}.roster td,.roster th{white-space:nowrap}.roster tr[hidden]{display:none}main.wide,.tabs.wide{max-width:1200px}h3{font-size:16px;margin:18px 0 6px}
+.scroll{overflow-x:auto}.roster td,.roster th{white-space:nowrap}.roster tr[hidden]{display:none}main.wide,.tabs.wide{max-width:1200px}main.wide input,main.wide textarea,main.wide select{max-width:640px}h3{font-size:16px;margin:18px 0 6px}
 </style></head><body>${body}</body></html>`;
 }
 
