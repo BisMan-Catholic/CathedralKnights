@@ -529,7 +529,7 @@ describe("API + Wallet", () => {
     expect(roster).toContain("Honorary");
     expect(roster).toContain('id="q"');
     expect(roster).toContain('<main class="wide">');
-    expect(overview).not.toContain('<main class="wide">');
+    expect(overview).toContain('<main class="wide">');
 
     const messages = await (await app.request("/admin/messages", { headers: { cookie } })).text();
     expect(messages).toContain('action="/admin/messages"');
