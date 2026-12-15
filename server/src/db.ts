@@ -55,9 +55,32 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 
 -- Officers signed in to the dashboard (/admin). A row is deleted on sign out or once it's older than ADMIN_SESSION_SECONDS.
+-- pending_two_factor = 1 until the officer enters their authenticator or backup code.
 CREATE TABLE IF NOT EXISTS admin_sessions (
-  token_hash  TEXT PRIMARY KEY,
-  created_at  INTEGER NOT NULL
+  token_hash          TEXT PRIMARY KEY,
+  created_at          INTEGER NOT NULL,
+  username            TEXT NOT NULL DEFAULT '',
+  pending_two_factor  INTEGER NOT NULL DEFAULT 0
+);
+
+-- Officers the main admin added. The main admin (ADMIN_USER / ADMIN_PASSWORD) has no row.
+CREATE TABLE IF NOT EXISTS officers (
+  username              TEXT PRIMARY KEY,
+  name                  TEXT NOT NULL,
+  password_hash         TEXT NOT NULL,              -- pbkdf2-sha256$iterations$salt$hash
+  must_change_password  INTEGER NOT NULL DEFAULT 1, -- 1 while they still have a temporary password
+  created_at            INTEGER NOT NULL,
+  updated_at            INTEGER NOT NULL
+);
+
+-- Two-step verification (authenticator app) for any officer, the main admin included.
+CREATE TABLE IF NOT EXISTS officer_two_factor (
+  username      TEXT PRIMARY KEY,
+  secret        TEXT NOT NULL,                -- base32 TOTP secret
+  confirmed     INTEGER NOT NULL DEFAULT 0,   -- 0 until the first code is entered during setup
+  last_step     INTEGER NOT NULL DEFAULT 0,   -- last 30-second step used, so a code works only once
+  backup_codes  TEXT NOT NULL DEFAULT '',     -- comma-separated SHA-256 hashes of unused backup codes
+  created_at    INTEGER NOT NULL
 );
 
 -- One row per issued Wallet pass. kind = 'council' (every member) or 'assembly' (4th degree).
@@ -132,6 +155,8 @@ export const MIGRATIONS: [table: string, column: string, definition: string][] =
   ["members", "years_of_service_council", "INTEGER"],
   ["members", "years_of_service_assembly", "INTEGER"],
   ["members", "dues_assessment_balance", "REAL"],
+  ["admin_sessions", "username", "TEXT NOT NULL DEFAULT ''"],
+  ["admin_sessions", "pending_two_factor", "INTEGER NOT NULL DEFAULT 0"],
 ];
 
 
