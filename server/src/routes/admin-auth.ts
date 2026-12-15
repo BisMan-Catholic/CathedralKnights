@@ -1,6 +1,7 @@
 /**
  * Officer sign-in for the dashboard: the sign-in page, two-step verification, Sign out, each officer's Account page
- * (own password, authenticator app) and the main admin's Officers page (add, reset, remove).
+ * (own password, authenticator app, passkeys) and the main admin's Officers page (add, reset, remove). A second step is
+ * required: an officer without an authenticator app or a passkey can only reach the Account page until one is set up.
  */
 import type { Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -10,8 +11,10 @@ import { type DB, now } from "../db.js";
 import {
   addOfficer, checkPassword, confirmTwoFactor, findOfficer, listOfficers, MIN_PASSWORD_LENGTH, normalizeUsername, type Officer,
   otpauthUrl, remainingBackupCodes, removeOfficer, replaceBackupCodes, resetOfficerPassword, setOwnPassword, sha256,
-  startTwoFactor, turnOffTwoFactor, twoFactorFor, twoFactorOn, validUsername, verifyPassword, verifySecondStep, mainUsername,
+  startTwoFactor, resetTwoFactor, twoFactorFor, twoFactorOn, validUsername, verifyPassword, verifySecondStep, mainUsername,
+  addPasskey, findPasskey, hasSecondStep, passkeyUsed, passkeysFor, removeAuthenticator, removePasskey, secondSteps, setMainMethod,
 } from "../officers.js";
+import { newChallenge, PASSKEY_SCRIPT, userHandle, verifyAssertion, verifyRegistration } from "../passkeys.js";
 import { rateLimiter } from "../util/cache.js";
 import { esc, page } from "../util/html.js";
 import { clientIp } from "./api.js";
@@ -21,10 +24,22 @@ export type AdminEnv = { Variables: { officer: Officer; sessionHash: string } };
 const SESSION_COOKIE = "ck_officer";
 /** How long an officer stays signed in without signing out. */
 export const SESSION_SECONDS = 12 * 60 * 60;
+/** The pages an officer can reach before two-step verification is set up. */
+const SETUP_PATHS = [
+  "/admin/account", "/admin/account/password", "/admin/account/two-factor/start", "/admin/account/two-factor/confirm",
+  "/admin/account/passkeys/options", "/admin/account/passkeys",
+];
 /** How long a sign-in waits for the authenticator or backup code. */
 const PENDING_SECONDS = 10 * 60;
 
 const isHttps = (c: Context) => new URL(c.req.url).protocol === "https:" || c.req.header("x-forwarded-proto") === "https";
+/** The website a passkey belongs to: this server's host name, and the origin the browser reports. */
+function relyingParty(c: Context) {
+  const u = new URL(c.req.url);
+  return { rpId: u.hostname, origin: `${isHttps(c) ? "https:" : u.protocol}//${u.host}` };
+}
+const passkeyName = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 40) || "Passkey";
+const shortDate = (s: number) => new Date(s * 1000).toLocaleDateString("en-US", { timeZone: config.council.timeZone, dateStyle: "medium" });
 const NOINDEX = '<meta name="robots" content="noindex">';
 const displayName = (o: Officer) => o.name || o.username;
 const ok = (s: string) => (s ? `<div class="card ok">${esc(s)}</div>` : "");
@@ -69,12 +84,24 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     const token = getCookie(c, SESSION_COOKIE);
     if (!token) return undefined;
     const hash = sha256(token);
-    const row = await db.get<{ username: string; pending_two_factor: number; created_at: number }>(
-      "SELECT username, pending_two_factor, created_at FROM admin_sessions WHERE token_hash = ? AND created_at > ?", hash, now() - SESSION_SECONDS);
+    const row = await db.get<{ username: string; pending_two_factor: number; created_at: number; challenge: string }>(
+      "SELECT username, pending_two_factor, created_at, challenge FROM admin_sessions WHERE token_hash = ? AND created_at > ?", hash, now() - SESSION_SECONDS);
     if (!row) return undefined;
     if (row.pending_two_factor && row.created_at <= now() - PENDING_SECONDS) return undefined;
     const officer = row.username ? await findOfficer(db, row.username) : undefined;
-    return officer && { officer, hash, pending: !!row.pending_two_factor };
+    return officer && { officer, hash, pending: !!row.pending_two_factor, challenge: row.challenge };
+  }
+
+  /** Remembers a passkey challenge on the session; takeChallenge uses it up. */
+  async function giveChallenge(hash: string) {
+    const challenge = newChallenge();
+    await db.run("UPDATE admin_sessions SET challenge = ? WHERE token_hash = ?", challenge, hash);
+    return challenge;
+  }
+  async function takeChallenge(hash: string, challenge: string) {
+    if (!challenge) return "";
+    const r = await db.run("UPDATE admin_sessions SET challenge = '' WHERE token_hash = ? AND challenge = ?", hash, challenge);
+    return r.changes ? challenge : "";
   }
 
   async function startSession(c: Context, username: string, pending: boolean) {
@@ -97,14 +124,28 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
       </form></div>`,
     );
 
-  const codeForm = (error = "") =>
-    outsidePage(
+  const passkeyButton = (label: string, cls = "") =>
+    `<button type="button"${cls ? ` class="${cls}"` : ""} data-passkey="get" data-options="/admin/two-factor/passkey/options" data-finish="/admin/two-factor/passkey">${label}</button>
+    <p id="passkey-status" class="bad" role="alert"></p>`;
+
+  async function secondStepPage(username: string, error = "") {
+    const s = await secondSteps(db, username);
+    const codeBlock = s.code
+      ? `<p>${s.main === "passkey" ? "Or enter" : "Enter"} the 6-digit code from your authenticator app. If you don't have your phone, enter one of your backup codes.</p>
+        <form method="post" action="/admin/two-factor">${codeField("Code")}<button type="submit"${s.main === "passkey" ? ' class="btn secondary"' : ""}>Continue</button></form>`
+      : "";
+    const passkeyBlock = s.passkeys.length
+      ? s.main === "passkey"
+        ? `<p>Use your passkey to finish signing in.</p>${passkeyButton("Use passkey")}`
+        : passkeyButton("Use a passkey instead", "btn secondary")
+      : "";
+    const body = s.main === "passkey" ? passkeyBlock + codeBlock : codeBlock + passkeyBlock;
+    return outsidePage(
       "Two-step verification",
-      `<div class="card">${bad(error)}
-      <p>Enter the 6-digit code from your authenticator app. If you don't have your phone, enter one of your backup codes.</p>
-      <form method="post" action="/admin/two-factor">${codeField("Code")}<button type="submit">Continue</button></form>
-      <form method="post" action="/admin/sign-out"><button type="submit" class="btn secondary">Cancel</button></form></div>`,
+      `<div class="card">${bad(error)}${body}
+      <form method="post" action="/admin/sign-out"><button type="submit" class="btn secondary">Cancel</button></form></div>${s.passkeys.length ? PASSKEY_SCRIPT : ""}`,
     );
+  }
 
   admin.use("/*", async (c, next) => {
     if (!config.admin.password) return c.text("Set ADMIN_PASSWORD to enable the officer dashboard.", 503);
@@ -123,7 +164,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     const f = await c.req.parseBody();
     const officer = await checkPassword(db, f.user, f.password);
     if (!officer) return c.html(signInForm("", "That user name and password don't match."), 401);
-    const pending = await twoFactorOn(db, officer.username);
+    const pending = await hasSecondStep(db, officer.username);
     await startSession(c, officer.username, pending);
     return c.redirect(pending ? "/admin/two-factor" : "/admin", 303);
   });
@@ -132,20 +173,52 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     const s = await session(c);
     if (!s) return c.redirect("/admin/sign-in", 303);
     if (!s.pending) return c.redirect("/admin");
-    return c.html(codeForm());
+    return c.html(await secondStepPage(s.officer.username));
   });
 
   admin.post("/two-factor", async (c) => {
     const s = await session(c);
     if (!s) return c.redirect("/admin/sign-in", 303);
     if (!s.pending) return c.redirect("/admin", 303);
-    if (!codeLimit(s.officer.username)) return c.html(codeForm("Too many tries. Please wait 15 minutes."), 429);
+    if (!codeLimit(s.officer.username)) return c.html(await secondStepPage(s.officer.username, "Too many tries. Please wait 15 minutes."), 429);
     const f = await c.req.parseBody();
     const used = await verifySecondStep(db, s.officer.username, String(f.code ?? ""));
-    if (!used) return c.html(codeForm("That code didn't work. Codes change every 30 seconds, and each one works once."), 401);
+    if (!used) return c.html(await secondStepPage(s.officer.username, "That code didn't work. Codes change every 30 seconds, and each one works once."), 401);
     await db.run("UPDATE admin_sessions SET pending_two_factor = 0 WHERE token_hash = ?", s.hash);
     const left = used === "backup" ? await remainingBackupCodes(db, s.officer.username) : -1;
     return c.redirect(left >= 0 ? `/admin/account?ok=${encodeURIComponent(`You used a backup code. ${left} left.`)}` : "/admin", 303);
+  });
+
+  admin.post("/two-factor/passkey/options", async (c) => {
+    const s = await session(c);
+    if (!s?.pending) return c.json({ error: "Sign in again." }, 401);
+    const passkeys = await passkeysFor(db, s.officer.username);
+    if (!passkeys.length) return c.json({ error: "You don't have a passkey set up." }, 400);
+    return c.json({
+      challenge: await giveChallenge(s.hash),
+      rpId: relyingParty(c).rpId,
+      allowCredentials: passkeys.map((p) => ({ type: "public-key", id: p.id })),
+      userVerification: "preferred",
+      timeout: 120_000,
+    });
+  });
+
+  admin.post("/two-factor/passkey", async (c) => {
+    const s = await session(c);
+    if (!s?.pending) return c.json({ error: "Sign in again." }, 401);
+    if (!codeLimit(s.officer.username)) return c.json({ error: "Too many tries. Please wait 15 minutes." }, 429);
+    const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+    const challenge = await takeChallenge(s.hash, s.challenge);
+    const key = await findPasskey(db, s.officer.username, String(body.id ?? ""));
+    if (!key) return c.json({ error: "That passkey isn't set up for this account." }, 401);
+    try {
+      const count = await verifyAssertion(body, { challenge, ...relyingParty(c) }, key);
+      await passkeyUsed(db, key.id, count);
+    } catch (e) {
+      return c.json({ error: `That passkey didn't work: ${(e as Error).message}.` }, 401);
+    }
+    await db.run("UPDATE admin_sessions SET pending_two_factor = 0 WHERE token_hash = ?", s.hash);
+    return c.json({ redirect: "/admin" });
   });
 
   admin.post("/sign-out", async (c) => {
@@ -161,6 +234,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     if (!s) return c.redirect("/admin/sign-in", 303);
     if (s.pending) return c.redirect("/admin/two-factor", 303);
     if (s.officer.mustChangePassword && !["/admin/account", "/admin/account/password"].includes(c.req.path)) return c.redirect("/admin/account", 303);
+    if (!SETUP_PATHS.includes(c.req.path) && !(await hasSecondStep(db, s.officer.username))) return c.redirect("/admin/account", 303);
     c.set("officer", s.officer);
     c.set("sessionHash", s.hash);
     return next();
@@ -173,7 +247,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
       ? `<div class="card"><h2>Password</h2><p class="muted">This is the main admin account. Its password is the <code>ADMIN_PASSWORD</code> secret;
         change it in GitHub and run <strong>Deploy server</strong>.</p></div>`
       : `<div class="card"><h2>${o.mustChangePassword ? "Choose your password" : "Change your password"}</h2>
-        ${o.mustChangePassword ? "<p>You signed in with a temporary password. Choose your own to continue.</p>" : ""}${bad(error)}
+        ${o.mustChangePassword ? "<p>You signed in with a temporary password. Choose your own to continue.</p>" : ""}
         <form method="post" action="/admin/account/password">
           ${o.mustChangePassword ? "" : '<label for="cur">Current password</label><input id="cur" name="current" type="password" autocomplete="current-password" required>'}
           <label for="new">New password</label><input id="new" name="password" type="password" autocomplete="new-password" minlength="${MIN_PASSWORD_LENGTH}" required>
@@ -181,17 +255,47 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
           <p class="muted">At least ${MIN_PASSWORD_LENGTH} characters.</p>
           <button type="submit">Save password</button>
         </form></div>`;
-    if (o.mustChangePassword) return officerPage(o, "account", "Account", ok(message) + passwordCard);
-    const t = await twoFactorFor(db, o.username);
-    const twoStep = t?.confirmed
-      ? `<div class="card"><h2>Two-step verification</h2><p class="ok">On. You enter a code from your authenticator app when you sign in.</p>
-        <p class="muted">${await remainingBackupCodes(db, o.username)} backup codes left.</p>
+    if (o.mustChangePassword) return officerPage(o, "account", "Account", ok(message) + bad(error) + passwordCard);
+    const steps = await secondSteps(db, o.username);
+    const recovery = o.main
+      ? "set a new <code>ADMIN_PASSWORD</code> and run <strong>Deploy server</strong> to set it up again"
+      : "ask the main admin to reset your two-step verification";
+    const addPasskeyForm = (label: string, cls = "") => `<label for="passkey-name">Passkey name</label>
+      <input id="passkey-name" maxlength="40" placeholder="iPhone, YubiKey, …">
+      <button type="button"${cls ? ` class="${cls}"` : ""} data-passkey="create" data-options="/admin/account/passkeys/options" data-finish="/admin/account/passkeys">${label}</button>
+      <p id="passkey-status" class="bad" role="alert"></p>`;
+    if (!steps.main) {
+      const choose = `<div class="card"><h2>Set up two-step verification</h2>
+        <p>Every officer confirms it's them with a second step after their password. Choose how you'll do it. You can add the other later as a backup.</p>
+        <h3>Passkey</h3><p class="muted">Use Face ID, Touch ID, Windows Hello or a security key. Nothing to type.</p>${addPasskeyForm("Set up a passkey")}
+        <h3>Authenticator app</h3><p class="muted">Enter a 6-digit code from an app such as the Passwords app, Google Authenticator or 1Password. Comes with backup codes.</p>
+        <form method="post" action="/admin/account/two-factor/start"><button type="submit" class="btn secondary">Set up an authenticator app</button></form></div>`;
+      return officerPage(o, "account", "Account", ok(message) + bad(error) + passwordCard + choose + PASSKEY_SCRIPT);
+    }
+    const label = (m: "code" | "passkey") => (m === "code" ? "authenticator app" : "passkey");
+    const both = steps.code && steps.passkeys.length > 0;
+    const other = steps.main === "code" ? "passkey" : "code";
+    const summary = `<div class="card"><h2>Two-step verification</h2>
+      <p class="ok">On. Your main method is your ${label(steps.main)}${both ? `, with your ${label(other)} as a backup` : ""}.</p>
+      ${both ? `<form method="post" action="/admin/account/main-method"><input type="hidden" name="method" value="${other}"><button type="submit" class="btn secondary">Make the ${label(other)} my main method</button></form>` : ""}
+      <p class="muted">If you lose ${both ? "both" : `your ${label(steps.main)}`}, ${steps.code ? "sign in with a backup code or " : ""}${recovery}.</p></div>`;
+    const lastOne = (kind: "code" | "passkey") => (kind === "code" ? !steps.passkeys.length : !steps.code && steps.passkeys.length === 1);
+    const passkeyRows = steps.passkeys
+      .map((p) => `<tr><td><strong>${esc(p.name)}</strong><br><span class="muted">Added ${esc(shortDate(p.created_at))}${p.last_used_at ? ` · last used ${esc(shortDate(p.last_used_at))}` : ""}</span></td>
+        <td class="actions">${lastOne("passkey") ? "" : `<form method="post" action="/admin/account/passkeys/${encodeURIComponent(p.id)}/delete"><button class="btn secondary danger" ${askFirst(`Remove the passkey ${p.name}?`)}>Remove</button></form>`}</td></tr>`)
+      .join("");
+    const passkeyCard = `<div class="card"><h2>Passkeys</h2>
+      ${steps.passkeys.length ? `<table>${passkeyRows}</table>` : `<p class="muted">Add a passkey${steps.code ? " as a backup" : ""} to sign in with Face ID, Touch ID, Windows Hello or a security key.</p>`}
+      ${addPasskeyForm("Add a passkey", "btn secondary")}</div>`;
+    const appCard = steps.code
+      ? `<div class="card"><h2>Authenticator app</h2><p class="ok">On.</p>
+        <p class="muted">${await remainingBackupCodes(db, o.username)} backup codes left. Each one signs you in once if you don't have your phone.</p>
         <form method="post" action="/admin/account/two-factor/backup-codes">${codeField()}<button type="submit" class="btn secondary">Get new backup codes</button></form>
-        <form method="post" action="/admin/account/two-factor/off">${codeField()}<button type="submit" class="btn secondary">Turn off two-step verification</button></form></div>`
-      : `<div class="card"><h2>Two-step verification</h2>
-        <p>Add a second step to signing in: a 6-digit code from an authenticator app on your phone, such as the Passwords app, Google Authenticator or 1Password.</p>
-        <form method="post" action="/admin/account/two-factor/start"><button type="submit">Set up two-step verification</button></form></div>`;
-    return officerPage(o, "account", "Account", ok(message) + passwordCard + twoStep);
+        ${lastOne("code") ? "" : `<form method="post" action="/admin/account/two-factor/remove"><button type="submit" class="btn secondary danger" ${askFirst("Remove your authenticator app and its backup codes?")}>Remove authenticator app</button></form>`}</div>`
+      : `<div class="card"><h2>Authenticator app</h2><p class="muted">Add an authenticator app as a backup. It comes with backup codes too.</p>
+        <form method="post" action="/admin/account/two-factor/start"><button type="submit" class="btn secondary">Set up an authenticator app</button></form></div>`;
+    const ordered = steps.main === "passkey" ? passkeyCard + appCard : appCard + passkeyCard;
+    return officerPage(o, "account", "Account", ok(message) + bad(error) + passwordCard + summary + ordered + PASSKEY_SCRIPT);
   }
 
   admin.get("/account", async (c) => c.html(await accountPage(c.get("officer"), c.req.query("ok") ?? "")));
@@ -251,7 +355,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
       if (!t || t.confirmed) return c.redirect("/admin/account", 303);
       return c.html(setupPage(o, t.secret, "That code didn't match. Check the time on your phone and try the newest code."), 400);
     }
-    return c.html(backupPage(o, codes, "Two-step verification is on"));
+    return c.html(backupPage(o, codes, "Your authenticator app is set up"));
   });
 
   admin.post("/account/two-factor/backup-codes", async (c) => {
@@ -262,13 +366,59 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     return c.html(backupPage(o, await replaceBackupCodes(db, o.username), "New backup codes"));
   });
 
-  admin.post("/account/two-factor/off", async (c) => {
+  admin.post("/account/two-factor/remove", async (c) => {
     const o = c.get("officer");
-    if (!codeLimit(o.username)) return c.html(await accountPage(o, "", "Too many tries. Please wait 15 minutes."), 429);
-    const f = await c.req.parseBody();
-    if (!(await verifySecondStep(db, o.username, String(f.code ?? "")))) return c.html(await accountPage(o, "", "That code didn't work."), 400);
-    await turnOffTwoFactor(db, o.username);
-    return c.redirect(`/admin/account?ok=${encodeURIComponent("Two-step verification is off.")}`, 303);
+    if (!(await removeAuthenticator(db, o.username))) return c.html(await accountPage(o, "", "Add a passkey before removing your authenticator app."), 400);
+    await setMainMethod(db, o.username, "passkey");
+    return c.redirect(`/admin/account?ok=${encodeURIComponent("Your authenticator app and backup codes are removed.")}`, 303);
+  });
+
+  admin.post("/account/main-method", async (c) => {
+    const o = c.get("officer");
+    const method = String((await c.req.parseBody()).method ?? "");
+    const s = await secondSteps(db, o.username);
+    if ((method !== "code" && method !== "passkey") || !s.code || !s.passkeys.length) return c.redirect("/admin/account", 303);
+    await setMainMethod(db, o.username, method);
+    return c.redirect(`/admin/account?ok=${encodeURIComponent(`Your ${method === "code" ? "authenticator app" : "passkey"} is now your main method.`)}`, 303);
+  });
+
+  admin.post("/account/passkeys/options", async (c) => {
+    const o = c.get("officer");
+    const existing = await passkeysFor(db, o.username);
+    if (existing.length >= 10) return c.json({ error: "You can have up to 10 passkeys. Remove one first." }, 400);
+    return c.json({
+      challenge: await giveChallenge(c.get("sessionHash")),
+      rp: { id: relyingParty(c).rpId, name: `Council ${config.council.number} Officers` },
+      user: { id: userHandle(o.username), name: o.username, displayName: displayName(o) },
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+      excludeCredentials: existing.map((p) => ({ type: "public-key", id: p.id })),
+      authenticatorSelection: { residentKey: "preferred", userVerification: "preferred" },
+      attestation: "none",
+      timeout: 120_000,
+    });
+  });
+
+  admin.post("/account/passkeys", async (c) => {
+    const o = c.get("officer");
+    const hash = c.get("sessionHash");
+    const row = await db.get<{ challenge: string }>("SELECT challenge FROM admin_sessions WHERE token_hash = ?", hash);
+    const challenge = await takeChallenge(hash, row?.challenge ?? "");
+    const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+    let key;
+    try {
+      key = await verifyRegistration(body, { challenge, ...relyingParty(c) });
+    } catch (e) {
+      return c.json({ error: `The passkey couldn't be added: ${(e as Error).message}.` }, 400);
+    }
+    if (await db.get("SELECT 1 FROM officer_passkeys WHERE id = ?", key.id)) return c.json({ error: "That passkey is already set up." }, 409);
+    await addPasskey(db, o.username, { ...key, name: passkeyName(body.name) });
+    return c.json({ redirect: `/admin/account?ok=${encodeURIComponent("Passkey added.")}` });
+  });
+
+  admin.post("/account/passkeys/:id/delete", async (c) => {
+    const o = c.get("officer");
+    if (!(await removePasskey(db, o.username, c.req.param("id")))) return c.html(await accountPage(o, "", "Set up another method before removing your only passkey."), 400);
+    return c.redirect(`/admin/account?ok=${encodeURIComponent("Passkey removed.")}`, 303);
   });
 
   // ---------- Officers (main admin only) ----------
@@ -280,10 +430,10 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     const d = (s: number) => new Date(s * 1000).toLocaleDateString("en-US", { timeZone: config.council.timeZone, dateStyle: "medium" });
     const rows = (await listOfficers(db))
       .map((r) => `<tr><td><strong>${esc(r.name)}</strong><br><span class="muted">${esc(r.username)} · added ${esc(d(r.created_at))}</span></td>
-        <td>${r.must_change_password ? '<span class="muted">Temporary password</span>' : "Password set"}<br>${r.two_factor ? '<span class="ok">Two-step on</span>' : '<span class="muted">Two-step off</span>'}</td>
+        <td>${r.must_change_password ? '<span class="muted">Temporary password</span>' : "Password set"}<br>${r.two_factor ? '<span class="ok">Two-step on</span>' : '<span class="bad">Two-step not set up</span>'}</td>
         <td class="actions">
           <form method="post" action="/admin/officers/${encodeURIComponent(r.username)}/reset"><button class="btn secondary" ${askFirst(`Give ${r.name} a new temporary password? They'll be signed out.`)}>New password</button></form>
-          ${r.two_factor ? `<form method="post" action="/admin/officers/${encodeURIComponent(r.username)}/two-factor-off"><button class="btn secondary" ${askFirst(`Turn off two-step verification for ${r.name}?`)}>Reset two-step</button></form>` : ""}
+          ${r.two_factor ? `<form method="post" action="/admin/officers/${encodeURIComponent(r.username)}/two-factor-off"><button class="btn secondary" ${askFirst(`Reset two-step verification for ${r.name}? Their passkeys and authenticator app are removed, they're signed out, and they set it up again when they sign in.`)}>Reset two-step</button></form>` : ""}
           <form method="post" action="/admin/officers/${encodeURIComponent(r.username)}/delete"><button class="btn secondary danger" ${askFirst(`Remove ${r.name}? They'll be signed out and can't sign in again.`)}>Remove</button></form>
         </td></tr>`)
       .join("");
@@ -292,7 +442,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
       <form method="post" action="/admin/officers">
         <label for="n">Name</label><input id="n" name="name" required maxlength="80" placeholder="Grand Knight">
         <label for="u">User name</label><input id="u" name="username" required maxlength="32" autocapitalize="none" autocorrect="off" spellcheck="false" pattern="[A-Za-z0-9][A-Za-z0-9._\\-]{1,31}">
-        <p class="muted">Letters, numbers, dots, dashes or underscores. You'll get a temporary password to pass along; they choose their own when they first sign in.</p>
+        <p class="muted">Letters, numbers, dots, dashes or underscores. You'll get a temporary password to pass along. At their first sign-in they choose their own password and set up two-step verification.</p>
         <button type="submit">Add officer</button>
       </form></div>
       <div class="card"><h2>Officers</h2><table>${rows || "<tr><td>No other officers yet.</td></tr>"}</table>
@@ -301,7 +451,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
 
   const tempPage = (o: Officer, name: string, username: string, temp: string, heading: string) =>
     officerPage(o, "officers", "Officers", `<div class="card"><h2>${esc(heading)}</h2>
-      <p>Pass these along to ${esc(name)}. They'll choose their own password when they sign in, and this temporary one won't be shown again.</p>
+      <p>Pass these along to ${esc(name)}. When they sign in they'll choose their own password and set up two-step verification with a passkey or an authenticator app. This temporary password won't be shown again.</p>
       <p>Sign in at <strong>${esc(config.publicUrl)}/admin</strong><br>User name: <code>${esc(username)}</code><br>Temporary password: <code style="font-size:18px">${esc(temp)}</code></p>
       ${copyButton(`Sign in at ${config.publicUrl}/admin\nUser name: ${username}\nTemporary password: ${temp}`)}
       <p><a class="btn" href="/admin/officers">Done</a></p></div>`);
@@ -330,8 +480,8 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
   admin.post("/officers/:username/two-factor-off", async (c) => {
     const target = await findOfficer(db, normalizeUsername(c.req.param("username")));
     if (!target || target.main) return c.redirect("/admin/officers", 303);
-    await turnOffTwoFactor(db, target.username);
-    return c.redirect(`/admin/officers?ok=${encodeURIComponent(`Two-step verification is off for ${target.name}. They can set it up again from Account.`)}`, 303);
+    await resetTwoFactor(db, target.username);
+    return c.redirect(`/admin/officers?ok=${encodeURIComponent(`${target.name} is signed out and will set up two-step verification again at their next sign-in.`)}`, 303);
   });
 
   admin.post("/officers/:username/delete", async (c) => {

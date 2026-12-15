@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { unzipSync, strFromU8 } from "fflate";
-import { createHash, createVerify, generateKeyPairSync } from "node:crypto";
+import { createHash, createVerify, generateKeyPairSync, randomBytes } from "node:crypto";
 import type { DB } from "../src/db.js";
 import { openSqlite as openDb } from "../src/platform/node-sqlite.js";
 import { parseRoster, syncRoster, cardValidUntil, duesCurrent, getMember } from "../src/roster.js";
@@ -19,6 +19,58 @@ import { buildGoogleObject } from "../src/passes/google.js";
 import { base32Encode, totpCode, totpStep } from "../src/officers.js";
 
 const fx = (n: string) => readFileSync(join(__dirname, "fixtures", n), "utf8");
+
+/** Just enough CBOR encoding to build what an authenticator sends. */
+function cbor(v: unknown): number[] {
+  const head = (major: number, n: number) =>
+    n < 24 ? [(major << 5) | n] : n < 256 ? [(major << 5) | 24, n] : [(major << 5) | 25, n >> 8, n & 255];
+  if (typeof v === "number") return v >= 0 ? head(0, v) : head(1, -1 - v);
+  if (typeof v === "string") {
+    const b = [...new TextEncoder().encode(v)];
+    return [...head(3, b.length), ...b];
+  }
+  if (v instanceof Uint8Array) return [...head(2, v.length), ...v];
+  const entries = v instanceof Map ? [...v] : Object.entries(v as object);
+  return [...head(5, entries.length), ...entries.flatMap(([k, x]) => [...cbor(k), ...cbor(x)])];
+}
+
+/** A pretend passkey (ES256), signing like a real authenticator does. */
+async function fakePasskey(rpId = "app.example.test") {
+  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const jwk = await crypto.subtle.exportKey("jwk", keys.publicKey);
+  const id = randomBytes(16);
+  const rpHash = createHash("sha256").update(rpId).digest();
+  const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64url");
+  const clientData = (type: string, challenge: string, origin: string) => Buffer.from(JSON.stringify({ type, challenge, origin }));
+  const u32 = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
+  const der = (raw: Uint8Array) => {
+    const int = (b: Uint8Array) => {
+      let v = [...b];
+      while (v.length > 1 && v[0] === 0) v = v.slice(1);
+      if (v[0] & 0x80) v = [0, ...v];
+      return [2, v.length, ...v];
+    };
+    const body = [...int(raw.slice(0, 32)), ...int(raw.slice(32))];
+    return Uint8Array.from([0x30, body.length, ...body]);
+  };
+  let counter = 0;
+  return {
+    id: b64(id),
+    create(challenge: string, origin = "https://app.example.test") {
+      const cose = new Map<number, unknown>([[1, 2], [3, -7], [-1, 1], [-2, Buffer.from(jwk.x!, "base64url")], [-3, Buffer.from(jwk.y!, "base64url")]]);
+      const authData = Buffer.concat([rpHash, Buffer.from([0x45]), u32(0), Buffer.alloc(16), Buffer.from([0, id.length]), id, Buffer.from(cbor(cose))]);
+      const att = new Map<string, unknown>([["fmt", "none"], ["attStmt", new Map()], ["authData", new Uint8Array(authData)]]);
+      return { clientDataJSON: b64(clientData("webauthn.create", challenge, origin)), attestationObject: b64(Uint8Array.from(cbor(att))), name: "Test key" };
+    },
+    async get(challenge: string, { origin = "https://app.example.test", count = ++counter } = {}) {
+      const cd = clientData("webauthn.get", challenge, origin);
+      const authData = Buffer.concat([rpHash, Buffer.from([0x05]), u32(count)]);
+      const signed = Buffer.concat([authData, createHash("sha256").update(cd).digest()]);
+      const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, keys.privateKey, signed));
+      return { id: b64(id), clientDataJSON: b64(cd), authenticatorData: b64(authData), signature: b64(der(sig)) };
+    },
+  };
+}
 const DEC_2026 = new Date("2026-12-11T18:00:00Z");
 
 describe("roster", () => {
@@ -247,11 +299,26 @@ describe("API + Wallet", () => {
   const verify = (memberNumber: string, lastName: string) =>
     app.request("/api/members/verify", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": `10.0.0.${Math.random() * 250 | 0}` }, body: JSON.stringify({ memberNumber, lastName }) });
 
-  /** Signs in to the officer dashboard and returns the session cookie header. */
-  const officer = async (password = "test-admin") => {
+  /**
+   * Signs in to the officer dashboard as the main admin and returns the sign-in response and session cookie. Unless
+   * complete is false, it also finishes two-step verification, setting up an authenticator app the first time.
+   */
+  const officer = async (password = "test-admin", complete = true) => {
     const res = await app.request("https://app.example.test/admin/sign-in", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: `user=officer&password=${password}` });
-    const cookie = res.headers.get("set-cookie")?.split(";")[0];
-    return { res, cookie: cookie ?? "" };
+    const cookie = res.headers.get("set-cookie")?.split(";")[0] ?? "";
+    if (!complete || res.status !== 303 || !cookie) return { res, cookie };
+    const send = (path: string, code = "") =>
+      app.request(path, { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: code ? `code=${code}` : "" });
+    const secret = async () => (await db.get<{ secret: string; last_step: number }>("SELECT secret, last_step FROM officer_two_factor WHERE username = 'officer'"))!;
+    if (res.headers.get("location") === "/admin/two-factor") {
+      const t = await secret();
+      if (t.last_step >= totpStep()) vi.setSystemTime(Date.now() + 30_000);
+      expect((await send("/admin/two-factor", totpCode(t.secret, totpStep()))).status).toBe(303);
+    } else {
+      await send("/admin/account/two-factor/start");
+      expect((await send("/admin/account/two-factor/confirm", totpCode((await secret()).secret, totpStep()))).status).toBe(200);
+    }
+    return { res, cookie };
   };
 
   it("rejects roster sync without the token", async () => {
@@ -474,6 +541,14 @@ describe("API + Wallet", () => {
       expect((await post("/admin/account/password", cookie, { password: temp, again: temp })).status).toBe(400);
       expect((await post("/admin/account/password", cookie, { password: "a long new password", again: "a long new password" })).status).toBe(303);
 
+      // Two-step verification comes next, before the dashboard.
+      expect((await app.request("/admin", { headers: { cookie } })).headers.get("location")).toBe("/admin/account");
+      expect((await app.request("/admin/messages", { method: "POST", headers: { cookie } })).headers.get("location")).toBe("/admin/account");
+      expect(await (await app.request("/admin/account", { headers: { cookie } })).text()).toContain("Set up two-step verification");
+      await post("/admin/account/two-factor/start", cookie);
+      const secret = (await db.get<{ secret: string }>("SELECT secret FROM officer_two_factor WHERE username = 'precorder'"))!.secret;
+      expect((await post("/admin/account/two-factor/confirm", cookie, { code: totpCode(secret, totpStep()) })).status).toBe(200);
+
       const page = await (await app.request("/admin", { headers: { cookie } })).text();
       expect(page).toContain('value="Pat Recorder"');
       expect(page).not.toContain('href="/admin/officers"');
@@ -525,17 +600,99 @@ describe("API + Wallet", () => {
       const reuse = await signIn("sam", "sams own password");
       expect((await post("/admin/two-factor", reuse.cookie, { code: backups[0] })).status).toBe(401);
 
-      // The main admin can turn it off for a lost phone.
+      // Officers can't turn it off themselves; the main admin resets it for a lost phone, which signs them out.
+      expect((await post("/admin/account/two-factor/remove", next.cookie)).status).toBe(400);
       expect((await post("/admin/officers/sam/two-factor-off", admin)).status).toBe(303);
-      expect((await signIn("sam", "sams own password")).res.headers.get("location")).toBe("/admin");
+      expect((await app.request("/admin", { headers: { cookie: next.cookie } })).headers.get("location")).toBe("/admin/sign-in");
+      const fresh = await signIn("sam", "sams own password");
+      expect(fresh.res.headers.get("location")).toBe("/admin");
+      expect((await app.request("/admin", { headers: { cookie: fresh.cookie } })).headers.get("location")).toBe("/admin/account");
     });
 
-    it("lets the main admin turn on two-step too", async () => {
-      const { cookie } = await officer();
-      await post("/admin/account/two-factor/start", cookie);
-      const secret = (await db.get<{ secret: string }>("SELECT secret FROM officer_two_factor WHERE username = 'officer'"))!.secret;
-      expect((await post("/admin/account/two-factor/confirm", cookie, { code: totpCode(secret, totpStep()) })).status).toBe(200);
-      expect((await officer()).res.headers.get("location")).toBe("/admin/two-factor");
+    it("requires two-step for the main admin too, and a new ADMIN_PASSWORD resets it", async () => {
+      const first = await officer("test-admin", false);
+      expect((await app.request("/admin", { headers: { cookie: first.cookie } })).headers.get("location")).toBe("/admin/account");
+      expect(await (await app.request("/admin/account", { headers: { cookie: first.cookie } })).text()).toContain("Set up two-step verification");
+      await officer();
+      expect((await officer("test-admin", false)).res.headers.get("location")).toBe("/admin/two-factor");
+      try {
+        initConfig({ ...process.env, ADMIN_PASSWORD: "new-admin-pass" });
+        expect((await officer("new-admin-pass", false)).res.headers.get("location")).toBe("/admin");
+        expect(await db.get("SELECT COUNT(*) AS n FROM officer_two_factor WHERE username = 'officer'")).toEqual({ n: 0 });
+      } finally {
+        initConfig(process.env);
+      }
+    });
+
+    it("signs in with a passkey, with the authenticator app as a backup", async () => {
+      const { cookie: admin } = await officer();
+      const temp = tempFrom(await (await post("/admin/officers", admin, { name: "Lee Warden", username: "lee" })).text());
+      const { cookie } = await signIn("lee", temp);
+      await post("/admin/account/password", cookie, { password: "lees own password", again: "lees own password" });
+      const json = (path: string, ck: string, body: unknown = {}) =>
+        app.request(`https://app.example.test${path}`, { method: "POST", headers: { cookie: ck, "content-type": "application/json" }, body: JSON.stringify(body) });
+      expect(await (await app.request("/admin/account", { headers: { cookie } })).text()).toContain("Set up a passkey");
+
+      const key = await fakePasskey();
+      const opts = await (await json("/admin/account/passkeys/options", cookie)).json();
+      expect(opts).toMatchObject({ rp: { id: "app.example.test" }, user: { name: "lee", displayName: "Lee Warden" }, attestation: "none" });
+      expect(opts.user.id).not.toContain("lee");
+      // A response made for another website, or for an old request, is refused.
+      expect((await json("/admin/account/passkeys", cookie, key.create(opts.challenge, "https://evil.example"))).status).toBe(400);
+      const again = await (await json("/admin/account/passkeys/options", cookie)).json();
+      const added = await json("/admin/account/passkeys", cookie, key.create(again.challenge));
+      expect(added.status).toBe(200);
+      expect((await added.json()).redirect).toContain("Passkey%20added");
+      expect((await json("/admin/account/passkeys", cookie, key.create(again.challenge))).status).toBe(400);
+      expect((await app.request("/admin", { headers: { cookie } })).status).toBe(200);
+      // The only method can't be removed.
+      expect((await post(`/admin/account/passkeys/${key.id}/delete`, cookie)).status).toBe(400);
+
+      // Signing in now ends at the passkey step.
+      const next = await signIn("lee", "lees own password");
+      expect(next.res.headers.get("location")).toBe("/admin/two-factor");
+      const stepPage = await (await app.request("/admin/two-factor", { headers: { cookie: next.cookie } })).text();
+      expect(stepPage).toContain("Use passkey");
+      expect(stepPage).not.toContain('name="code"');
+      const req = await (await json("/admin/two-factor/passkey/options", next.cookie)).json();
+      expect(req.allowCredentials).toEqual([{ type: "public-key", id: key.id }]);
+      expect((await json("/admin/two-factor/passkey", next.cookie, await key.get(req.challenge, { origin: "https://evil.example" }))).status).toBe(401);
+      const req2 = await (await json("/admin/two-factor/passkey/options", next.cookie)).json();
+      const assertion = await key.get(req2.challenge);
+      const ok = await json("/admin/two-factor/passkey", next.cookie, assertion);
+      expect(await ok.json()).toEqual({ redirect: "/admin" });
+      expect((await app.request("/admin", { headers: { cookie: next.cookie } })).status).toBe(200);
+      // The same answer can't be used twice, and a counter that goes backwards is refused.
+      const replay = await signIn("lee", "lees own password");
+      await json("/admin/two-factor/passkey/options", replay.cookie);
+      expect((await json("/admin/two-factor/passkey", replay.cookie, assertion)).status).toBe(401);
+      const req3 = await (await json("/admin/two-factor/passkey/options", replay.cookie)).json();
+      expect((await json("/admin/two-factor/passkey", replay.cookie, await key.get(req3.challenge, { count: 1 }))).status).toBe(401);
+
+      // Add the authenticator app as a backup; the passkey stays the main method until Lee switches.
+      await post("/admin/account/two-factor/start", next.cookie);
+      const secret = (await db.get<{ secret: string }>("SELECT secret FROM officer_two_factor WHERE username = 'lee'"))!.secret;
+      expect((await post("/admin/account/two-factor/confirm", next.cookie, { code: totpCode(secret, totpStep()) })).status).toBe(200);
+      expect(await (await app.request("/admin/account", { headers: { cookie: next.cookie } })).text()).toContain("main method is your passkey, with your authenticator app as a backup");
+      const both = await signIn("lee", "lees own password");
+      const bothPage = await (await app.request("/admin/two-factor", { headers: { cookie: both.cookie } })).text();
+      expect(bothPage.indexOf("Use passkey")).toBeLessThan(bothPage.indexOf('name="code"'));
+      expect((await post("/admin/account/main-method", next.cookie, { method: "code" })).status).toBe(303);
+      const codeFirst = await (await app.request("/admin/two-factor", { headers: { cookie: both.cookie } })).text();
+      expect(codeFirst).toContain("Use a passkey instead");
+      expect(codeFirst.indexOf('name="code"')).toBeLessThan(codeFirst.indexOf("Use a passkey instead"));
+
+      // With two methods either can go, but not both.
+      expect((await post(`/admin/account/passkeys/${key.id}/delete`, next.cookie)).status).toBe(303);
+      expect((await post("/admin/account/two-factor/remove", next.cookie)).status).toBe(400);
+      expect(await db.get("SELECT COUNT(*) AS n FROM officer_passkeys")).toEqual({ n: 0 });
+
+      // The main admin's reset clears passkeys too.
+      const key2 = await fakePasskey();
+      const o2 = await (await json("/admin/account/passkeys/options", next.cookie)).json();
+      expect((await json("/admin/account/passkeys", next.cookie, key2.create(o2.challenge))).status).toBe(200);
+      expect((await post("/admin/officers/lee/two-factor-off", admin)).status).toBe(303);
+      expect(await db.get("SELECT COUNT(*) AS n FROM officer_passkeys")).toEqual({ n: 0 });
     });
   });
 

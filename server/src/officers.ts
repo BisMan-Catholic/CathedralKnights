@@ -1,6 +1,7 @@
 /**
  * Officer accounts for the dashboard (/admin): the main admin (ADMIN_USER + ADMIN_PASSWORD) plus officers the main
- * admin adds, each with a hashed password and optional two-step verification (authenticator-app codes, RFC 6238).
+ * admin adds, each with a hashed password. Everyone must use a second step after the password: authenticator-app codes
+ * (RFC 6238) or a passkey (see passkeys.ts). Each officer picks one as their main method; the other is an optional backup.
  */
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { config } from "./config.js";
@@ -91,7 +92,8 @@ export async function checkPassword(db: DB, user: unknown, password: unknown): P
 export async function listOfficers(db: DB) {
   return db.all<{ username: string; name: string; must_change_password: number; two_factor: number; created_at: number }>(
     `SELECT o.username, o.name, o.must_change_password, o.created_at,
-       EXISTS (SELECT 1 FROM officer_two_factor t WHERE t.username = o.username AND t.confirmed = 1) AS two_factor
+       (EXISTS (SELECT 1 FROM officer_two_factor t WHERE t.username = o.username AND t.confirmed = 1)
+        OR EXISTS (SELECT 1 FROM officer_passkeys p WHERE p.username = o.username)) AS two_factor
      FROM officers o ORDER BY o.name COLLATE NOCASE`,
   );
 }
@@ -120,6 +122,8 @@ export async function removeOfficer(db: DB, username: string): Promise<void> {
   await db.batch([
     ["DELETE FROM admin_sessions WHERE username = ?", [username]],
     ["DELETE FROM officer_two_factor WHERE username = ?", [username]],
+    ["DELETE FROM officer_passkeys WHERE username = ?", [username]],
+    ["DELETE FROM officer_settings WHERE username = ?", [username]],
     ["DELETE FROM officers WHERE username = ?", [username]],
   ]);
 }
@@ -209,10 +213,23 @@ interface TwoFactorRow {
   confirmed: number;
   last_step: number;
   backup_codes: string;
+  admin_marker: string;
 }
 
-export const twoFactorFor = (db: DB, username: string) =>
-  db.get<TwoFactorRow>("SELECT * FROM officer_two_factor WHERE username = ?", username);
+/**
+ * The main admin's two-step setup is tied to the ADMIN_PASSWORD it was made with, so setting a new ADMIN_PASSWORD and
+ * running Deploy server is the way back in after losing the authenticator and the backup codes.
+ */
+const adminMarker = () => sha256(`two-factor:${config.admin.password ?? ""}`);
+
+export async function twoFactorFor(db: DB, username: string): Promise<TwoFactorRow | undefined> {
+  const t = await db.get<TwoFactorRow>("SELECT * FROM officer_two_factor WHERE username = ?", username);
+  if (t?.confirmed && username === mainUsername() && !safeEq(t.admin_marker, adminMarker())) {
+    await db.run("DELETE FROM officer_two_factor WHERE username = ?", username);
+    return undefined;
+  }
+  return t;
+}
 
 export async function twoFactorOn(db: DB, username: string): Promise<boolean> {
   return (await twoFactorFor(db, username))?.confirmed === 1;
@@ -236,8 +253,13 @@ export async function confirmTwoFactor(db: DB, username: string, code: string): 
   if (!t || t.confirmed) return undefined;
   const step = matchTotp(t.secret, code, t.last_step);
   if (step === undefined) return undefined;
+  const first = !(await passkeysFor(db, username)).length;
   const backups = newBackupCodes();
-  await db.run("UPDATE officer_two_factor SET confirmed = 1, last_step = ?, backup_codes = ? WHERE username = ?", step, hashBackupCodes(backups), username);
+  if (first) await setMainMethod(db, username, "code");
+  await db.run(
+    "UPDATE officer_two_factor SET confirmed = 1, last_step = ?, backup_codes = ?, admin_marker = ? WHERE username = ?",
+    step, hashBackupCodes(backups), username === mainUsername() ? adminMarker() : "", username,
+  );
   return backups;
 }
 
@@ -272,6 +294,92 @@ export async function replaceBackupCodes(db: DB, username: string): Promise<stri
   return backups;
 }
 
-export async function turnOffTwoFactor(db: DB, username: string): Promise<void> {
+/** Clears an officer's two-step setup and passkeys (a lost phone) and signs them out; they set one up again at their next sign-in. */
+export async function resetTwoFactor(db: DB, username: string): Promise<void> {
+  await db.batch([
+    ["DELETE FROM officer_two_factor WHERE username = ?", [username]],
+    ["DELETE FROM officer_passkeys WHERE username = ?", [username]],
+    ["DELETE FROM officer_settings WHERE username = ?", [username]],
+    ["DELETE FROM admin_sessions WHERE username = ?", [username]],
+  ]);
+}
+
+/** Removes the authenticator app, if the officer still has a passkey. */
+export async function removeAuthenticator(db: DB, username: string): Promise<boolean> {
+  if (!(await passkeysFor(db, username)).length) return false;
   await db.run("DELETE FROM officer_two_factor WHERE username = ?", username);
+  return true;
+}
+
+// ---------- Passkeys and the main method ----------
+
+export interface PasskeyRow {
+  id: string;
+  username: string;
+  name: string;
+  public_key: string;
+  alg: number;
+  sign_count: number;
+  admin_marker: string;
+  created_at: number;
+  last_used_at: number | null;
+}
+
+export type Method = "code" | "passkey";
+
+/** The officer's passkeys. Like the authenticator app, the main admin's are reset by a new ADMIN_PASSWORD. */
+export async function passkeysFor(db: DB, username: string): Promise<PasskeyRow[]> {
+  const rows = await db.all<PasskeyRow>("SELECT * FROM officer_passkeys WHERE username = ? ORDER BY created_at", username);
+  if (username !== mainUsername()) return rows;
+  const marker = adminMarker();
+  const stale = rows.filter((r) => !safeEq(r.admin_marker, marker));
+  if (stale.length) await db.run("DELETE FROM officer_passkeys WHERE username = ? AND admin_marker != ?", username, marker);
+  return rows.filter((r) => safeEq(r.admin_marker, marker));
+}
+
+export async function findPasskey(db: DB, username: string, id: string): Promise<PasskeyRow | undefined> {
+  return (await passkeysFor(db, username)).find((p) => p.id === id);
+}
+
+/** What the officer has set up for the second step, and which one they use first. */
+export async function secondSteps(db: DB, username: string): Promise<{ code: boolean; passkeys: PasskeyRow[]; main?: Method }> {
+  const code = await twoFactorOn(db, username);
+  const passkeys = await passkeysFor(db, username);
+  const chosen = (await db.get<{ main_method: string }>("SELECT main_method FROM officer_settings WHERE username = ?", username))?.main_method;
+  const main: Method | undefined =
+    code && passkeys.length ? (chosen === "passkey" ? "passkey" : "code") : code ? "code" : passkeys.length ? "passkey" : undefined;
+  return { code, passkeys, main };
+}
+
+export async function hasSecondStep(db: DB, username: string): Promise<boolean> {
+  return !!(await secondSteps(db, username)).main;
+}
+
+export async function setMainMethod(db: DB, username: string, method: Method): Promise<void> {
+  await db.run(
+    "INSERT INTO officer_settings (username, main_method) VALUES (?, ?) ON CONFLICT (username) DO UPDATE SET main_method = excluded.main_method",
+    username, method,
+  );
+}
+
+/** Stores a new passkey. The first method an officer sets up becomes their main one. */
+export async function addPasskey(db: DB, username: string, p: { id: string; name: string; publicKey: string; alg: number; signCount: number }): Promise<void> {
+  const first = !(await hasSecondStep(db, username));
+  await db.run(
+    "INSERT INTO officer_passkeys (id, username, name, public_key, alg, sign_count, admin_marker, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    p.id, username, p.name, p.publicKey, p.alg, p.signCount, username === mainUsername() ? adminMarker() : "", now(),
+  );
+  if (first) await setMainMethod(db, username, "passkey");
+}
+
+export async function passkeyUsed(db: DB, id: string, signCount: number): Promise<void> {
+  await db.run("UPDATE officer_passkeys SET sign_count = ?, last_used_at = ? WHERE id = ?", signCount, now(), id);
+}
+
+/** Removes a passkey, unless it's the officer's only second step. */
+export async function removePasskey(db: DB, username: string, id: string): Promise<boolean> {
+  const s = await secondSteps(db, username);
+  if (!s.passkeys.some((p) => p.id === id) || (!s.code && s.passkeys.length === 1)) return false;
+  await db.run("DELETE FROM officer_passkeys WHERE id = ? AND username = ?", id, username);
+  return true;
 }
