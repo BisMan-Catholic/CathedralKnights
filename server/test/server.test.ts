@@ -14,6 +14,8 @@ import { htmlToText } from "../src/util/html.js";
 import { createApp } from "../src/app.js";
 import { initConfig } from "../src/config.js";
 import { fcmTokenIsDead, resetFcmToken } from "../src/push/fcm.js";
+import { buildPassJson } from "../src/passes/membership.js";
+import { buildGoogleObject } from "../src/passes/google.js";
 
 const fx = (n: string) => readFileSync(join(__dirname, "fixtures", n), "utf8");
 const DEC_2026 = new Date("2026-12-11T18:00:00Z");
@@ -74,6 +76,84 @@ describe("roster", () => {
     old.close();
     const db = openDb(path);
     expect((await getMember(db, "1000021"))?.recurringDues).toBe(false);
+    expect(await getMember(db, "1000021")).toMatchObject({ clergyTitle: "", firstDegreeDate: "", yearsOfServiceCouncil: null, duesAssessmentBalance: null });
+  });
+
+  describe("roster details on the Wallet cards", () => {
+    const header = "member_number,first_name,middle_initial,last_name,suffix,degree,council_number,assembly_number,dues_paid_through,status,recurring_dues,dues_assessment_balance,member_type,member_class,years_of_service_council,first_degree_date,fourth_degree_date,years_of_service_assembly,clergy_status";
+    const csv = [
+      header,
+      "1000031,John,Q,Sample,,4,6540,1234,2026,active,no,40.0,I,L,15,01-05-1999,03-12-2010,12,Father",
+      "1000032,Peter,,Example,Jr.,3,6540,,2026,active,no,0.0,A,R,0,10-27-2026,,0,",
+      "1000033,Paul,,Blank,,3,6540,,2026,active,no,,,,,,,,",
+      "1000034,Mark,,Credit,,3,6540,,2026,active,no,-1.35,D,H,1,9/2/2020,,,",
+    ].join("\n");
+    const row = { serial: "serial-1", auth_token: "token-1" };
+
+    it("reads the extract's columns and rejects values that aren't dates or numbers", () => {
+      const { members, errors } = parseRoster(csv);
+      expect(errors).toEqual([]);
+      expect(members[0]).toMatchObject({
+        clergyTitle: "Father", memberType: "I", memberClass: "L", firstDegreeDate: "1999-01-05", fourthDegreeDate: "2010-03-12",
+        yearsOfServiceCouncil: 15, yearsOfServiceAssembly: 12, duesAssessmentBalance: 40,
+      });
+      expect(members[2]).toMatchObject({ clergyTitle: "", firstDegreeDate: "", yearsOfServiceCouncil: null, duesAssessmentBalance: null });
+      expect(members[3].firstDegreeDate).toBe("2020-09-02");
+      const bad = parseRoster(csv.replace("01-05-1999", "13-45-1999").replace(",15,", ",fifteen,").replace("40.0", "forty"));
+      expect(bad.errors.join("\n")).toMatch(/first_degree_date[\s\S]*years_of_service_council|years_of_service_council[\s\S]*first_degree_date/);
+      expect(bad.errors.some((e) => e.includes("dues_assessment_balance"))).toBe(true);
+    });
+
+    it("puts the clergy title with the name, member since on the front and the rest on the back", () => {
+      const [father, newer, blank, credit] = parseRoster(csv).members;
+      const council = buildPassJson(father, "council", row) as { generic: Record<string, { key: string; label: string; value: string }[]> };
+      expect(council.generic.primaryFields[0].value).toBe("Father John Q Sample");
+      expect(council.generic.headerFields).toEqual([{ key: "memberSince", label: "MEMBER SINCE", value: "1999", textAlignment: "PKTextAlignmentRight" }]);
+      const back = Object.fromEntries(council.generic.backFields.map((f) => [f.label, f.value]));
+      expect(back).toMatchObject({
+        "Member type": "Insurance", "Member class": "Honorary Life", "First Degree": "January 5, 1999", "Fourth Degree": "March 12, 2010",
+        "Council service": "15 years", "Assembly service": "12 years", "Dues and assessments balance": "$40.00 owed",
+      });
+      // Front rows stay as they were.
+      expect(council.generic.secondaryFields.map((f) => f.label)).toEqual(["MEMBER NO", "COUNCIL NO"]);
+
+      const newerBack = Object.fromEntries((buildPassJson(newer, "council", row) as { generic: { backFields: { label: string; value: string }[] } }).generic.backFields.map((f) => [f.label, f.value]));
+      expect(newerBack).toMatchObject({ "Member type": "Associate", "Member class": "Regular", "Council service": "Less than 1 year", "Dues and assessments balance": "$0.00" });
+      expect(newerBack["Assembly service"]).toBeUndefined(); // not a Sir Knight
+      expect(newerBack["Fourth Degree"]).toBeUndefined();
+
+      const blankPass = buildPassJson(blank, "council", row) as { generic: { headerFields: unknown[]; primaryFields: { value: string }[]; backFields: { key: string }[] } };
+      expect(blankPass.generic.headerFields).toEqual([]);
+      expect(blankPass.generic.primaryFields[0].value).toBe("Paul Blank");
+      expect(blankPass.generic.backFields.map((f) => f.key)).toEqual(["status", "degree", "council", "dues", "website", "verify"]);
+
+      const creditBack = Object.fromEntries((buildPassJson(credit, "council", row) as { generic: { backFields: { label: string; value: string }[] } }).generic.backFields.map((f) => [f.label, f.value]));
+      expect(creditBack).toMatchObject({ "Member type": "D", "Member class": "Honorary", "Council service": "1 year", "Dues and assessments balance": "$1.35 credit" });
+    });
+
+    it("shows the same details on Google Wallet cards", () => {
+      const [father, , blank] = parseRoster(csv).members;
+      const council = buildGoogleObject(father, "council", "serial-1") as { header: unknown; subheader: unknown; textModulesData: { id: string; header: string; body: string }[] };
+      expect(council.header).toEqual({ defaultValue: { language: "en-US", value: "Father John Q Sample" } });
+      expect(council.subheader).toEqual({ defaultValue: { language: "en-US", value: "Member since 1999" } });
+      expect(council.textModulesData.slice(0, 4).map((t) => t.id)).toEqual(["row2left", "row2right", "row3left", "row3right"]);
+      expect(council.textModulesData.find((t) => t.id === "balance")).toEqual({ id: "balance", header: "Dues and assessments balance", body: "$40.00 owed" });
+      const assembly = buildGoogleObject(father, "assembly", "serial-2") as { subheader: { defaultValue: { value: string } }; textModulesData: { id: string; body: string }[] };
+      expect(assembly.subheader.defaultValue.value).toBe("Sir Knight · Member since 1999");
+      expect(assembly.textModulesData.find((t) => t.id === "assemblyService")?.body).toBe("12 years");
+      expect((buildGoogleObject(blank, "council", "serial-3") as { subheader: { defaultValue: { value: string } } }).subheader.defaultValue.value).toBe("Member");
+    });
+
+    it("stores the details and refreshes cards when they change", async () => {
+      const db = openDb(":memory:");
+      const { members } = parseRoster(csv);
+      await syncRoster(db, members);
+      expect(await getMember(db, "1000031")).toEqual(members[0]);
+      expect(await getMember(db, "1000033")).toEqual(members[2]);
+      const r = await syncRoster(db, members.map((m) => (m.memberNumber === "1000031" ? { ...m, duesAssessmentBalance: 0 } : m)));
+      expect(r.changed).toEqual(["1000031"]);
+      expect((await getMember(db, "1000031"))?.duesAssessmentBalance).toBe(0);
+    });
   });
 });
 
