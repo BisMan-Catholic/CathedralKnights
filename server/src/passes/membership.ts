@@ -56,12 +56,14 @@ export function memberSinceYear(m: Member): string {
  */
 const MEMBER_TYPES: Record<string, string> = { A: "Associate", D: "Associate", I: "Insurance" };
 const MEMBER_CLASSES: Record<string, string> = { H: "Honorary", L: "Honorary Life" };
+export const memberTypeName = (code: string) => MEMBER_TYPES[code] ?? code;
+export const memberClassName = (code: string) => MEMBER_CLASSES[code] ?? code;
 
 function years(n: number): string {
   return n < 1 ? "Less than 1 year" : n === 1 ? "1 year" : `${n} years`;
 }
 
-function money(balance: number): string {
+export function money(balance: number): string {
   const amount = `$${Math.abs(balance).toFixed(2)}`;
   return balance > 0 ? `${amount} owed` : balance < 0 ? `${amount} credit` : "$0.00";
 }

@@ -92,7 +92,7 @@ cathedralknights.church (eCatholic) ──ics/rss──▶ server ◀──roste
 | `/join` | Tap to Join target for NFC tags / QR codes; opens the App Clip on iPhone, a web form elsewhere |
 | `/v/<serial>` | Page an officer sees when scanning the QR code on a card ("In good standing") |
 | `/.well-known/assetlinks.json` | Lets the Android app open `/card`, `/messages`, `/events` and `/dues` links itself |
-| `/admin` | Officer dashboard: post messages with push, review Tap to Join requests, manage officer accounts (see [Officer accounts](#officer-accounts)) |
+| `/admin` | Officer dashboard: **Overview** (roster, Wallet, app and Tap to Join counts, and Tap to Join requests), **Roster** (searchable member list with dues), **Messages** (post messages with push), and officer accounts (see [Officer accounts](#officer-accounts)) |
 | `/admin/roster/sync` | Receives `roster.csv` from the Membership repo |
 
 ### Membership cards and dues
@@ -204,7 +204,8 @@ The main admin signs in to `/admin` with user name `officer` (or `ADMIN_USER`) a
 **Officers** tab the main admin adds other officers: the server makes a temporary password to pass along, and the officer
 chooses their own the first time they sign in. **New password** gives an officer a new temporary one, and **Remove**
 signs them out and ends their access. Passwords are stored hashed (PBKDF2), and a session lasts 12 hours unless they
-sign out.
+sign out. Every signed-in officer can see the **Roster** tab, dues balances included, so add
+only officers who need it for council business.
 
 Every officer, the main admin included, must set up two-step verification on the **Account** tab before they can use
 the dashboard. Each officer chooses their main method and can add the other as a backup:
