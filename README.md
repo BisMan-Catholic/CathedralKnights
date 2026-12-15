@@ -90,7 +90,7 @@ cathedralknights.church (eCatholic) ──ics/rss──▶ server ◀──roste
 | `/join` | Tap to Join target for NFC tags / QR codes; opens the App Clip on iPhone, a web form elsewhere |
 | `/v/<serial>` | Page an officer sees when scanning the QR code on a card ("In good standing") |
 | `/.well-known/assetlinks.json` | Lets the Android app open `/card`, `/messages`, `/events` and `/dues` links itself |
-| `/admin` | Officer dashboard: post messages with push, review Tap to Join requests. Sign in with `ADMIN_USER` (default `officer`) and `ADMIN_PASSWORD`; **Sign out** ends the session, which otherwise lasts 12 hours |
+| `/admin` | Officer dashboard: post messages with push, review Tap to Join requests, manage officer accounts (see [Officer accounts](#officer-accounts)) |
 | `/admin/roster/sync` | Receives `roster.csv` from the Membership repo |
 
 ### Membership cards and dues
@@ -195,6 +195,19 @@ and be published at `https://cathedralknights.app` without opening ports.
 Generate secrets with `openssl rand -hex 32` for `ROSTER_SYNC_TOKEN` and a long `ADMIN_PASSWORD`.
 
 Local development: `npm install && npm run dev`, then `npm test` (uses synthetic members and throwaway certificates).
+
+#### Officer accounts
+
+The main admin signs in to `/admin` with user name `officer` (or `ADMIN_USER`) and the `ADMIN_PASSWORD` secret. On the
+**Officers** tab the main admin adds other officers: the server makes a temporary password to pass along, and the officer
+chooses their own the first time they sign in. **New password** gives an officer a new temporary one, and **Remove**
+signs them out and ends their access. Passwords are stored hashed (PBKDF2), and a session lasts 12 hours unless they
+sign out.
+
+Each officer can turn on two-step verification on the **Account** tab, with a 6-digit code from an authenticator app and
+eight one-time backup codes. The main admin can turn it off for an officer who loses their phone. If the main admin
+loses theirs and has no backup codes, turn it off from a terminal:
+`npx wrangler d1 execute cathedralknights --remote --command "DELETE FROM officer_two_factor WHERE username = 'officer'"`.
 
 #### 3. Membership repo
 

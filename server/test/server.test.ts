@@ -16,6 +16,7 @@ import { initConfig } from "../src/config.js";
 import { fcmTokenIsDead, resetFcmToken } from "../src/push/fcm.js";
 import { buildPassJson } from "../src/passes/membership.js";
 import { buildGoogleObject } from "../src/passes/google.js";
+import { base32Encode, totpCode, totpStep } from "../src/officers.js";
 
 const fx = (n: string) => readFileSync(join(__dirname, "fixtures", n), "utf8");
 const DEC_2026 = new Date("2026-12-11T18:00:00Z");
@@ -439,6 +440,110 @@ describe("API + Wallet", () => {
     // The old cookie no longer works, even if a browser kept it.
     expect((await app.request("/admin", { headers: { cookie } })).status).toBe(303);
     expect(await db.get("SELECT COUNT(*) AS n FROM admin_sessions")).toEqual({ n: 0 });
+  });
+
+  describe("officer accounts", () => {
+    const form = (body: Record<string, string>) => new URLSearchParams(body).toString();
+    const post = (path: string, cookie: string, body: Record<string, string> = {}) =>
+      app.request(path, { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: form(body) });
+    const signIn = async (user: string, password: string) => {
+      const res = await app.request("https://app.example.test/admin/sign-in", {
+        method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": `10.1.0.${Math.random() * 250 | 0}` }, body: form({ user, password }),
+      });
+      return { res, cookie: res.headers.get("set-cookie")?.split(";")[0] ?? "" };
+    };
+    const tempFrom = (html: string) => html.match(/Temporary password: <code[^>]*>([a-z0-9-]+)<\/code>/)![1];
+
+    it("lets the main admin add an officer, who must choose a password", async () => {
+      const { cookie: admin } = await officer();
+      expect(await (await app.request("/admin", { headers: { cookie: admin } })).text()).toContain('href="/admin/officers"');
+      const added = await post("/admin/officers", admin, { name: "Pat Recorder", username: "PRecorder" });
+      expect(added.status).toBe(200);
+      const temp = tempFrom(await added.text());
+      expect(temp).toMatch(/^[a-z2-9]{4}(-[a-z2-9]{4}){3}$/);
+      expect((await db.get<{ password_hash: string }>("SELECT password_hash FROM officers WHERE username = 'precorder'"))!.password_hash).toMatch(/^pbkdf2-sha256\$/);
+      expect((await post("/admin/officers", admin, { name: "Other", username: "precorder" })).status).toBe(409);
+      expect((await post("/admin/officers", admin, { name: "Other", username: "officer" })).status).toBe(409);
+
+      const { res, cookie } = await signIn("precorder", temp);
+      expect(res.status).toBe(303);
+      const dash = await app.request("/admin", { headers: { cookie } });
+      expect(dash.headers.get("location")).toBe("/admin/account");
+      expect(await (await app.request("/admin/account", { headers: { cookie } })).text()).toContain("Choose your password");
+      expect((await post("/admin/account/password", cookie, { password: "short", again: "short" })).status).toBe(400);
+      expect((await post("/admin/account/password", cookie, { password: temp, again: temp })).status).toBe(400);
+      expect((await post("/admin/account/password", cookie, { password: "a long new password", again: "a long new password" })).status).toBe(303);
+
+      const page = await (await app.request("/admin", { headers: { cookie } })).text();
+      expect(page).toContain('value="Pat Recorder"');
+      expect(page).not.toContain('href="/admin/officers"');
+      expect((await app.request("/admin/officers", { headers: { cookie } })).status).toBe(403);
+      expect((await post("/admin/officers", cookie, { name: "X", username: "xx" })).status).toBe(403);
+      expect((await signIn("precorder", temp)).res.status).toBe(401);
+      expect((await signIn("PRecorder", "a long new password")).res.status).toBe(303);
+
+      // A new temporary password signs them out; removing them does too and stops sign-in.
+      const reset = await post("/admin/officers/precorder/reset", admin);
+      const temp2 = tempFrom(await reset.text());
+      expect((await app.request("/admin", { headers: { cookie } })).status).toBe(303);
+      const again = await signIn("precorder", temp2);
+      expect(again.res.status).toBe(303);
+      expect((await post("/admin/officers/precorder/delete", admin)).status).toBe(303);
+      expect((await app.request("/admin/account", { headers: { cookie: again.cookie } })).headers.get("location")).toBe("/admin/sign-in");
+      expect((await signIn("precorder", temp2)).res.status).toBe(401);
+      expect(await db.get("SELECT COUNT(*) AS n FROM officers")).toEqual({ n: 0 });
+    });
+
+    it("signs in with an authenticator code or a backup code once two-step is on", async () => {
+      const { cookie: admin } = await officer();
+      const temp = tempFrom(await (await post("/admin/officers", admin, { name: "Sam Treasurer", username: "sam" })).text());
+      const first = await signIn("sam", temp);
+      await post("/admin/account/password", first.cookie, { password: "sams own password", again: "sams own password" });
+
+      const setup = await (await post("/admin/account/two-factor/start", first.cookie)).text();
+      expect(setup).toContain("otpauth://totp/");
+      const secret = (await db.get<{ secret: string }>("SELECT secret FROM officer_two_factor WHERE username = 'sam'"))!.secret;
+      expect((await post("/admin/account/two-factor/confirm", first.cookie, { code: "000000" })).status).toBe(400);
+      const on = await post("/admin/account/two-factor/confirm", first.cookie, { code: totpCode(secret, totpStep()) });
+      const backups = (await on.text()).match(/<pre[^>]*>([\s\S]*?)<\/pre>/)![1].split("\n");
+      expect(backups).toHaveLength(8);
+
+      // Password alone now only gets as far as the code step.
+      const next = await signIn("sam", "sams own password");
+      expect(next.res.headers.get("location")).toBe("/admin/two-factor");
+      expect((await app.request("/admin", { headers: { cookie: next.cookie } })).headers.get("location")).toBe("/admin/two-factor");
+      // The code used to turn it on can't be used again.
+      expect((await post("/admin/two-factor", next.cookie, { code: totpCode(secret, totpStep()) })).status).toBe(401);
+      vi.setSystemTime(DEC_2026.getTime() + 30_000);
+      const done = await post("/admin/two-factor", next.cookie, { code: totpCode(secret, totpStep()) });
+      expect(done.headers.get("location")).toBe("/admin");
+      expect((await app.request("/admin", { headers: { cookie: next.cookie } })).status).toBe(200);
+
+      const viaBackup = await signIn("sam", "sams own password");
+      const used = await post("/admin/two-factor", viaBackup.cookie, { code: backups[0].toUpperCase() });
+      expect(decodeURIComponent(used.headers.get("location")!)).toContain("7 left");
+      const reuse = await signIn("sam", "sams own password");
+      expect((await post("/admin/two-factor", reuse.cookie, { code: backups[0] })).status).toBe(401);
+
+      // The main admin can turn it off for a lost phone.
+      expect((await post("/admin/officers/sam/two-factor-off", admin)).status).toBe(303);
+      expect((await signIn("sam", "sams own password")).res.headers.get("location")).toBe("/admin");
+    });
+
+    it("lets the main admin turn on two-step too", async () => {
+      const { cookie } = await officer();
+      await post("/admin/account/two-factor/start", cookie);
+      const secret = (await db.get<{ secret: string }>("SELECT secret FROM officer_two_factor WHERE username = 'officer'"))!.secret;
+      expect((await post("/admin/account/two-factor/confirm", cookie, { code: totpCode(secret, totpStep()) })).status).toBe(200);
+      expect((await officer()).res.headers.get("location")).toBe("/admin/two-factor");
+    });
+  });
+
+  it("matches authenticator codes from RFC 6238", () => {
+    // RFC 6238 test secret "12345678901234567890" (SHA-1) at 59 s gives 94287082; the 6-digit code is its last six.
+    const secret = base32Encode(Buffer.from("12345678901234567890"));
+    expect(totpCode(secret, Math.floor(59 / 30))).toBe("287082");
+    expect(totpCode(secret, Math.floor(1111111109 / 30))).toBe("081804");
   });
 
   it("officer sessions run out after 12 hours", async () => {
