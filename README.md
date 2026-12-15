@@ -206,10 +206,17 @@ chooses their own the first time they sign in. **New password** gives an officer
 signs them out and ends their access. Passwords are stored hashed (PBKDF2), and a session lasts 12 hours unless they
 sign out.
 
-Each officer can turn on two-step verification on the **Account** tab, with a 6-digit code from an authenticator app and
-eight one-time backup codes. The main admin can turn it off for an officer who loses their phone. If the main admin
-loses theirs and has no backup codes, turn it off from a terminal:
-`npx wrangler d1 execute cathedralknights --remote --command "DELETE FROM officer_two_factor WHERE username = 'officer'"`.
+Every officer, the main admin included, must set up two-step verification on the **Account** tab before they can use
+the dashboard. Each officer chooses their main method and can add the other as a backup:
+
+- **Passkey:** Face ID, Touch ID, Windows Hello or a security key. A passkey works only on the address it was made on,
+  so officers should use `https://cathedralknights.app/admin` (the address in `PUBLIC_URL`).
+- **Authenticator app:** a 6-digit code from an app such as the Passwords app, Google Authenticator or 1Password, with
+  eight one-time backup codes.
+
+If an officer loses their phone or passkey, the main admin presses **Reset two-step** on the Officers tab, and the
+officer sets it up again at their next sign-in. If the main admin loses theirs and has no backup codes, set a new
+`ADMIN_PASSWORD` secret and run **Deploy server**: the new password resets the main admin's two-step verification.
 
 #### 3. Membership repo
 
