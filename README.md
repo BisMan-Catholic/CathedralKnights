@@ -90,7 +90,7 @@ cathedralknights.church (eCatholic) ──ics/rss──▶ server ◀──roste
 | `/join` | Tap to Join target for NFC tags / QR codes; opens the App Clip on iPhone, a web form elsewhere |
 | `/v/<serial>` | Page an officer sees when scanning the QR code on a card ("In good standing") |
 | `/.well-known/assetlinks.json` | Lets the Android app open `/card`, `/messages`, `/events` and `/dues` links itself |
-| `/admin` | Officer dashboard: post messages with push, review Tap to Join requests |
+| `/admin` | Officer dashboard: post messages with push, review Tap to Join requests. Sign in with `ADMIN_USER` (default `officer`) and `ADMIN_PASSWORD`; **Sign out** ends the session, which otherwise lasts 12 hours |
 | `/admin/roster/sync` | Receives `roster.csv` from the Membership repo |
 
 ### Membership cards and dues
