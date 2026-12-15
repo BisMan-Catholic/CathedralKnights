@@ -118,9 +118,10 @@ describe("roster", () => {
       expect(council.generic.secondaryFields.map((f) => f.label)).toEqual(["MEMBER NO", "COUNCIL NO"]);
 
       const newerBack = Object.fromEntries((buildPassJson(newer, "council", row) as { generic: { backFields: { label: string; value: string }[] } }).generic.backFields.map((f) => [f.label, f.value]));
-      expect(newerBack).toMatchObject({ "Member type": "Associate", "Member class": "Regular", "Council service": "Less than 1 year", "Dues and assessments balance": "$0.00" });
+      expect(newerBack).toMatchObject({ "Member type": "Associate", "Council service": "Less than 1 year", "Dues and assessments balance": "$0.00" });
       expect(newerBack["Assembly service"]).toBeUndefined(); // not a Sir Knight
       expect(newerBack["Fourth Degree"]).toBeUndefined();
+      expect(newerBack["Member class"]).toBeUndefined(); // R is left blank, as in the council's export
 
       const blankPass = buildPassJson(blank, "council", row) as { generic: { headerFields: unknown[]; primaryFields: { value: string }[]; backFields: { key: string }[] } };
       expect(blankPass.generic.headerFields).toEqual([]);
@@ -128,7 +129,7 @@ describe("roster", () => {
       expect(blankPass.generic.backFields.map((f) => f.key)).toEqual(["status", "degree", "council", "dues", "website", "verify"]);
 
       const creditBack = Object.fromEntries((buildPassJson(credit, "council", row) as { generic: { backFields: { label: string; value: string }[] } }).generic.backFields.map((f) => [f.label, f.value]));
-      expect(creditBack).toMatchObject({ "Member type": "D", "Member class": "Honorary", "Council service": "1 year", "Dues and assessments balance": "$1.35 credit" });
+      expect(creditBack).toMatchObject({ "Member type": "Associate", "Member class": "Honorary", "Council service": "1 year", "Dues and assessments balance": "$1.35 credit" });
     });
 
     it("shows the same details on Google Wallet cards", () => {
