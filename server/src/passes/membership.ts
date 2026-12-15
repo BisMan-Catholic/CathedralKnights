@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { config } from "../config.js";
 import { type DB, now } from "../db.js";
-import { type Member, cardValidUntil, displayName, duesCurrent, getMember } from "../roster.js";
+import { type Member, cardName, cardValidUntil, duesCurrent, getMember } from "../roster.js";
 import { isoWithOffset } from "../util/time.js";
 import { PASS_ASSETS } from "./assets.generated.js";
 import { buildPkpass, type Signer } from "./pkpass.js";
@@ -34,6 +34,48 @@ export const DESIGNS: Record<PassKind, { background: string; foreground: string;
 
 export function passKindsFor(m: Member): PassKind[] {
   return m.degree === 4 && m.assemblyNumber ? ["council", "assembly"] : ["council"];
+}
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** "2023-09-24" → "September 24, 2023". */
+export function longDate(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${MONTHS[m - 1]} ${d}, ${y}`;
+}
+
+/** The year the member joined the Order (his First Degree), or "" when the roster doesn't say. */
+export function memberSinceYear(m: Member): string {
+  return m.firstDegreeDate.slice(0, 4);
+}
+
+/** Membership codes from the KofC extract. A code not listed here is shown as it is. */
+const MEMBER_TYPES: Record<string, string> = { A: "Associate", I: "Insurance" };
+const MEMBER_CLASSES: Record<string, string> = { R: "Regular", H: "Honorary", L: "Honorary Life" };
+
+function years(n: number): string {
+  return n < 1 ? "Less than 1 year" : n === 1 ? "1 year" : `${n} years`;
+}
+
+function money(balance: number): string {
+  const amount = `$${Math.abs(balance).toFixed(2)}`;
+  return balance > 0 ? `${amount} owed` : balance < 0 ? `${amount} credit` : "$0.00";
+}
+
+/**
+ * The roster details on the back of both cards (Apple and Google), in order. A detail the roster
+ * leaves blank is left off; assembly service is shown only for Sir Knights.
+ */
+export function rosterDetails(m: Member): { key: string; label: string; value: string }[] {
+  const out: { key: string; label: string; value: string }[] = [];
+  if (m.memberType) out.push({ key: "memberType", label: "Member type", value: MEMBER_TYPES[m.memberType] ?? m.memberType });
+  if (m.memberClass) out.push({ key: "memberClass", label: "Member class", value: MEMBER_CLASSES[m.memberClass] ?? m.memberClass });
+  if (m.firstDegreeDate) out.push({ key: "firstDegree", label: "First Degree", value: longDate(m.firstDegreeDate) });
+  if (m.fourthDegreeDate) out.push({ key: "fourthDegree", label: "Fourth Degree", value: longDate(m.fourthDegreeDate) });
+  if (m.yearsOfServiceCouncil !== null) out.push({ key: "councilService", label: "Council service", value: years(m.yearsOfServiceCouncil) });
+  if (m.degree === 4 && m.yearsOfServiceAssembly !== null) out.push({ key: "assemblyService", label: "Assembly service", value: years(m.yearsOfServiceAssembly) });
+  if (m.duesAssessmentBalance !== null) out.push({ key: "balance", label: "Dues and assessments balance", value: money(m.duesAssessmentBalance) });
+  return out;
 }
 
 interface PassRow {
@@ -91,7 +133,9 @@ export function buildPassJson(m: Member, kind: PassKind, row: Pick<PassRow, "ser
     webServiceURL: `${config.publicUrl}/wallet`,
     authenticationToken: row.auth_token,
     generic: {
-      primaryFields: [{ key: "member", label: "MEMBER", value: displayName(m) }],
+      // Up top, beside the logo, so it shows whether or not the card has a QR code.
+      headerFields: memberSinceYear(m) ? [{ key: "memberSince", label: "MEMBER SINCE", value: memberSinceYear(m), textAlignment: "PKTextAlignmentRight" }] : [],
+      primaryFields: [{ key: "member", label: "MEMBER", value: cardName(m) }],
       secondaryFields: [
         { key: "memberNumber", label: "MEMBER NO", value: m.memberNumber },
         {
@@ -118,6 +162,7 @@ export function buildPassJson(m: Member, kind: PassKind, row: Pick<PassRow, "ser
       backFields: [
         { key: "status", label: "Status", value: current ? "Member in good standing" : m.active ? "Dues not current" : "Not an active member" },
         { key: "degree", label: "Degree", value: ["", "First", "Second", "Third", "Fourth"][m.degree] ?? String(m.degree) },
+        ...rosterDetails(m),
         { key: "council", label: "Council", value: `${council.name} · Council ${m.councilNumber}\n${council.parish}\n${council.address}` },
         ...(kind === "assembly" ? [{ key: "assembly", label: "Assembly", value: `Assembly ${m.assemblyNumber}` }] : []),
         { key: "dues", label: "Pay dues", value: config.links.dues, attributedValue: `<a href="${config.links.dues}">Pay dues online</a>` },

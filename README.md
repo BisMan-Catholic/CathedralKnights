@@ -102,6 +102,7 @@ cathedralknights.church (eCatholic) ──ics/rss──▶ server ◀──roste
 - When the Financial Secretary records 2027 dues in the Membership repo, the server pushes the update and the card in Wallet changes to *December 31, 2027* on its own, with a "thank you, Brother" notification.
 - Unpaid cards show as expired. Members removed from the roster or marked inactive get their cards voided.
 - Every card has a QR code that officers can scan to check standing. The Android app shows the same QR code on its Card tab. Turn it off with `PASS_VERIFY_BARCODE=false`.
+- The cards also show the roster's optional details from the KofC extract, in Apple and Google Wallet alike: the `clergy_status` title (such as Father) before the name, *Member since* (the year of `first_degree_date`) on the front, and on the back the member type and class, First and Fourth Degree dates, council service, assembly service (Sir Knights only) and the dues and assessments balance. A blank column is left off the card.
 - The **Dues** tab reads the roster's optional `recurring_dues` column. Members marked `yes` see that they pay automatically, with a *Manage* link (`LINK_MANAGE_PAYMENTS`, the council site's payments page). Everyone else gets *Pay Dues Online* (`LINK_DUES`).
 
 **Emblem artwork:** the Wallet card thumbnails in `server/assets/passes/` and the `Emblem*` images in the app's asset

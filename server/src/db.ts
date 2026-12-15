@@ -36,7 +36,16 @@ CREATE TABLE IF NOT EXISTS members (
   dues_paid_through  INTEGER NOT NULL,
   active             INTEGER NOT NULL DEFAULT 1,
   recurring_dues     INTEGER NOT NULL DEFAULT 0,
-  updated_at         INTEGER NOT NULL
+  updated_at         INTEGER NOT NULL,
+  -- Shown on the Wallet cards. Dates are YYYY-MM-DD; blank values are '' or NULL.
+  clergy_status              TEXT NOT NULL DEFAULT '',
+  member_type                TEXT NOT NULL DEFAULT '',
+  member_class               TEXT NOT NULL DEFAULT '',
+  first_degree_date          TEXT NOT NULL DEFAULT '',
+  fourth_degree_date         TEXT NOT NULL DEFAULT '',
+  years_of_service_council   INTEGER,
+  years_of_service_assembly  INTEGER,
+  dues_assessment_balance    REAL
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -109,6 +118,14 @@ export const MIGRATIONS: [table: string, column: string, definition: string][] =
   ["members", "recurring_dues", "INTEGER NOT NULL DEFAULT 0"],
   ["app_devices", "platform", "TEXT NOT NULL DEFAULT 'ios'"],
   ["passes", "google_saved", "INTEGER NOT NULL DEFAULT 0"],
+  ["members", "clergy_status", "TEXT NOT NULL DEFAULT ''"],
+  ["members", "member_type", "TEXT NOT NULL DEFAULT ''"],
+  ["members", "member_class", "TEXT NOT NULL DEFAULT ''"],
+  ["members", "first_degree_date", "TEXT NOT NULL DEFAULT ''"],
+  ["members", "fourth_degree_date", "TEXT NOT NULL DEFAULT ''"],
+  ["members", "years_of_service_council", "INTEGER"],
+  ["members", "years_of_service_assembly", "INTEGER"],
+  ["members", "dues_assessment_balance", "REAL"],
 ];
 
 
