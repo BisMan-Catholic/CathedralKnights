@@ -28,10 +28,10 @@ export function createApp(db: DB, opts: AppOptions = {}) {
   if (opts.log) app.use(logger());
   app.use(secureHeaders({ crossOriginResourcePolicy: false }));
   app.get("/healthz", (c) => c.json({ ok: true }));
-  app.route("/api", apiRoutes({ db, apns, fetchText }));
+  app.route("/api", apiRoutes({ db, apns, fetchText, googleFetch: opts.googleFetch }));
   app.route("/wallet", walletRoutes(db));
   app.route("/admin", adminRoutes(db, apns, opts.googleFetch));
-  app.route("/", webRoutes(db));
+  app.route("/", webRoutes(db, opts.googleFetch));
   app.onError((err, c) => {
     if (err instanceof HTTPException) return err.getResponse();
     console.error(err);

@@ -394,15 +394,22 @@ describe("API + Wallet", () => {
     resetFcmToken();
     try {
       const calls: { url: string; method: string; body: string }[] = [];
+      // A small stand-in for the Wallet API: classes and objects by ID.
+      const stored = new Map<string, Record<string, unknown>>();
+      let denied = false;
       const googleFetch = async (url: string, init?: RequestInit) => {
-        calls.push({ url, method: init?.method ?? "GET", body: String(init?.body ?? "") });
+        const method = init?.method ?? "GET";
+        calls.push({ url, method, body: String(init?.body ?? "") });
         if (url === "https://oauth2.googleapis.com/token") return Response.json({ access_token: "wallet-1", expires_in: 3600 });
-        if (url.includes("genericObject")) {
-          const obj = JSON.parse(String(init?.body));
-          // The assembly card was never saved, so Google doesn't know it.
-          return obj.textModulesData[1].header === "ASSEMBLY NO" ? Response.json({ error: { code: 404 } }, { status: 404 }) : Response.json(obj);
-        }
-        return new Response("unexpected", { status: 500 });
+        if (denied) return Response.json({ error: { code: 403, message: "The caller does not have permission" } }, { status: 403 });
+        const m = url.match(/^https:\/\/walletobjects\.googleapis\.com\/walletobjects\/v1\/(genericClass|genericObject)(?:\/(.+))?$/);
+        if (!m) return new Response("unexpected", { status: 500 });
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        const key = `${m[1]}/${m[2] ? decodeURIComponent(m[2]) : body.id}`;
+        if (method === "POST" && stored.has(key)) return Response.json({ error: { code: 409, message: "exists" } }, { status: 409 });
+        if (method === "PUT" && !stored.has(key)) return Response.json({ error: { code: 404, message: "not found" } }, { status: 404 });
+        stored.set(key, body);
+        return Response.json(body);
       };
       app = createApp(db, { fetchText, googleFetch });
       expect((await (await app.request("/api/config")).json()).googleWalletEnabled).toBe(true);
@@ -419,10 +426,12 @@ describe("API + Wallet", () => {
       expect(createVerify("RSA-SHA256").update(`${h}.${p}`).verify(publicKey, Buffer.from(sig, "base64url"))).toBe(true);
       const jwt = JSON.parse(Buffer.from(p, "base64url").toString());
       expect(jwt).toMatchObject({ iss: sa.client_email, aud: "google", typ: "savetowallet", origins: ["https://app.example.test"] });
-      expect(jwt.payload.genericClasses[0]).toMatchObject({ id: `${issuer}.council_6540_membership`, multipleDevicesAndHoldersAllowedStatus: "ONE_USER_ALL_DEVICES" });
-      const [council, assembly] = jwt.payload.genericObjects;
+      // The class and cards are created at Google first; the link only names the cards.
+      expect(stored.get(`genericClass/${issuer}.council_6540_membership`)).toMatchObject({ multipleDevicesAndHoldersAllowedStatus: "ONE_USER_ALL_DEVICES" });
       const rows = await db.all<{ serial: string; kind: string; google_saved: number }>("SELECT serial, kind, google_saved FROM passes WHERE member_number = '1000002' ORDER BY kind DESC");
-      expect(council.id).toBe(`${issuer}.${rows[0].serial}`);
+      expect(jwt.payload).toEqual({ genericObjects: rows.map((r) => ({ id: `${issuer}.${r.serial}` })) });
+      const council = stored.get(`genericObject/${issuer}.${rows[0].serial}`)!;
+      const assembly = stored.get(`genericObject/${issuer}.${rows[1].serial}`) as { textModulesData: unknown[]; logo: { sourceUri: { uri: string } } };
       expect(rows.map((r) => r.google_saved)).toEqual([1, 1]);
       expect(council).toMatchObject({
         classId: `${issuer}.council_6540_membership`,
@@ -432,17 +441,23 @@ describe("API + Wallet", () => {
         validTimeInterval: { end: { date: "2026-12-31T23:59:59-06:00" } },
         barcode: { type: "QR_CODE", value: `https://app.example.test/v/${rows[0].serial}` },
       });
+      // Asking again updates the cards rather than failing because they exist.
+      expect((await app.request("/api/members/google-wallet", { headers: { authorization: `Bearer ${token}` } })).status).toBe(200);
       expect(assembly.textModulesData[1]).toEqual({ id: "row2right", header: "ASSEMBLY NO", body: "1234" });
       expect(assembly.logo.sourceUri.uri).toBe("https://app.example.test/wallet/google/assembly/logo.png");
       const logo = await app.request("/wallet/google/assembly/logo.png");
       expect(logo.headers.get("content-type")).toBe("image/png");
       expect((await app.request("/wallet/google/other/logo.png")).status).toBe(404);
 
+      // A card removed at Google is no longer sent after the next roster change.
+      stored.delete(`genericObject/${issuer}.${rows[1].serial}`);
+      const syncFrom = calls.length;
+
       // The Financial Secretary records 2027 dues: the saved cards are updated at Google.
       const roster = fx("roster.csv").replace("1000002,Peter,,Example,Jr.,4,6540,1234,2026", "1000002,Peter,,Example,Jr.,4,6540,1234,2027");
       const sync = await (await app.request("/admin/roster/sync", { method: "POST", headers: { authorization: "Bearer test-sync-token" }, body: roster })).json();
       expect(sync.googleWalletUpdates).toBe(1);
-      const puts = calls.filter((c) => c.method === "PUT");
+      const puts = calls.slice(syncFrom).filter((c) => c.method === "PUT");
       expect(puts.map((c) => c.url).sort()).toEqual(rows.map((r) => `https://walletobjects.googleapis.com/walletobjects/v1/genericObject/${issuer}.${r.serial}`).sort());
       expect(JSON.parse(puts.find((c) => c.body.includes("COUNCIL NO"))!.body).textModulesData[2].body).toBe("December 31, 2027");
       const tokenCall = calls.find((c) => c.url === "https://oauth2.googleapis.com/token")!;
@@ -459,6 +474,12 @@ describe("API + Wallet", () => {
       });
       expect(card.status).toBe(303);
       expect(card.headers.get("location")!.startsWith("https://pay.google.com/gp/v/save/")).toBe(true);
+
+      // When Google turns the server down (say the service account can't use the issuer), the app hears why.
+      denied = true;
+      const refused = await app.request("/api/members/google-wallet", { headers: { authorization: `Bearer ${token}` } });
+      expect(refused.status).toBe(502);
+      expect(await refused.json()).toEqual({ error: "google_wallet_error", message: "Google Wallet said: The caller does not have permission" });
     } finally {
       initConfig(process.env);
       resetFcmToken();

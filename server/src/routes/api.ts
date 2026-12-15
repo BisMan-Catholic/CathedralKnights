@@ -6,7 +6,8 @@ import { type DB, now } from "../db.js";
 import { expandCalendar, mergeCalendars, parishEventsUrl, websiteCalendarUrl, type CalendarEvent } from "../feeds/calendar.js";
 import { parseNews } from "../feeds/news.js";
 import { JoinSchema, recordJoin } from "../join.js";
-import { googleSaveUrl, googleWalletConfigured } from "../passes/google.js";
+import type { FetchFn } from "../util/google-auth.js";
+import { GoogleWalletError, googleSaveUrl, googleWalletConfigured } from "../passes/google.js";
 import { ensurePassRow, passKindsFor, renderPass, verificationUrl, type PassKind } from "../passes/membership.js";
 import {
   cardValidUntil, createSession, currentDuesYear, deleteSession, displayName, duesCurrent, memberForSession, verifyMember, type Member,
@@ -18,6 +19,8 @@ export interface Deps {
   db: DB;
   apns: ApnsTransport;
   fetchText: (url: string) => Promise<string>;
+  /** How the server reaches Google Wallet (tests pass a fake). */
+  googleFetch?: FetchFn;
 }
 
 export const clientIp = (h: (n: string) => string | undefined) =>
@@ -68,7 +71,7 @@ export async function passesForMember(db: DB, m: Member, kinds: PassKind[]): Pro
   return { body: zipSync(bundle, { level: 0 }), contentType: "application/vnd.apple.pkpasses", filename: "KofC-cards.pkpasses" };
 }
 
-export function apiRoutes({ db, fetchText }: Deps) {
+export function apiRoutes({ db, fetchText, googleFetch }: Deps) {
   const api = new Hono();
   const signInLimit = rateLimiter(10, 15 * 60);
   const joinLimit = rateLimiter(5, 60 * 60);
@@ -182,7 +185,12 @@ export function apiRoutes({ db, fetchText }: Deps) {
     if (!m) return c.json({ error: "unauthorized" }, 401);
     if (!googleWalletConfigured()) return c.json({ error: "wallet_not_configured" }, 503);
     if (!duesCurrent(m)) return c.json({ error: "dues_unpaid", message: duesMessage(m), duesUrl: config.links.dues }, 402);
-    return c.json({ url: await googleSaveUrl(db, m, passKindsFor(m)) }, 200, { "cache-control": "no-store" });
+    try {
+      return c.json({ url: await googleSaveUrl(db, m, passKindsFor(m), googleFetch) }, 200, { "cache-control": "no-store" });
+    } catch (e) {
+      if (e instanceof GoogleWalletError) return c.json({ error: "google_wallet_error", message: e.message }, 502);
+      throw e;
+    }
   });
 
   // ---- Push registration for the app ----
