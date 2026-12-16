@@ -39,6 +39,8 @@ export function memberJson(m: Member, verifyUrl?: string) {
     validUntil: cardValidUntil(m).toISOString(),
     duesCurrent: duesCurrent(m),
     recurringDues: m.recurringDues,
+    /** A Knight of another council carried as a guest: his card goes by his status alone, not this council's dues. */
+    guest: m.guest,
     passes: passKindsFor(m),
     /** What the Android app's card shows as a QR code: the same check page as the QR code on the Wallet card. */
     verifyUrl: verifyUrl ?? null,

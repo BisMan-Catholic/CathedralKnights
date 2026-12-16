@@ -188,9 +188,9 @@ export function webRoutes(db: DB, googleFetch?: FetchFn) {
       page(
         "Card check",
         `${header("Membership check")}<main><div class="card">
-        <h2 class="${good ? "ok" : "bad"}">${good ? "✓ In good standing" : "✗ Not current"}</h2>
+        <h2 class="${good ? "ok" : "bad"}">${m.guest ? (good ? "✓ Active" : "✗ Not active") : good ? "✓ In good standing" : "✗ Not current"}</h2>
         <p><strong>${esc(displayName(m))}</strong><br>${row.kind === "assembly" ? `Assembly ${esc(m.assemblyNumber)} · 4th Degree` : `Council ${esc(m.councilNumber)}`}</p>
-        <p class="muted">${good ? `Dues paid to ${esc(until)}.` : m.active ? "Dues are not recorded for the current year." : "No longer on the Council roster."}</p>
+        ${m.guest ? "" : `<p class="muted">${good ? `Dues paid to ${esc(until)}.` : m.active ? "Dues are not recorded for the current year." : "No longer on the Council roster."}</p>`}
         </div></main>`,
         '<meta name="robots" content="noindex">',
       ),

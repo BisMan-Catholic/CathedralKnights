@@ -32,7 +32,9 @@ function serviceBucket(y: number | null): string {
 const count = async (db: DB, sql: string) => (await db.get<{ n: number }>(sql))?.n ?? 0;
 
 export async function dashboardStats(db: DB, at = new Date()) {
-  const members = (await listMembers(db)).filter((m) => m.active);
+  const everyone = (await listMembers(db)).filter((m) => m.active);
+  // Guests are Knights of other councils: they have cards, but aren't counted as members here.
+  const members = everyone.filter((m) => !m.guest);
   const year = currentDuesYear(at);
   const paid = members.filter((m) => duesCurrent(m, at)).length;
   const balances = members.map((m) => m.duesAssessmentBalance ?? 0);
@@ -84,7 +86,7 @@ export async function dashboardStats(db: DB, at = new Date()) {
   const paidDownByMonth: [string, number][] = trendMonths.map((k) => [k, Math.round((paidDown.get(k) ?? 0) * 100) / 100]);
 
   // Share of active members using each part of the app.
-  const active = (sql: string) => count(db, `SELECT COUNT(DISTINCT t.member_number) AS n FROM ${sql} JOIN members m ON m.member_number = t.member_number AND m.active = 1`);
+  const active = (sql: string) => count(db, `SELECT COUNT(DISTINCT t.member_number) AS n FROM ${sql} JOIN members m ON m.member_number = t.member_number AND m.active = 1 AND m.guest = 0`);
   const adoption: Counts = [
     ["Wallet card added", await active("passes t")],
     ["Apple Wallet card on a phone", await active("(SELECT p.member_number FROM passes p JOIN pass_registrations r ON r.serial = p.serial) t")],
@@ -103,6 +105,7 @@ export async function dashboardStats(db: DB, at = new Date()) {
 
   return {
     year,
+    guests: everyone.length - members.length,
     duesStatus,
     duesByMonth,
     paidDownByMonth,
@@ -126,7 +129,7 @@ export async function dashboardStats(db: DB, at = new Date()) {
       "Under 5 years", "5 to 9 years", "10 to 19 years", "20 to 29 years", "30 years or more", NOT_LISTED,
     ]),
     byDecade: tally(decades),
-    withCard: await count(db, "SELECT COUNT(DISTINCT p.member_number) AS n FROM passes p JOIN members m USING (member_number) WHERE m.active = 1"),
+    withCard: await count(db, "SELECT COUNT(DISTINCT p.member_number) AS n FROM passes p JOIN members m USING (member_number) WHERE m.active = 1 AND m.guest = 0"),
     cards: await count(db, "SELECT COUNT(*) AS n FROM passes"),
     appleOnPhones: await count(db, "SELECT COUNT(DISTINCT serial) AS n FROM pass_registrations"),
     googlePasses: await count(db, "SELECT COUNT(*) AS n FROM passes WHERE google_saved = 1"),

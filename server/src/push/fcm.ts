@@ -1,6 +1,6 @@
 import { config } from "../config.js";
 import type { DB } from "../db.js";
-import type { AppAlert } from "./apns.js";
+import { type AppAlert, NOT_A_GUEST } from "./apns.js";
 import { defaultFetch, googleAccessToken, parseServiceAccount, resetGoogleTokens, type FetchFn, type ServiceAccount } from "../util/google-auth.js";
 
 /**
@@ -40,13 +40,13 @@ export function fcmTokenIsDead(status: number, text: string): boolean {
 }
 
 /**
- * Sends an alert to every registered Android phone; removes tokens FCM reports as dead.
+ * Sends an alert to every registered Android phone, guests' aside; removes tokens FCM reports as dead.
  * Data-only messages, so the app builds the notification and opens the message when tapped.
  */
 export async function pushToAndroid(db: DB, alert: AppAlert, fetchFn: FetchFn = defaultFetch): Promise<{ sent: number; failed: number }> {
   const sa = serviceAccount();
   if (!sa) return { sent: 0, failed: 0 };
-  const rows = await db.all<{ token: string }>("SELECT token FROM app_devices WHERE platform = 'android'");
+  const rows = await db.all<{ token: string }>(`SELECT token FROM app_devices WHERE platform = 'android' AND ${NOT_A_GUEST}`);
   if (!rows.length) return { sent: 0, failed: 0 };
   const bearer = await googleAccessToken(sa, SCOPE, fetchFn);
   const data: Record<string, string> = { title: alert.title, body: alert.body };

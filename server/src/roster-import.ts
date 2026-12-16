@@ -23,6 +23,7 @@ const ALIASES: Record<string, RosterColumn> = {
   dues_paid_through: "dues_paid_through", paid_through: "dues_paid_through",
   status: "status",
   recurring_dues: "recurring_dues",
+  guest: "guest",
   dues_assessment_balance: "dues_assessment_balance", dues_balance: "dues_assessment_balance", balance: "dues_assessment_balance",
   member_type: "member_type", membership_type: "member_type",
   member_class: "member_class", membership_class: "member_class",
@@ -98,7 +99,7 @@ export interface ImportPlan {
   added: ImportChange[];
   changed: ImportChange[];
   unchanged: number;
-  /** Active members the file doesn't have. They're marked inactive only if the main admin ticks the box. */
+  /** Active members (not guests) the file doesn't have. They're marked inactive only if the main admin ticks the box. */
   missing: Member[];
   /** New members whose file gave no paid-through year; they're added as behind on dues. */
   noDuesYear: string[];
@@ -132,6 +133,7 @@ export function planImport(current: Member[], file: ImportFile): ImportPlan {
     } else if (changes.length) plan.changed.push({ member, name: displayName(member), changes });
     else plan.unchanged++;
   });
-  plan.missing = current.filter((m) => m.active && !inFile.has(m.memberNumber));
+  // Guests belong to other councils, so they're never in this council's file and never offered for marking inactive.
+  plan.missing = current.filter((m) => m.active && !m.guest && !inFile.has(m.memberNumber));
   return plan;
 }

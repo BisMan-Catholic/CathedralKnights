@@ -15,6 +15,7 @@ import { htmlToText } from "../src/util/html.js";
 import { createApp } from "../src/app.js";
 import { initConfig } from "../src/config.js";
 import { fcmTokenIsDead, resetFcmToken } from "../src/push/fcm.js";
+import { NOT_A_GUEST } from "../src/push/apns.js";
 import { buildPassJson } from "../src/passes/membership.js";
 import { buildGoogleObject } from "../src/passes/google.js";
 import { base32Encode, totpCode, totpStep } from "../src/officers.js";
@@ -1267,6 +1268,86 @@ describe("API + Wallet", () => {
       expect(overview).toContain("25 years in 2026");
       expect(overview).toContain("May 2, 2001");
       expect(overview).toContain("50 years in 2027");
+    });
+
+    it("carries Knights of other councils as guests: a plain card that never runs out, left out of counts, dues and notifications", async () => {
+      const { cookie } = await officer();
+      const peter = (await getMember(db, "1000002"))!; // 4th degree, paid through 2026
+      const pj = (await getMember(db, "1000003"))!; // paid through 2025, so behind
+      const before = await (await app.request("/admin", { headers: { cookie } })).text();
+      expect(before).toMatch(/<strong>3<\/strong><div class="muted">active members<\/div>/);
+
+      // A guest needs his own council's number.
+      const same = await post("/admin/roster/1000003", cookie, { ...memberToRow(pj), guest: "yes" });
+      expect(same.status).toBe(400);
+      expect(await same.text()).toContain("a guest needs his own council&#39;s number, not 6540");
+      expect((await post("/admin/roster/1000003", cookie, { ...memberToRow(pj), guest: "yes", council_number: "1111" })).status).toBe(303);
+      expect((await post("/admin/roster/1000002", cookie, { ...memberToRow(peter), guest: "yes", council_number: "2222" })).status).toBe(303);
+      expect(await getMember(db, "1000003")).toMatchObject({ guest: true, councilNumber: "1111", active: true });
+      expect(duesCurrent((await getMember(db, "1000003"))!)).toBe(true);
+
+      // The card: name, member number, his own council and his status, and nothing about this council's dues.
+      const guest = (await getMember(db, "1000002"))!;
+      const apple = buildPassJson(guest, "council", { serial: "s-1", auth_token: "t-1" }) as Record<string, any>;
+      expect(apple.organizationName).toBe("Knights of Columbus Council 2222");
+      expect(apple.expirationDate).toBeUndefined();
+      expect(apple.generic.headerFields).toEqual([]);
+      expect(apple.generic.secondaryFields.map((f: { value: string }) => f.value)).toEqual(["1000002", "2222"]);
+      expect(apple.generic.auxiliaryFields).toEqual([{ key: "status", label: "STATUS", value: "Active" }]);
+      expect(apple.generic.backFields.map((f: { key: string }) => f.key)).toEqual(["verify"]);
+      expect(JSON.stringify(apple)).not.toMatch(/DUES|6540|SUPREME/);
+      expect(apple.voided).toBe(false);
+      expect((buildPassJson({ ...guest, active: false }, "council", { serial: "s-1", auth_token: "t-1" }) as Record<string, any>).voided).toBe(true);
+      const google = buildGoogleObject(guest, "council", "s-1") as Record<string, any>;
+      expect(google.textModulesData).toEqual([
+        { id: "row2left", header: "MEMBER NO", body: "1000002" },
+        { id: "row2right", header: "COUNCIL NO", body: "2222" },
+        { id: "row3left", header: "STATUS", body: "Active" },
+      ]);
+      expect(google.validTimeInterval).toBeUndefined();
+      expect(google.linksModuleData.uris.map((u: { id: string }) => u.id)).toEqual(["verify"]);
+
+      // A 4th degree guest gets only the council card, and the app hears he's a guest.
+      const { token } = await (await verify("1000002", "Example")).json();
+      const me = await (await app.request("/api/members/me", { headers: { authorization: `Bearer ${token}` } })).json();
+      expect(me.member).toMatchObject({ guest: true, duesCurrent: true, passes: ["council"], councilNumber: "2222" });
+      expect(me.duesMessage).toBeNull();
+      const serial = (await db.get<{ serial: string }>("SELECT serial FROM passes WHERE member_number = '1000002' AND kind = 'council'"))!.serial;
+      const check = await (await app.request(`/v/${serial}`)).text();
+      expect(check).toContain("✓ Active");
+      expect(check).toContain("Council 2222");
+      expect(check).not.toContain("Dues paid");
+
+      // The Overview counts members only.
+      const overview = await (await app.request("/admin", { headers: { cookie } })).text();
+      expect(overview).toMatch(/<strong>1<\/strong><div class="muted">active members<\/div>/);
+      expect(overview).toMatch(/<strong>2<\/strong><div class="muted">guests from other councils<\/div>/);
+      expect(overview).toMatch(/<strong>0<\/strong><div class="muted">behind on dues<\/div>/);
+
+      // The roster marks them, can show just them, and the member page has no dues button.
+      const roster = await (await app.request("/admin/roster", { headers: { cookie } })).text();
+      expect(roster).toContain("Guest, Council 1111");
+      expect(roster).toContain('<option value="guest">Guests from other councils</option>');
+      expect(roster).toContain("1 active members and 2 guests");
+      expect(roster).toMatch(/data-tags="guest"/);
+      const page = await (await app.request("/admin/roster/1000003", { headers: { cookie } })).text();
+      expect(page).toContain("Guest from Council 1111");
+      expect(page).not.toContain("Record 20");
+
+      // Council message notifications skip a guest's phones.
+      await db.run("INSERT INTO app_devices (token, member_number, updated_at, platform) VALUES ('guest-phone', '1000002', 1, 'ios'), ('member-phone', '1000001', 1, 'ios'), ('nobody', NULL, 1, 'ios')");
+      expect((await db.all<{ token: string }>(`SELECT token FROM app_devices WHERE ${NOT_A_GUEST} ORDER BY token`)).map((r) => r.token)).toEqual(["member-phone", "nobody"]);
+
+      // A re-import neither lists guests as missing nor clears the marking.
+      const up = await upload(cookie, "Member Number,First Name,Last Name,Degree,Council\n1000002,Peter,Example,4,2222\n");
+      const preview = await (await app.request(up.headers.get("location")!, { headers: { cookie } })).text();
+      expect(preview).toMatch(/<strong>1<\/strong><div class="muted">not in the file<\/div>/);
+      expect(preview).toMatch(/On the roster but not in the file<\/h2><table><tr><td>1000001<\/td>/);
+      expect(preview).not.toMatch(/On the roster but not in the file[\s\S]*1000003/);
+      await post(`${up.headers.get("location")}/apply`, cookie, { deactivate: "1" });
+      expect(await getMember(db, "1000002")).toMatchObject({ guest: true, active: true });
+      expect(await getMember(db, "1000003")).toMatchObject({ guest: true, active: true });
+      expect((await getMember(db, "1000001"))!.active).toBe(false);
     });
 
     it("downloads just the members shown, in the order shown", async () => {
