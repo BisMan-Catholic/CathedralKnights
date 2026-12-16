@@ -44,7 +44,10 @@ function relyingParty(c: Context) {
 }
 const passkeyName = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 40) || "Passkey";
 const shortDate = (s: number) => new Date(s * 1000).toLocaleDateString("en-US", { timeZone: config.council.timeZone, dateStyle: "medium" });
-const NOINDEX = '<meta name="robots" content="noindex">';
+/** Dashboard pages stay out of search, and can be saved to the Home Screen or installed as the Officers web app. */
+const NOINDEX =
+  '<meta name="robots" content="noindex"><link rel="manifest" href="/manifest.webmanifest">' +
+  '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Officers">';
 const displayName = (o: Officer) => o.name || o.username;
 const ok = (s: string) => (s ? `<div class="card ok">${esc(s)}</div>` : "");
 const bad = (s: string) => (s ? `<p class="bad" role="alert">${esc(s)}</p>` : "");

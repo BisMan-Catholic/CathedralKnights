@@ -9,6 +9,7 @@ import { noPush, type ApnsTransport } from "./push/apns.js";
 import type { FetchFn } from "./push/fcm.js";
 import { adminRoutes } from "./routes/admin.js";
 import { apiRoutes } from "./routes/api.js";
+import { iconRoutes } from "./routes/icons.js";
 import { walletRoutes } from "./routes/wallet.js";
 import { webRoutes } from "./routes/web.js";
 import { cachedFetch } from "./util/cache.js";
@@ -31,6 +32,7 @@ export function createApp(db: DB, opts: AppOptions = {}) {
   if (opts.log) app.use(logger());
   app.use(secureHeaders({ crossOriginResourcePolicy: false }));
   app.get("/healthz", (c) => c.json({ ok: true }));
+  app.route("/", iconRoutes());
   app.route("/api", apiRoutes({ db, apns, fetchText, googleFetch: opts.googleFetch }));
   app.route("/wallet", walletRoutes(db));
   app.route("/admin", adminRoutes(db, apns, opts.googleFetch, opts.backups));
