@@ -270,7 +270,7 @@ export function cardValidUntil(m: Pick<Member, "duesPaidThrough">): Date {
 }
 
 /** Dues are paid for the year. A guest pays his own council, not this one, so he's current while he's active. */
-export function duesCurrent(m: Member, at = new Date()): boolean {
+export function duesCurrent(m: Pick<Member, "active" | "guest" | "duesPaidThrough">, at = new Date()): boolean {
   return m.active && (m.guest || at.getTime() <= cardValidUntil(m).getTime());
 }
 
@@ -278,12 +278,12 @@ export function currentDuesYear(at = new Date()): number {
   return yearIn(at, config.council.timeZone);
 }
 
-export function displayName(m: Member): string {
+export function displayName(m: Pick<Member, "firstName" | "middleInitial" | "lastName" | "suffix">): string {
   return [m.firstName, m.middleInitial, m.lastName, m.suffix].filter(Boolean).join(" ");
 }
 
 /** The name on the Wallet cards: the clergy title, if any, then the name ("Father John Q Sample"). */
-export function cardName(m: Member): string {
+export function cardName(m: Pick<Member, "clergyTitle" | "firstName" | "middleInitial" | "lastName" | "suffix">): string {
   return [m.clergyTitle, displayName(m)].filter(Boolean).join(" ");
 }
 

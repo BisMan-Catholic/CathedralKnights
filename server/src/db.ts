@@ -172,6 +172,9 @@ CREATE TABLE IF NOT EXISTS join_requests (
   created_at      INTEGER NOT NULL
 );
 -- One row per member per change: who made it, when, and each field's old and new value (JSON).
+CREATE INDEX IF NOT EXISTS join_requests_created_at
+  ON join_requests (created_at);
+
 CREATE TABLE IF NOT EXISTS roster_changes (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
   at             INTEGER NOT NULL,
@@ -183,6 +186,9 @@ CREATE TABLE IF NOT EXISTS roster_changes (
   changes        TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS roster_changes_member ON roster_changes (member_number, at);
+CREATE INDEX IF NOT EXISTS roster_changes_dashboard_at
+  ON roster_changes (at)
+  WHERE action <> 'sync';
 
 -- New members still waiting for a member number from Supreme.
 CREATE TABLE IF NOT EXISTS pending_members (
