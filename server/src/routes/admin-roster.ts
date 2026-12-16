@@ -116,6 +116,20 @@ function pendingForm(p: Partial<PendingMember>, action: string, button: string):
   </form>`;
 }
 
+/** The roster table's columns, in order, and how each one sorts. */
+const COLUMNS: { label: string; type: "num" | "text" }[] = [
+  { label: "Number", type: "num" }, { label: "Name", type: "text" }, { label: "Degree", type: "num" }, { label: "Type, class", type: "text" },
+  { label: "Since", type: "num" }, { label: "Paid through", type: "num" }, { label: "Recurring", type: "text" }, { label: "Balance", type: "num" },
+];
+
+/** A filter menu for one roster column. */
+function filterSelect(col: number, what: string, options: string[][], hasNone = false): string {
+  const kind = what === "balance" ? ' data-kind="balance"' : "";
+  return `<select data-col="${col}"${kind}${hasNone ? ' data-any="1"' : ""} aria-label="Filter by ${esc(what)}"><option value="">Any</option>${options
+    .map(([v, label]) => `<option value="${esc(hasNone && v === "" ? "(none)" : v)}">${esc(label)}</option>`)
+    .join("")}</select>`;
+}
+
 const errorCard = (errors: string[]) =>
   errors.length ? `<div class="card bad" role="alert"><strong>That wasn't saved.</strong><ul>${errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div>` : "";
 
@@ -144,6 +158,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
     const o = c.get("officer");
     const [members, pending] = await Promise.all([listMembers(db), listPending(db)]);
     const active = members.filter((m) => m.active).length;
+    const typeClasses = new Set<string>(), paidYears = new Set<number>();
     const rows = members
       .map((m) => {
         const behind = !duesCurrent(m);
@@ -152,9 +167,15 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
         const tags = m.active
           ? [behind ? "behind" : "paid", m.degree === 4 ? "fourth" : "", m.recurringDues ? "recurring" : "", (m.duesAssessmentBalance ?? 0) > 0 ? "owes" : ""].filter(Boolean).join(" ")
           : "inactive";
-        return `<tr data-tags="${tags}"${m.active ? "" : " hidden"}><td>${esc(m.memberNumber)}</td><td><a href="/admin/roster/${esc(m.memberNumber)}"><strong>${esc(cardName(m))}</strong></a></td><td>${m.degree}</td><td>${esc(typeClass)}</td>
-          <td>${esc(since)}</td><td${behind && m.active ? ' class="bad"' : ""}>${m.duesPaidThrough}</td><td>${m.recurringDues ? "Yes" : ""}</td>
-          <td>${m.duesAssessmentBalance == null ? "" : esc(money(m.duesAssessmentBalance))}</td></tr>`;
+        typeClasses.add(typeClass);
+        paidYears.add(m.duesPaidThrough);
+        const nameKey = [m.lastName, m.firstName, m.middleInitial, m.suffix].join(" ").toLowerCase();
+        const balance = m.duesAssessmentBalance;
+        return `<tr data-tags="${tags}"${m.active ? "" : " hidden"}><td data-v="${esc(m.memberNumber)}">${esc(m.memberNumber)}</td>
+          <td data-v="${esc(nameKey)}"><a href="/admin/roster/${esc(m.memberNumber)}"><strong>${esc(cardName(m))}</strong></a></td><td data-v="${m.degree}">${m.degree}</td>
+          <td data-v="${esc(typeClass)}">${esc(typeClass)}</td><td data-v="${esc(since)}">${esc(since)}</td>
+          <td data-v="${m.duesPaidThrough}"${behind && m.active ? ' class="bad"' : ""}>${m.duesPaidThrough}</td><td data-v="${m.recurringDues ? "yes" : "no"}">${m.recurringDues ? "Yes" : ""}</td>
+          <td data-v="${balance == null ? "" : balance}">${balance == null ? "" : esc(money(balance))}</td></tr>`;
       })
       .join("");
     const waiting = pending
@@ -174,10 +195,20 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
         <div><label for="f">Show</label><select id="f"><option value="">Everyone</option><option value="behind">Behind on dues</option>
           <option value="owes">Owes a balance</option><option value="fourth">4th degree</option><option value="recurring">Recurring dues</option>
           <option value="inactive">Inactive</option></select></div>
-      </div><p class="muted" id="count">${active} active members</p>
-      <div class="scroll"><table class="roster"><thead><tr><th>Number</th><th>Name</th><th>Degree</th><th>Type, class</th><th>Since</th><th>Paid through</th><th>Recurring</th><th>Balance</th></tr></thead>
+      </div><p class="muted"><span id="count">${active} active members</span> <button type="button" class="btn secondary" id="clear" hidden style="margin:0 0 0 8px;padding:4px 10px;font-size:13px">Clear filters</button></p>
+      <div class="scroll"><table class="roster"><thead><tr>${COLUMNS.map((c, i) => `<th aria-sort="none"><button type="button" class="sort" data-col="${i}" data-type="${c.type}">${c.label}<span aria-hidden="true"></span></button></th>`).join("")}</tr>
+        <tr class="filters">
+          <th><input data-col="0" data-match="starts" inputmode="numeric" placeholder="Starts with" aria-label="Filter by member number" autocomplete="off"></th>
+          <th><input data-col="1" data-match="text" placeholder="Contains" aria-label="Filter by name" autocomplete="off"></th>
+          <th>${filterSelect(2, "degree", [["1", "1st"], ["2", "2nd"], ["3", "3rd"], ["4", "4th"]])}</th>
+          <th>${filterSelect(3, "type and class", [...typeClasses].filter(Boolean).sort().map((t) => [t, t]).concat(typeClasses.has("") ? [["", "None"]] : []), true)}</th>
+          <th><input data-col="4" data-match="range" placeholder="2000 or 1990-2010" aria-label="Filter by year joined" autocomplete="off"></th>
+          <th>${filterSelect(5, "paid through year", [...paidYears].sort((a, b) => b - a).map((y) => [String(y), String(y)]))}</th>
+          <th>${filterSelect(6, "recurring dues", [["yes", "Yes"], ["no", "No"]])}</th>
+          <th>${filterSelect(7, "balance", [["owes", "Owes"], ["zero", "$0.00"], ["none", "Blank"]])}</th>
+        </tr></thead>
       <tbody>${rows || '<tr><td colspan="8">No members yet. Add one above.</td></tr>'}</tbody></table></div>
-      <p class="muted">Member details are for council business only. Tap a name to edit it or record dues.</p></div>
+      <p class="muted">Member details are for council business only. Tap a name to edit it or record dues. Tap a column heading to sort by it, and again to reverse.</p></div>
 
       <div class="card"><h2>Waiting for a member number</h2>
       ${waiting ? `<table><tr><th>Name</th><th>Degree</th><th>Paid through</th><th>Note</th></tr>${waiting}</table>` : '<p class="muted">Nobody is waiting.</p>'}
@@ -185,8 +216,26 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
       <p class="muted">When his member number comes, open his name and enter it. He moves onto the roster and can add his card.</p></div>
       <script>
       (() => {
-        const q = document.getElementById("q"), f = document.getElementById("f"), count = document.getElementById("count");
-        const rows = [...document.querySelectorAll(".roster tbody tr[data-tags]")];
+        const q = document.getElementById("q"), f = document.getElementById("f"), count = document.getElementById("count"), clear = document.getElementById("clear");
+        const body = document.querySelector(".roster tbody");
+        const rows = [...body.querySelectorAll("tr[data-tags]")];
+        const filters = [...document.querySelectorAll(".roster .filters [data-col]")];
+        const value = (r, col) => r.cells[col].dataset.v ?? "";
+        const matches = (el, v) => {
+          const want = el.value.trim().toLowerCase();
+          if (!want) return true;
+          if (el.tagName === "SELECT") {
+            if (el.dataset.kind === "balance") return want === "owes" ? Number(v) > 0 : want === "zero" ? v !== "" && Number(v) <= 0 : v === "";
+            return el.dataset.any === "1" && want === "(none)" ? v === "" : v.toLowerCase() === want;
+          }
+          if (el.dataset.match === "starts") return v.toLowerCase().startsWith(want.replace(/\\s/g, ""));
+          if (el.dataset.match === "range") {
+            const m = want.match(/^(\\d{4})\\s*(?:-|to)\\s*(\\d{4})$/);
+            if (m) return v !== "" && Number(v) >= Number(m[1]) && Number(v) <= Number(m[2]);
+            return v.startsWith(want);
+          }
+          return v.toLowerCase().includes(want);
+        };
         const update = () => {
           const text = q.value.trim().toLowerCase(), tag = f.value;
           let shown = 0, of = 0;
@@ -194,15 +243,40 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
             const tags = r.dataset.tags.split(" ");
             const inGroup = tag === "inactive" ? tags.includes("inactive") : !tags.includes("inactive");
             if (inGroup) of++;
-            const show = inGroup && (!text || r.textContent.toLowerCase().includes(text)) && (!tag || tag === "inactive" || tags.includes(tag));
+            const show = inGroup && (!text || r.textContent.toLowerCase().includes(text)) && (!tag || tag === "inactive" || tags.includes(tag))
+              && filters.every((el) => matches(el, el.dataset.match === "text" ? r.cells[Number(el.dataset.col)].textContent : value(r, Number(el.dataset.col))));
             r.hidden = !show;
             if (show) shown++;
           }
           const word = tag === "inactive" ? " inactive members" : " active members";
           count.textContent = shown === of ? shown + word : shown + " of " + of + word;
+          clear.hidden = !q.value && !f.value && filters.every((el) => !el.value);
         };
         q.addEventListener("input", update);
         f.addEventListener("change", update);
+        for (const el of filters) el.addEventListener(el.tagName === "SELECT" ? "change" : "input", update);
+        clear.addEventListener("click", () => { q.value = ""; f.value = ""; for (const el of filters) el.value = ""; update(); });
+
+        let sortCol = -1, dir = 1;
+        const buttons = [...document.querySelectorAll(".roster button.sort")];
+        const sortBy = (col, type) => {
+          dir = col === sortCol ? -dir : 1;
+          sortCol = col;
+          const key = (r) => value(r, col);
+          const sorted = [...rows].sort((a, b) => {
+            const x = key(a), y = key(b);
+            if (x === "" || y === "") return x === y ? 0 : x === "" ? 1 : -1;
+            const d = type === "num" ? Number(x) - Number(y) : x.localeCompare(y);
+            return d * dir || value(a, 1).localeCompare(value(b, 1));
+          });
+          for (const r of sorted) body.appendChild(r);
+          for (const b of buttons) {
+            const on = Number(b.dataset.col) === col;
+            b.parentElement.setAttribute("aria-sort", on ? (dir > 0 ? "ascending" : "descending") : "none");
+            b.lastElementChild.textContent = on ? (dir > 0 ? " \u25B2" : " \u25BC") : "";
+          }
+        };
+        for (const b of buttons) b.addEventListener("click", () => sortBy(Number(b.dataset.col), b.dataset.type));
       })();
       </script>`,
     );

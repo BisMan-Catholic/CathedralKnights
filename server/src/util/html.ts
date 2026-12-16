@@ -37,7 +37,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;p
 .chart td{border:0;padding:3px 4px}.chart td:first-child{width:38%}.chart td:last-child{width:3.5em;text-align:right;font-variant-numeric:tabular-nums}
 .chart .fill{height:12px;border-radius:6px;background:var(--navy);min-width:2px}@media (prefers-color-scheme:dark){.chart .fill{background:var(--gold)}}
 :where(a,a:visited){color:var(--link)}td a{font-weight:600;text-decoration:none}td a:hover,td a:focus-visible{text-decoration:underline}a.btn,a.btn:visited{color:#fff}a.btn.secondary,a.btn.secondary:visited{color:var(--accent)}
-.scroll{overflow-x:auto}.roster td,.roster th{white-space:nowrap}.roster tr[hidden]{display:none}main.wide,.tabs.wide{max-width:1200px}main.wide input,main.wide textarea,main.wide select{max-width:640px}h3{font-size:16px;margin:18px 0 6px}
+.scroll{overflow-x:auto}.roster td,.roster th{white-space:nowrap}.roster tr[hidden]{display:none}.roster button.sort{background:none;color:inherit;border:0;padding:0;margin:0;font:inherit;font-weight:700;border-radius:0;cursor:pointer}.roster .filters th{padding:2px 4px 8px;font-weight:400}.roster .filters input,.roster .filters select{padding:5px 7px;font-size:13px;border-radius:7px;min-width:5.5em}main.wide,.tabs.wide{max-width:1200px}main.wide input,main.wide textarea,main.wide select{max-width:640px}h3{font-size:16px;margin:18px 0 6px}
 </style></head><body>${body}</body></html>`;
 }
 

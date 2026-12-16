@@ -548,6 +548,9 @@ describe("API + Wallet", () => {
     expect(roster).toContain("Insurance");
     expect(roster).toContain("Honorary");
     expect(roster).toContain('id="q"');
+    expect(roster).toContain('<button type="button" class="sort" data-col="0" data-type="num">Number');
+    expect(roster).toContain('aria-label="Filter by degree"');
+    expect(roster).toContain('<option value="Insurance">Insurance</option>');
     expect(roster).toContain('<main class="wide">');
     expect(overview).toContain('<main class="wide">');
 
