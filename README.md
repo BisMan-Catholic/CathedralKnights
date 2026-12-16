@@ -202,14 +202,15 @@ Local development: `npm install && npm run dev`, then `npm test` (uses synthetic
 
 #### Officer accounts
 
-The main admin signs in to `/admin` with user name `officer` (or `ADMIN_USER`) and the `ADMIN_PASSWORD` secret. On the
-**Officers** tab the main admin adds other officers: the server makes a temporary password to pass along, and the officer
-chooses their own the first time they sign in. **New password** gives an officer a new temporary one, and **Remove**
-signs them out and ends their access. Passwords are stored hashed (PBKDF2), and an officer is signed out after 30
-minutes without activity, or 12 hours after signing in, whichever comes first. Every signed-in officer can see the **Roster** tab, dues balances included, so add
-only officers who need it for council business.
+The first sign-in to `/admin` uses the shared officer login: user name `officer` (or `ADMIN_USER`) and the
+`ADMIN_PASSWORD` secret. On the **Officers** tab an admin adds other officers: the server makes a temporary password to
+pass along, and the officer chooses their own the first time they sign in. **New password** gives an officer a new
+temporary one, and **Remove** signs them out and ends their access. Passwords are stored hashed (PBKDF2), and an
+officer is signed out after 30 minutes without activity, or 12 hours after signing in, whichever comes first. Every
+signed-in officer can see the **Roster** tab, dues balances included, so add only officers who need it for council
+business.
 
-Every officer, the main admin included, must set up two-step verification on the **Account** tab before they can use
+Every officer, the shared login included, must set up two-step verification on the **Account** tab before they can use
 the dashboard. Each officer chooses their main method and can add the other as a backup:
 
 - **Passkey:** Face ID, Touch ID, Windows Hello or a security key. A passkey works only on the address it was made on,
@@ -217,21 +218,30 @@ the dashboard. Each officer chooses their main method and can add the other as a
 - **Authenticator app:** a 6-digit code from an app such as the Passwords app, Google Authenticator or 1Password, with
   eight one-time backup codes.
 
-On the Officers tab the main admin can also give each officer three permissions:
+On the Officers tab each officer can be given:
 
+- **Admin:** every permission, including marking members inactive, the waiting list and making other admins. Only an
+  admin can make, change or remove an admin.
 - **Import roster:** the officer sees **Import** on the Roster tab and can import a roster file.
 - **Backups:** the officer sees **Backups** on the Roster tab and can back up now, download a backup and restore one.
   Like an import, a restore can mark members missing from the backup inactive.
 - **Manage officers:** the officer sees the Officers tab and can add officers, give new temporary passwords, reset
-  two-step, remove officers and set these permissions for others. They can't change the main admin or their own
-  account, so give it only to an officer you'd trust with everyone's access.
+  two-step, remove officers and set the other permissions, for officers who aren't admins.
 
-A change applies on the officer's next page, with no need to sign in again. The main admin always has every permission
-and can't be removed.
+Nobody can change their own account on the Officers tab. A change applies on the officer's next page, with no need to
+sign in again.
 
-If an officer loses their phone or passkey, the main admin (or an officer who can manage officers) presses
-**Reset two-step** on the Officers tab, and the officer sets it up again at their next sign-in. If the main admin loses theirs and has no backup codes, set a new
-`ADMIN_PASSWORD` secret and run **Deploy server**: the new password resets the main admin's two-step verification.
+**Turning off the shared login:** once at least two officers are admins, each with their own password and two-step
+verification, an admin can press **Turn off the shared login** on the Officers tab. Anyone signed in with it is signed
+out, and from then on only officers with their own accounts can sign in. You can then remove the `ADMIN_PASSWORD`
+secret in GitHub. While it's off, the server keeps at least two admins: it won't remove an admin or take Admin away if
+that would leave fewer.
+
+If an officer loses their phone or passkey, an admin (or an officer who can manage officers, for officers who aren't
+admins) presses **Reset two-step** on the Officers tab, and the officer sets it up again at their next sign-in. If the
+shared login is still on and loses its two-step with no backup codes, or every admin is locked out after it's off, set a
+new `ADMIN_PASSWORD` secret and run **Deploy server**: a new password resets the shared login's two-step verification
+and turns the shared login back on.
 
 #### 3. The roster
 
@@ -240,9 +250,9 @@ Officers keep the roster on the dashboard's **Roster** tab:
 - **Every officer** can add a member, edit his details, record dues, and keep the list of men waiting for a member
   number. When a number comes, entering it moves him onto the roster. **Download CSV** saves a copy in `roster.csv`'s
   columns.
-- **The main admin** alone can mark a member inactive (which voids his cards) or reactivate him, take someone off the
-  waiting list. Importing a file is for the main admin and officers given **Import roster**, and backups for the main
-  admin and officers given **Backups**.
+- **Admins** alone can mark a member inactive (which voids his cards) or reactivate him and take someone off the
+  waiting list. Importing a file is for admins and officers given **Import roster**, and backups for admins and
+  officers given **Backups**.
 - **Import** takes the Knights of Columbus member export or a roster CSV. Rows are matched by member number, a file
   changes only the columns it has, and columns the roster doesn't keep (addresses, phone numbers, email) are dropped.
   A preview shows new members, changes and members missing from the file, and nothing is saved until **Apply**.
@@ -251,7 +261,7 @@ Officers keep the roster on the dashboard's **Roster** tab:
 
 **Nightly backups:** create a private R2 bucket in the council's Cloudflare account, set the `ROSTER_BACKUP_BUCKET`
 variable to its name and run **Deploy server**. Every night the server saves the roster and the waiting list there
-and keeps 90 days; the main admin, and officers given **Backups**, can download or restore one from **Backups** on the
+and keeps 90 days; admins, and officers given **Backups**, can download or restore one from **Backups** on the
 Roster tab. In Docker, backups go
 to `BACKUP_DIR` (default: a `backups` folder beside the database).
 

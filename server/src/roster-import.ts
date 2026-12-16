@@ -1,7 +1,7 @@
 /**
  * Importing a roster file on the dashboard: the KofC member export, or a roster.csv (a download or a nightly
  * backup). Rows are matched to the roster by member number. A file only changes the columns it has, so the
- * council's own columns (like recurring dues) stay as they are. Nothing is saved until the main admin presses Apply.
+ * council's own columns (like recurring dues) stay as they are. Nothing is saved until an officer who may import presses Apply.
  */
 import { config } from "./config.js";
 import {
@@ -99,7 +99,7 @@ export interface ImportPlan {
   added: ImportChange[];
   changed: ImportChange[];
   unchanged: number;
-  /** Active members (not guests) the file doesn't have. They're marked inactive only if the main admin ticks the box. */
+  /** Active members (not guests) the file doesn't have. They're marked inactive only if the officer ticks the box. */
   missing: Member[];
   /** New members whose file gave no paid-through year; they're added as behind on dues. */
   noDuesYear: string[];

@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
   last_seen_at        INTEGER NOT NULL DEFAULT 0 -- the officer's last page load; signed out after IDLE_SECONDS without one
 );
 
--- Officers the main admin added. The main admin (ADMIN_USER / ADMIN_PASSWORD) has no row.
+-- Officers an admin added. The shared officer login (ADMIN_USER / ADMIN_PASSWORD) has no row.
 CREATE TABLE IF NOT EXISTS officers (
   username              TEXT PRIMARY KEY,
   name                  TEXT NOT NULL,
@@ -76,11 +76,12 @@ CREATE TABLE IF NOT EXISTS officers (
   can_import            INTEGER NOT NULL DEFAULT 0, -- 1 if they may import a roster file
   can_manage_officers   INTEGER NOT NULL DEFAULT 0, -- 1 if they may add, reset and remove officers and set permissions
   can_backups           INTEGER NOT NULL DEFAULT 0, -- 1 if they may see, download and restore roster backups
+  is_admin              INTEGER NOT NULL DEFAULT 0, -- 1 if they have every permission, like the shared login
   created_at            INTEGER NOT NULL,
   updated_at            INTEGER NOT NULL
 );
 
--- Two-step verification (authenticator app) for any officer, the main admin included.
+-- Two-step verification (authenticator app) for any officer, the shared login included.
 CREATE TABLE IF NOT EXISTS officer_two_factor (
   username      TEXT PRIMARY KEY,
   secret        TEXT NOT NULL,                -- base32 TOTP secret
@@ -88,7 +89,7 @@ CREATE TABLE IF NOT EXISTS officer_two_factor (
   last_step     INTEGER NOT NULL DEFAULT 0,   -- last 30-second step used, so a code works only once
   backup_codes  TEXT NOT NULL DEFAULT '',     -- comma-separated SHA-256 hashes of unused backup codes
   created_at    INTEGER NOT NULL,
-  admin_marker  TEXT NOT NULL DEFAULT ''      -- main admin only: hash of ADMIN_PASSWORD at setup; a new password resets it
+  admin_marker  TEXT NOT NULL DEFAULT ''      -- shared login only: hash of ADMIN_PASSWORD at setup; a new password resets it
 );
 
 -- Passkeys (WebAuthn) an officer can use as their second step.
@@ -99,7 +100,7 @@ CREATE TABLE IF NOT EXISTS officer_passkeys (
   public_key    TEXT NOT NULL,                -- JWK
   alg           INTEGER NOT NULL,             -- COSE algorithm: -7 ES256, -257 RS256
   sign_count    INTEGER NOT NULL DEFAULT 0,
-  admin_marker  TEXT NOT NULL DEFAULT '',     -- main admin only, as in officer_two_factor
+  admin_marker  TEXT NOT NULL DEFAULT '',     -- shared login only, as in officer_two_factor
   created_at    INTEGER NOT NULL,
   last_used_at  INTEGER
 );
@@ -195,7 +196,7 @@ CREATE TABLE IF NOT EXISTS pending_members (
   updated_at         INTEGER NOT NULL
 );
 
--- An uploaded roster file waiting for the main admin to press Apply. Kept an hour.
+-- An uploaded roster file waiting for an officer to press Apply. Kept an hour.
 CREATE TABLE IF NOT EXISTS roster_imports (
   id          TEXT PRIMARY KEY,
   officer     TEXT NOT NULL,
@@ -206,6 +207,12 @@ CREATE TABLE IF NOT EXISTS roster_imports (
 );
 
 CREATE TABLE IF NOT EXISTS roster_settings (
+  key    TEXT PRIMARY KEY,
+  value  TEXT NOT NULL
+);
+
+-- Dashboard switches, like shared_login_off (a hash tied to the ADMIN_PASSWORD it was turned off with).
+CREATE TABLE IF NOT EXISTS dashboard_settings (
   key    TEXT PRIMARY KEY,
   value  TEXT NOT NULL
 );
@@ -232,6 +239,7 @@ export const MIGRATIONS: [table: string, column: string, definition: string][] =
   ["officers", "can_manage_officers", "INTEGER NOT NULL DEFAULT 0"],
   ["officers", "can_backups", "INTEGER NOT NULL DEFAULT 0"],
   ["members", "guest", "INTEGER NOT NULL DEFAULT 0"],
+  ["officers", "is_admin", "INTEGER NOT NULL DEFAULT 0"],
 ];
 
 
