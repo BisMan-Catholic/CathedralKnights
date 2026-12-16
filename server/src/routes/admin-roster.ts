@@ -136,6 +136,33 @@ const errorCard = (errors: string[]) =>
 export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport, googleFetch?: FetchFn, backups?: BackupStore) {
   const when = (s: unknown) =>
     new Date(Number(s) * 1000).toLocaleString("en-US", { timeZone: config.council.timeZone, dateStyle: "medium", timeStyle: "short" });
+  /** Wallet card and app status for one member: what the server knows, never more. */
+  const walletCard = (
+    m: Member,
+    passes: { kind: string; updated_at: number; google_saved: number; devices: number; added: number | null }[],
+    signIns: { n: number; last: number | null } | undefined,
+    phones: { platform: string; n: number; last: number }[],
+  ) => {
+    const cardRows = passes.map((p) => {
+      const label = p.kind === "assembly" ? "Assembly card (4th degree)" : "Council card";
+      const apple = p.devices
+        ? `On ${p.devices} ${p.devices === 1 ? "device" : "devices"}${p.added ? `, first added ${esc(when(p.added))}` : ""}`
+        : '<span class="muted">Downloaded, not on a device now</span>';
+      const google = p.google_saved ? "Add to Google Wallet started" : '<span class="muted">Not added</span>';
+      return `<tr><td>${label}</td><td>${apple}</td><td>${google}</td><td>${esc(when(p.updated_at))}</td></tr>`;
+    }).join("");
+    const app = signIns?.n
+      ? `Signed in, most recently on ${esc(when(signIns.last))}${signIns.n > 1 ? ` (${signIns.n} sign-ins still open)` : ""}`
+      : '<span class="muted">Not signed in to the app</span>';
+    const push = phones.length
+      ? phones.map((d) => `${d.n} ${d.platform === "android" ? "Android" : "iPhone or iPad"}, last checked in ${esc(when(d.last))}`).join("; ")
+      : '<span class="muted">None</span>';
+    return `<div class="card"><h2>Wallet and app</h2>
+      ${cardRows ? `<table><tr><th>Card</th><th>Apple Wallet</th><th>Google Wallet</th><th>Card last updated</th></tr>${cardRows}</table>`
+        : `<p class="muted">${m.active ? "He hasn't added his card yet." : "No card was issued."}</p>`}
+      <p><strong>App:</strong> ${app}</p><p><strong>Notifications:</strong> ${push}</p>
+      <p class="muted">Google doesn't tell the council whether a card was saved, only that he started adding it.</p></div>`;
+  };
   const flash = (c: Context) => (c.req.query("ok") ? `<div class="card ok">${esc(c.req.query("ok"))}</div>` : "");
   const page = (c: Context<AdminEnv>, title: string, body: string, status: 200 | 400 | 403 | 404 = 200) =>
     c.html(officerPage(c.get("officer"), "roster", title, body), status);
@@ -195,7 +222,8 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
         <div><label for="f">Show</label><select id="f"><option value="">Everyone</option><option value="behind">Behind on dues</option>
           <option value="owes">Owes a balance</option><option value="fourth">4th degree</option><option value="recurring">Recurring dues</option>
           <option value="inactive">Inactive</option></select></div>
-      </div><p class="muted"><span id="count">${active} active members</span> <button type="button" class="btn secondary" id="clear" hidden style="margin:0 0 0 8px;padding:4px 10px;font-size:13px">Clear filters</button></p>
+      </div><p class="muted"><span id="count">${active} active members</span> <button type="button" class="btn secondary" id="clear" hidden style="margin:0 0 0 8px;padding:4px 10px;font-size:13px">Clear filters</button>
+        <a class="btn secondary" id="export" href="/admin/roster.csv" hidden style="margin:0 0 0 8px;padding:4px 10px;font-size:13px">Download what's shown</a></p>
       <div class="scroll"><table class="roster"><thead><tr>${COLUMNS.map((c, i) => `<th aria-sort="none"><button type="button" class="sort" data-col="${i}" data-type="${c.type}">${c.label}<span aria-hidden="true"></span></button></th>`).join("")}</tr>
         <tr class="filters">
           <th><input data-col="0" data-match="starts" inputmode="numeric" placeholder="Starts with" aria-label="Filter by member number" autocomplete="off"></th>
@@ -217,6 +245,15 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
       <script>
       (() => {
         const q = document.getElementById("q"), f = document.getElementById("f"), count = document.getElementById("count"), clear = document.getElementById("clear");
+        const exportLink = document.getElementById("export");
+        let sorted = false;
+        const updateExport = () => {
+          const shown = [...body.querySelectorAll("tr[data-tags]")].filter((r) => !r.hidden);
+          const filtered = !clear.hidden;
+          exportLink.hidden = !(filtered || sorted) || shown.length === 0;
+          exportLink.href = "/admin/roster.csv?only=" + shown.map((r) => value(r, 0)).join(",");
+          exportLink.textContent = "Download what's shown (" + shown.length + ")";
+        };
         const body = document.querySelector(".roster tbody");
         const rows = [...body.querySelectorAll("tr[data-tags]")];
         const filters = [...document.querySelectorAll(".roster .filters [data-col]")];
@@ -251,6 +288,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
           const word = tag === "inactive" ? " inactive members" : " active members";
           count.textContent = shown === of ? shown + word : shown + " of " + of + word;
           clear.hidden = !q.value && !f.value && filters.every((el) => !el.value);
+          updateExport();
         };
         q.addEventListener("input", update);
         f.addEventListener("change", update);
@@ -263,13 +301,15 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
           dir = col === sortCol ? -dir : 1;
           sortCol = col;
           const key = (r) => value(r, col);
-          const sorted = [...rows].sort((a, b) => {
+          const order = [...rows].sort((a, b) => {
             const x = key(a), y = key(b);
             if (x === "" || y === "") return x === y ? 0 : x === "" ? 1 : -1;
             const d = type === "num" ? Number(x) - Number(y) : x.localeCompare(y);
             return d * dir || value(a, 1).localeCompare(value(b, 1));
           });
-          for (const r of sorted) body.appendChild(r);
+          for (const r of order) body.appendChild(r);
+          sorted = true;
+          updateExport();
           for (const b of buttons) {
             const on = Number(b.dataset.col) === col;
             b.parentElement.setAttribute("aria-sort", on ? (dir > 0 ? "ascending" : "descending") : "none");
@@ -282,11 +322,20 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
     );
   });
 
-  admin.get("/roster.csv", async (c) =>
-    c.body(rosterCsv(await listMembers(db)), 200, {
-      "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="roster-${councilDate()}.csv"`, "cache-control": "no-store",
-    }),
-  );
+  /** The whole roster, or with ?only=1,2,3 just those members in that order (the Roster tab's "Download what's shown"). */
+  admin.get("/roster.csv", async (c) => {
+    const members = await listMembers(db);
+    const only = c.req.query("only");
+    let list = members, name = `roster-${councilDate()}.csv`;
+    if (only !== undefined) {
+      const byNumber = new Map(members.map((m) => [m.memberNumber, m]));
+      list = [...new Set(only.split(",").map((n) => n.trim()).filter(Boolean))].flatMap((n) => byNumber.get(n) ?? []);
+      name = `roster-shown-${councilDate()}.csv`;
+    }
+    return c.body(rosterCsv(list), 200, {
+      "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store",
+    });
+  });
 
   admin.get("/pending.csv", async (c) =>
     c.body(pendingCsv(await listPending(db)), 200, {
@@ -560,7 +609,13 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
   async function memberPage(c: Context<AdminEnv>, m: Member, form: Partial<RosterRow> = memberToRow(m), errors: string[] = [], status: 200 | 400 = 200) {
     const o = c.get("officer");
     const history = await db.all<{ at: number; officer: string; officer_name: string; action: string; changes: string }>(
-      "SELECT * FROM roster_changes WHERE member_number = ? ORDER BY at DESC, id DESC LIMIT 50", m.memberNumber);
+      "SELECT * FROM roster_changes WHERE member_number = ? ORDER BY at DESC, id DESC", m.memberNumber);
+    const passes = await db.all<{ kind: string; updated_at: number; google_saved: number; devices: number; added: number | null }>(
+      `SELECT p.kind, p.updated_at, p.google_saved, COUNT(r.device_id) AS devices, MIN(r.created_at) AS added
+       FROM passes p LEFT JOIN pass_registrations r ON r.serial = p.serial WHERE p.member_number = ? GROUP BY p.serial ORDER BY p.kind DESC`, m.memberNumber);
+    const signIns = await db.get<{ n: number; last: number | null }>("SELECT COUNT(*) AS n, MAX(created_at) AS last FROM sessions WHERE member_number = ?", m.memberNumber);
+    const phones = await db.all<{ platform: string; n: number; last: number }>(
+      "SELECT platform, COUNT(*) AS n, MAX(updated_at) AS last FROM app_devices WHERE member_number = ? GROUP BY platform ORDER BY platform DESC", m.memberNumber);
     const year = duesYearToRecord();
     const behind = !duesCurrent(m);
     return page(
@@ -576,6 +631,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
         <p class="muted">Member numbers can't be changed here. Saving updates his card in Apple and Google Wallet.</p></div>
       ${o.main ? `<div class="card"><form method="post" action="/admin/roster/${esc(m.memberNumber)}/${m.active ? "inactive" : "active"}">
         <button class="btn secondary${m.active ? " danger" : ""}" ${askFirst(m.active ? `Mark ${displayName(m)} inactive? His card will show as void.` : `Reactivate ${displayName(m)}?`)}>${m.active ? "Mark inactive" : "Reactivate"}</button></form></div>` : ""}
+      ${walletCard(m, passes, signIns, phones)}
       <div class="card"><h2>History</h2><table>${history
         .map((h) => `<tr><td>${esc(when(h.at))}</td><td>${esc(h.officer_name || h.officer)}</td><td>${esc(ACTIONS[h.action] ?? h.action)}${changesList(JSON.parse(h.changes))}</td></tr>`)
         .join("") || '<tr><td colspan="3">No changes recorded yet.</td></tr>'}</table></div>`,
