@@ -216,8 +216,18 @@ the dashboard. Each officer chooses their main method and can add the other as a
 - **Authenticator app:** a 6-digit code from an app such as the Passwords app, Google Authenticator or 1Password, with
   eight one-time backup codes.
 
-If an officer loses their phone or passkey, the main admin presses **Reset two-step** on the Officers tab, and the
-officer sets it up again at their next sign-in. If the main admin loses theirs and has no backup codes, set a new
+On the Officers tab the main admin can also give each officer two permissions:
+
+- **Import roster:** the officer sees **Import** on the Roster tab and can import a roster file.
+- **Manage officers:** the officer sees the Officers tab and can add officers, give new temporary passwords, reset
+  two-step, remove officers and set these permissions for others. They can't change the main admin or their own
+  account, so give it only to an officer you'd trust with everyone's access.
+
+A change applies on the officer's next page, with no need to sign in again. The main admin always has every permission
+and can't be removed.
+
+If an officer loses their phone or passkey, the main admin (or an officer who can manage officers) presses
+**Reset two-step** on the Officers tab, and the officer sets it up again at their next sign-in. If the main admin loses theirs and has no backup codes, set a new
 `ADMIN_PASSWORD` secret and run **Deploy server**: the new password resets the main admin's two-step verification.
 
 #### 3. The roster
@@ -228,7 +238,7 @@ Officers keep the roster on the dashboard's **Roster** tab:
   number. When a number comes, entering it moves him onto the roster. **Download CSV** saves a copy in `roster.csv`'s
   columns.
 - **The main admin** alone can mark a member inactive (which voids his cards) or reactivate him, take someone off the
-  waiting list, import a file and restore a backup.
+  waiting list and restore a backup. Importing a file is for the main admin and officers given **Import roster**.
 - **Import** takes the Knights of Columbus member export or a roster CSV. Rows are matched by member number, a file
   changes only the columns it has, and columns the roster doesn't keep (addresses, phone numbers, email) are dropped.
   A preview shows new members, changes and members missing from the file, and nothing is saved until **Apply**.

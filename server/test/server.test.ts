@@ -1134,6 +1134,48 @@ describe("API + Wallet", () => {
       expect((await history("1000001")).at(-1)!.action).toBe("restore");
     });
 
+    it("lets the main admin give officers Import roster and Manage officers, which apply at once", async () => {
+      const { cookie: admin } = await officer();
+      const sam = await secondOfficer(admin);
+      const csv = "Member Number,First Name,Last Name,Degree,Council\n1000012,New,Knight,3,6540";
+      expect((await app.request("/admin/roster/import", { headers: { cookie: sam } })).status).toBe(403);
+      expect((await app.request("/admin/officers", { headers: { cookie: sam } })).status).toBe(403);
+      expect((await post("/admin/officers/sam/permissions", sam, { import: "1", manage: "1" })).status).toBe(403);
+
+      const page = await (await app.request("/admin/officers", { headers: { cookie: admin } })).text();
+      expect(page).toContain('action="/admin/officers/sam/permissions"');
+      const granted = await post("/admin/officers/sam/permissions", admin, { import: "1" });
+      expect(decodeURIComponent(granted.headers.get("location")!)).toContain("can now import the roster.");
+      const list = await (await app.request("/admin/roster", { headers: { cookie: sam } })).text();
+      expect(list).toContain('href="/admin/roster/import"');
+      expect(list).not.toContain('href="/admin/officers"');
+      expect(list).not.toContain("/admin/roster/backups");
+      expect((await app.request("/admin/roster/import", { headers: { cookie: sam } })).status).toBe(200);
+      expect((await upload(sam, csv)).status).toBe(303);
+
+      // Manage officers: the Officers tab, but never the main admin or their own row.
+      await post("/admin/officers/sam/permissions", admin, { manage: "1" });
+      expect((await upload(sam, csv)).status).toBe(403);
+      const officers = await (await app.request("/admin/officers", { headers: { cookie: sam } })).text();
+      expect(officers).toContain("This is you: Manage officers");
+      expect(officers).not.toContain('action="/admin/officers/sam/permissions"');
+      expect(officers).not.toContain('action="/admin/officers/officer/');
+      const added = await post("/admin/officers", sam, { name: "Lee Warden", username: "lee" });
+      expect(added.status).toBe(200);
+      await post("/admin/officers/lee/permissions", sam, { import: "1", manage: "1" });
+      expect(await db.get("SELECT can_import, can_manage_officers FROM officers WHERE username = 'lee'")).toEqual({ can_import: 1, can_manage_officers: 1 });
+      await post("/admin/officers/sam/permissions", sam, { import: "1" });
+      await post("/admin/officers/officer/delete", sam);
+      await post("/admin/officers/officer/reset", sam);
+      expect(await db.get("SELECT can_import, can_manage_officers FROM officers WHERE username = 'sam'")).toEqual({ can_import: 0, can_manage_officers: 1 });
+      expect((await officer()).res.status).toBe(303);
+
+      // Taking a permission away works on the next page they open.
+      await post("/admin/officers/sam/permissions", admin, {});
+      expect((await app.request("/admin/officers", { headers: { cookie: sam } })).status).toBe(403);
+      expect((await post("/admin/officers/lee/delete", sam)).status).toBe(403);
+    });
+
     it("explains how to set up backups when there's no bucket", async () => {
       const { cookie: admin } = await officer();
       expect(await (await app.request("/admin/roster/backups", { headers: { cookie: admin } })).text()).toContain("ROSTER_BACKUP_BUCKET");

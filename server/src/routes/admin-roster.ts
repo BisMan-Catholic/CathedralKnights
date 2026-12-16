@@ -127,6 +127,9 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
     c.html(officerPage(c.get("officer"), "roster", title, body), status);
   const mainOnly = (c: Context<AdminEnv>) =>
     c.get("officer").main ? undefined : page(c, "Roster", `<div class="card"><p>Only the main admin can do that.</p><p><a href="/admin/roster">Back to the roster</a></p></div>`, 403);
+  /** Importing a roster file: the main admin, and officers given Import roster on the Officers tab. */
+  const importersOnly = (c: Context<AdminEnv>) =>
+    c.get("officer").canImport ? undefined : page(c, "Roster", `<div class="card"><p>Ask the main admin for permission to import the roster.</p><p><a href="/admin/roster">Back to the roster</a></p></div>`, 403);
 
   /** Saves members, refreshes their cards, and says what happened. */
   async function save(c: Context<AdminEnv>, members: Member[], action: string, also: Parameters<typeof saveMembers>[2]["also"] = []) {
@@ -165,7 +168,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
       <div class="card actions"><a class="btn" href="/admin/roster/new">Add a member</a>
         <a class="btn secondary" href="/admin/roster.csv">Download CSV</a>
         <a class="btn secondary" href="/admin/roster/changes">Changes</a>
-        ${o.main ? `<a class="btn secondary" href="/admin/roster/import">Import</a> <a class="btn secondary" href="/admin/roster/backups">Backups</a>` : ""}</div>
+        ${o.canImport ? `<a class="btn secondary" href="/admin/roster/import">Import</a>` : ""} ${o.main ? `<a class="btn secondary" href="/admin/roster/backups">Backups</a>` : ""}</div>
       <div class="card"><div class="row">
         <div><label for="q">Search</label><input id="q" type="search" placeholder="Name or member number" autocomplete="off"></div>
         <div><label for="f">Show</label><select id="f"><option value="">Everyone</option><option value="behind">Behind on dues</option>
@@ -354,10 +357,10 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
     <p class="muted">A file changes only the columns it has, so recurring dues and anything else the export leaves out stay as they are.
     Columns the roster doesn't keep, like addresses, phone numbers and email, are dropped and never stored.</p></div>`;
 
-  admin.get("/roster/import", (c) => mainOnly(c) ?? page(c, "Import", importForm()));
+  admin.get("/roster/import", (c) => importersOnly(c) ?? page(c, "Import", importForm()));
 
   admin.post("/roster/import", async (c) => {
-    const refused = mainOnly(c);
+    const refused = importersOnly(c);
     if (refused) return refused;
     const f = await c.req.parseBody();
     const upload = f.file;
@@ -391,7 +394,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
   }
 
   admin.get("/roster/import/:id{[0-9a-f]+}", async (c) => {
-    const refused = mainOnly(c);
+    const refused = importersOnly(c);
     if (refused) return refused;
     const imp = await loadImport(c);
     if (!imp) return page(c, "Import", `<div class="card"><p>That preview has run out. <a href="/admin/roster/import">Upload the file again</a>.</p></div>`, 404);
@@ -400,7 +403,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
   });
 
   admin.post("/roster/import/:id{[0-9a-f]+}/apply", async (c) => {
-    const refused = mainOnly(c);
+    const refused = importersOnly(c);
     if (refused) return refused;
     const imp = await loadImport(c);
     if (!imp) return page(c, "Import", `<div class="card"><p>That preview has run out. <a href="/admin/roster/import">Upload the file again</a>.</p></div>`, 404);
@@ -415,7 +418,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
   });
 
   admin.post("/roster/import/:id{[0-9a-f]+}/cancel", async (c) => {
-    const refused = mainOnly(c);
+    const refused = importersOnly(c);
     if (refused) return refused;
     await db.run("DELETE FROM roster_imports WHERE id = ? AND officer = ?", c.req.param("id"), c.get("officer").username);
     return c.redirect("/admin/roster?ok=Nothing+was+changed.", 303);
