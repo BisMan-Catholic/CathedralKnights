@@ -5,7 +5,8 @@ name: Deploy server
 #
 # Settings → Secrets and variables → Actions
 #   Variables: CLOUDFLARE_ACCOUNT_ID, D1_DATABASE_ID, WALLET_MTLS_CERT_ID (after "Upload Wallet certificate"),
-#              ANDROID_CERT_SHA256 (optional, for Android app links), GOOGLE_WALLET_ISSUER_ID (optional)
+#              ANDROID_CERT_SHA256 (optional, for Android app links), GOOGLE_WALLET_ISSUER_ID (optional),
+#              ROSTER_BACKUP_BUCKET (optional, the private R2 bucket for nightly roster backups)
 #   Secrets:   CLOUDFLARE_API_TOKEN, APPLE_TEAM_ID, PASS_SIGNER_CERT, PASS_SIGNER_KEY, APPLE_WWDR_CERT,
 #              APNS_KEY_ID, APNS_KEY, ADMIN_PASSWORD, ROSTER_SYNC_TOKEN, JOIN_WEBHOOK_URL (optional),
 #              FCM_SERVICE_ACCOUNT (optional, for Android notifications),
@@ -55,12 +56,16 @@ jobs:
         env:
           D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
           WALLET_MTLS_CERT_ID: ${{ vars.WALLET_MTLS_CERT_ID }}
+          ROSTER_BACKUP_BUCKET: ${{ vars.ROSTER_BACKUP_BUCKET }}
         run: |
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Add the CLOUDFLARE_API_TOKEN secret"; exit 1; }
           test -n "$D1_DATABASE_ID" || { echo "::error::Add the D1_DATABASE_ID variable"; exit 1; }
           sed -i "s/REPLACE_WITH_D1_DATABASE_ID/$D1_DATABASE_ID/" wrangler.toml
           if [ -n "$WALLET_MTLS_CERT_ID" ]; then
             printf '\n[[mtls_certificates]]\nbinding = "WALLET_MTLS"\ncertificate_id = "%s"\n' "$WALLET_MTLS_CERT_ID" >> wrangler.toml
+          fi
+          if [ -n "$ROSTER_BACKUP_BUCKET" ]; then
+            printf '\n[[r2_buckets]]\nbinding = "ROSTER_BACKUPS"\nbucket_name = "%s"\n' "$ROSTER_BACKUP_BUCKET" >> wrangler.toml
           fi
 
       - name: Upload Wallet certificate (one time)

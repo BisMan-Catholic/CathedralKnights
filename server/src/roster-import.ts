@@ -1,0 +1,137 @@
+/**
+ * Importing a roster file on the dashboard: the KofC member export, or a roster.csv (a download or a nightly
+ * backup). Rows are matched to the roster by member number. A file only changes the columns it has, so the
+ * council's own columns (like recurring dues) stay as they are. Nothing is saved until the main admin presses Apply.
+ */
+import { config } from "./config.js";
+import {
+  currentDuesYear, displayName, memberChanges, memberFromRow, memberToRow, parseCsv,
+  type FieldChange, type Member, type RosterColumn, type RosterRow,
+} from "./roster.js";
+
+/** Header names seen in roster files, lowercased with anything but letters and digits turned into "_". */
+const ALIASES: Record<string, RosterColumn> = {
+  member_number: "member_number", member_no: "member_number", member: "member_number", membership_number: "member_number",
+  member_id: "member_number", mbr_no: "member_number", mbr_number: "member_number", member_num: "member_number",
+  first_name: "first_name", first: "first_name", firstname: "first_name", given_name: "first_name",
+  middle_initial: "middle_initial", middle_name: "middle_initial", middle: "middle_initial", mi: "middle_initial",
+  last_name: "last_name", last: "last_name", lastname: "last_name", surname: "last_name",
+  suffix: "suffix", name_suffix: "suffix",
+  degree: "degree", current_degree: "degree", highest_degree: "degree",
+  council_number: "council_number", council: "council_number", council_no: "council_number",
+  assembly_number: "assembly_number", assembly: "assembly_number", assembly_no: "assembly_number",
+  dues_paid_through: "dues_paid_through", paid_through: "dues_paid_through",
+  status: "status",
+  recurring_dues: "recurring_dues",
+  dues_assessment_balance: "dues_assessment_balance", dues_balance: "dues_assessment_balance", balance: "dues_assessment_balance",
+  member_type: "member_type", membership_type: "member_type",
+  member_class: "member_class", membership_class: "member_class",
+  years_of_service_council: "years_of_service_council", years_of_service: "years_of_service_council", council_years_of_service: "years_of_service_council",
+  first_degree_date: "first_degree_date", "1st_degree_date": "first_degree_date", first_degree: "first_degree_date",
+  fourth_degree_date: "fourth_degree_date", "4th_degree_date": "fourth_degree_date", fourth_degree: "fourth_degree_date",
+  years_of_service_assembly: "years_of_service_assembly", assembly_years_of_service: "years_of_service_assembly",
+  clergy_status: "clergy_status", clergy: "clergy_status", clergy_title: "clergy_status",
+};
+
+export const normalizeHeader = (h: string) => h.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+
+const DEGREE_WORDS: Record<string, string> = { first: "1", second: "2", third: "3", fourth: "4" };
+
+/** "3rd", "Third Degree" or "3" → "3". Anything else stays as it is, for the roster check to refuse. */
+function cleanDegree(s: string): string {
+  const t = s.trim().toLowerCase();
+  const digit = t.match(/^([1-4])(st|nd|rd|th)?(\s+degree)?$/);
+  if (digit) return digit[1];
+  const word = t.match(/^(first|second|third|fourth)(\s+degree)?$/);
+  return word ? DEGREE_WORDS[word[1]] : s.trim();
+}
+
+/** A roster file read into rows that hold only the columns the file has. */
+export interface ImportFile {
+  rows: Partial<RosterRow>[];
+  /** The roster columns the file has. */
+  columns: RosterColumn[];
+  /** Headers the roster doesn't keep (like addresses). They're dropped, never stored. */
+  ignored: string[];
+  errors: string[];
+}
+
+export function readImportFile(text: string): ImportFile {
+  const table = parseCsv(text);
+  if (!table.length) return { rows: [], columns: [], ignored: [], errors: ["The file is empty."] };
+  const header = table[0];
+  const map: (RosterColumn | undefined)[] = header.map((h) => ALIASES[normalizeHeader(h)]);
+  const columns = [...new Set(map.filter((c): c is RosterColumn => !!c))];
+  const ignored = header.filter((h, i) => !map[i] && h.trim()).map((h) => h.trim());
+  const errors: string[] = [];
+  if (!columns.includes("member_number")) errors.push("The file needs a member number column.");
+  const seen = new Set<string>();
+  const rows: Partial<RosterRow>[] = [];
+  table.slice(1).forEach((cells, i) => {
+    const row: Partial<RosterRow> = {};
+    map.forEach((col, j) => {
+      if (!col || row[col]) return;
+      let v = (cells[j] ?? "").trim();
+      if (col === "member_number") v = v.replace(/[\s-]/g, "");
+      if (col === "middle_initial") v = v.replace(/\.$/, "").slice(0, 1);
+      if (col === "degree") v = cleanDegree(v);
+      row[col] = v;
+    });
+    const n = row.member_number ?? "";
+    if (columns.includes("member_number")) {
+      if (!n) errors.push(`Line ${i + 2}: no member number.`);
+      else if (seen.has(n)) errors.push(`Line ${i + 2}: member number ${n} is in the file twice.`);
+    }
+    seen.add(n);
+    rows.push(row);
+  });
+  return { rows, columns, ignored, errors };
+}
+
+export interface ImportChange {
+  member: Member;
+  name: string;
+  changes: FieldChange[];
+}
+
+export interface ImportPlan {
+  added: ImportChange[];
+  changed: ImportChange[];
+  unchanged: number;
+  /** Active members the file doesn't have. They're marked inactive only if the main admin ticks the box. */
+  missing: Member[];
+  /** New members whose file gave no paid-through year; they're added as behind on dues. */
+  noDuesYear: string[];
+  errors: string[];
+}
+
+/** Compares a file with the roster as it is now. */
+export function planImport(current: Member[], file: ImportFile): ImportPlan {
+  const byNumber = new Map(current.map((m) => [m.memberNumber, m]));
+  const plan: ImportPlan = { added: [], changed: [], unchanged: 0, missing: [], noDuesYear: [], errors: [...file.errors] };
+  if (plan.errors.length) return plan;
+  const inFile = new Set<string>();
+  file.rows.forEach((row, i) => {
+    const n = row.member_number!;
+    inFile.add(n);
+    const prev = byNumber.get(n);
+    const base: Partial<RosterRow> = prev
+      ? memberToRow(prev)
+      : { status: "active", recurring_dues: "no", council_number: config.council.number, degree: "1", dues_paid_through: String(currentDuesYear() - 1) };
+    const merged: Partial<RosterRow> = { ...base };
+    for (const c of file.columns) if (row[c] !== undefined && !(prev === undefined && row[c] === "" && base[c])) merged[c] = row[c];
+    const { member, errors } = memberFromRow(merged);
+    if (!member) {
+      plan.errors.push(...errors.map((e) => `Line ${i + 2} (${[row.first_name, row.last_name].filter(Boolean).join(" ") || n}): ${e}`));
+      return;
+    }
+    const changes = memberChanges(prev, member);
+    if (!prev) {
+      plan.added.push({ member, name: displayName(member), changes });
+      if (!row.dues_paid_through) plan.noDuesYear.push(displayName(member));
+    } else if (changes.length) plan.changed.push({ member, name: displayName(member), changes });
+    else plan.unchanged++;
+  });
+  plan.missing = current.filter((m) => m.active && !inFile.has(m.memberNumber));
+  return plan;
+}

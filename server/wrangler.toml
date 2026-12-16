@@ -24,6 +24,11 @@ migrations_dir = "migrations"
 # The D1 id and the Wallet mTLS certificate binding are filled in at deploy time from GitHub
 # variables (D1_DATABASE_ID, WALLET_MTLS_CERT_ID); see .github/workflows/deploy.yml.
 
+# Nightly roster backup, 3:15 AM Central (CST; 4:15 in summer). The backup bucket binding (ROSTER_BACKUPS) is added
+# by Deploy server when the ROSTER_BACKUP_BUCKET variable is set, so the Worker deploys before the bucket exists.
+[triggers]
+crons = ["15 9 * * *"]
+
 [vars]
 PUBLIC_URL = "https://cathedralknights.app"
 COUNCIL_TIME_ZONE = "America/Chicago"

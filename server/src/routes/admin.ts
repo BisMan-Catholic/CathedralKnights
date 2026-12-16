@@ -2,48 +2,36 @@ import { Hono } from "hono";
 import { config } from "../config.js";
 import { type DB, now } from "../db.js";
 import { joinRequestsCsv } from "../join.js";
-import { appPushConfigured, pushPassUpdates, pushToApp, type ApnsTransport } from "../push/apns.js";
-import { updateGoogleCards } from "../passes/google.js";
+import { appPushConfigured, pushToApp, type ApnsTransport } from "../push/apns.js";
+import type { BackupStore } from "../backup.js";
+import { refreshCards } from "../cards.js";
 import { androidPushConfigured, pushToAndroid, type FetchFn } from "../push/fcm.js";
-import { cardName, duesCurrent, listMembers, parseRoster, syncRoster } from "../roster.js";
-import { memberClassName, memberTypeName, money } from "../passes/membership.js";
+import { parseRoster, rosterManagedInDashboard, syncRoster } from "../roster.js";
 import { bars, dashboardStats } from "../stats.js";
 import { safeEq } from "../officers.js";
 import { esc } from "../util/html.js";
 import { type AdminEnv, mountOfficerAuth, officerPage } from "./admin-auth.js";
+import { rosterRoutes } from "./admin-roster.js";
 
-/** Pushes Wallet updates for every pass of the given members. */
-async function pushMembers(db: DB, apns: ApnsTransport, memberNumbers: string[]): Promise<number> {
-  if (!memberNumbers.length) return 0;
-  const serials = (await db.all<{ serial: string }>(
-    `SELECT serial FROM passes WHERE member_number IN (${memberNumbers.map(() => "?").join(",")})`, ...memberNumbers)).map((r) => r.serial);
-  return pushPassUpdates(db, apns, serials).catch((e) => {
-    console.error("wallet push failed", e);
-    return 0;
-  });
-}
-
-export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch?: FetchFn) {
+export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch?: FetchFn, backups?: BackupStore) {
   const admin = new Hono<AdminEnv>();
 
   /**
-   * Roster sync from the private CathedralKnights-Membership repo (GitHub Action).
+   * Roster sync from the private CathedralKnights-Membership repo (GitHub Action), from before the roster was edited
+   * on the dashboard. It turns itself off once an officer changes the roster there.
    * Body: the raw roster.csv. Auth: Bearer ROSTER_SYNC_TOKEN. ?dryRun=1 validates only.
    */
   admin.post("/roster/sync", async (c) => {
     const token = c.req.header("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
     if (!config.admin.rosterSyncToken || !safeEq(token, config.admin.rosterSyncToken)) return c.json({ error: "unauthorized" }, 401);
     const { members, errors } = parseRoster(await c.req.text());
+    if (await rosterManagedInDashboard(db)) {
+      return c.json({ error: "roster_managed_in_dashboard", message: "Officers now edit the roster on the dashboard's Roster tab, so Sync roster is turned off." }, 409);
+    }
     if (errors.length) return c.json({ error: "invalid_roster", errors }, 422);
     if (c.req.query("dryRun")) return c.json({ ok: true, dryRun: true, members: members.length });
     const result = await syncRoster(db, members);
-    const [pushed, google] = await Promise.all([
-      pushMembers(db, apns, result.changed),
-      updateGoogleCards(db, result.changed, googleFetch).catch((e) => {
-        console.error("google wallet update failed", e);
-        return 0;
-      }),
-    ]);
+    const { walletPushes: pushed, googleWalletUpdates: google } = await refreshCards(db, apns, googleFetch, result.changed);
     return c.json({ ok: true, members: members.length, ...result, changed: result.changed.length, walletPushes: pushed, googleWalletUpdates: google });
   });
 
@@ -73,7 +61,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch?: FetchFn) 
           ${stat(a.recurring, "recurring dues")}
           ${stat(a.clergy, "clergy")}
         </div>
-        <p class="muted">${a.lastSync ? `Last synced ${esc(when(a.lastSync))}. ` : ""}The roster is managed in the private <code>CathedralKnights-Membership</code> repo. Record dues there; cards update automatically. <a href="/admin/roster">See the roster</a></p></div>
+        <p class="muted">${a.lastSync ? `Last changed ${esc(when(a.lastSync))}. ` : ""}Officers add members and record dues on the Roster tab, and cards update right away. <a href="/admin/roster">See the roster</a></p></div>
 
         <div class="card"><h2>Roster details</h2>
           <h3>Degree</h3>${bars(a.byDegree)}
@@ -111,53 +99,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch?: FetchFn) 
     );
   });
 
-  admin.get("/roster", async (c) => {
-    const members = (await listMembers(db)).filter((m) => m.active);
-    const rows = members
-      .map((m) => {
-        const behind = !duesCurrent(m);
-        const typeClass = [m.memberType && memberTypeName(m.memberType), m.memberClass && memberClassName(m.memberClass)].filter(Boolean).join(", ");
-        const since = m.firstDegreeDate.slice(0, 4);
-        const tags = [behind ? "behind" : "paid", m.degree === 4 ? "fourth" : "", m.recurringDues ? "recurring" : "", (m.duesAssessmentBalance ?? 0) > 0 ? "owes" : ""].filter(Boolean).join(" ");
-        return `<tr data-tags="${tags}"><td>${esc(m.memberNumber)}</td><td><strong>${esc(cardName(m))}</strong></td><td>${m.degree}</td><td>${esc(typeClass)}</td>
-          <td>${esc(since)}</td><td${behind ? ' class="bad"' : ""}>${m.duesPaidThrough}</td><td>${m.recurringDues ? "Yes" : ""}</td>
-          <td>${m.duesAssessmentBalance == null ? "" : esc(money(m.duesAssessmentBalance))}</td></tr>`;
-      })
-      .join("");
-    return c.html(
-      officerPage(
-        c.get("officer"),
-        "roster",
-        "Roster",
-        `<div class="card"><div class="row">
-          <div><label for="q">Search</label><input id="q" type="search" placeholder="Name or member number" autocomplete="off"></div>
-          <div><label for="f">Show</label><select id="f"><option value="">Everyone</option><option value="behind">Behind on dues</option>
-            <option value="owes">Owes a balance</option><option value="fourth">4th degree</option><option value="recurring">Recurring dues</option></select></div>
-        </div><p class="muted" id="count">${members.length} active members</p>
-        <div class="scroll"><table class="roster"><thead><tr><th>Number</th><th>Name</th><th>Degree</th><th>Type, class</th><th>Since</th><th>Paid through</th><th>Recurring</th><th>Balance</th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="8">No members yet. Run Sync roster in the Membership repo.</td></tr>'}</tbody></table></div>
-        <p class="muted">Member details are for council business only. The roster is managed in the private <code>CathedralKnights-Membership</code> repo.</p></div>
-        <script>
-        (() => {
-          const q = document.getElementById("q"), f = document.getElementById("f"), count = document.getElementById("count");
-          const rows = [...document.querySelectorAll(".roster tbody tr[data-tags]")];
-          const update = () => {
-            const text = q.value.trim().toLowerCase(), tag = f.value;
-            let shown = 0;
-            for (const r of rows) {
-              const show = (!text || r.textContent.toLowerCase().includes(text)) && (!tag || r.dataset.tags.split(" ").includes(tag));
-              r.hidden = !show;
-              if (show) shown++;
-            }
-            count.textContent = shown + (shown === rows.length ? " active members" : " of " + rows.length + " members");
-          };
-          q.addEventListener("input", update);
-          f.addEventListener("change", update);
-        })();
-        </script>`,
-      ),
-    );
-  });
+  rosterRoutes(admin, db, apns, googleFetch, backups);
 
   admin.get("/messages", async (c) => {
     const msgs = await db.all("SELECT * FROM messages ORDER BY created_at DESC LIMIT 20");

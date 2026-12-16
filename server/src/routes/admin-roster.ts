@@ -1,0 +1,548 @@
+/**
+ * The dashboard's Roster tab, where the roster is kept: every officer can add members, edit them, record dues and
+ * keep the list of members waiting for a member number. Only the main admin imports a roster file, marks a member
+ * inactive or reactivates him, removes someone from the waiting list, and restores a backup. Every change is saved
+ * with who made it, and changed cards update in Apple and Google Wallet right away.
+ */
+import { randomBytes } from "node:crypto";
+import type { Context, Hono } from "hono";
+import { councilDate, keyDate, pendingKey, rosterKey, runBackup, type BackupStore } from "../backup.js";
+import { refreshCards } from "../cards.js";
+import { config } from "../config.js";
+import { type DB, now } from "../db.js";
+import type { Officer } from "../officers.js";
+import { memberClassName, memberTypeName, money } from "../passes/membership.js";
+import { addPending, getPending, listPending, pendingCsv, pendingFromForm, pendingName, removePending, updatePending, type PendingMember } from "../pending.js";
+import type { ApnsTransport } from "../push/apns.js";
+import type { FetchFn } from "../push/fcm.js";
+import {
+  cardName, currentDuesYear, displayName, duesCurrent, getMember, listMembers, memberFromRow, memberToRow, rosterCsv, saveMembers,
+  type ChangedBy, type Member, type RosterColumn, type RosterRow,
+} from "../roster.js";
+import { planImport, readImportFile, type ImportFile, type ImportPlan } from "../roster-import.js";
+import { esc } from "../util/html.js";
+import { type AdminEnv, officerPage } from "./admin-auth.js";
+
+const LABELS: Record<string, string> = {
+  member_number: "Member number", first_name: "First name", middle_initial: "Middle initial", last_name: "Last name", suffix: "Suffix",
+  degree: "Degree", council_number: "Council", assembly_number: "Assembly", dues_paid_through: "Paid through", status: "Status",
+  recurring_dues: "Recurring dues", dues_assessment_balance: "Balance", member_type: "Member type", member_class: "Member class",
+  years_of_service_council: "Years in the council", first_degree_date: "First Degree", fourth_degree_date: "Fourth Degree",
+  years_of_service_assembly: "Years in the assembly", clergy_status: "Clergy title", note: "Note",
+};
+
+const ACTIONS: Record<string, string> = {
+  add: "Added", edit: "Edited", dues: "Recorded dues", inactive: "Marked inactive", active: "Reactivated", import: "Imported",
+  restore: "Restored from a backup", sync: "Sync roster", "pending add": "Added to the waiting list", "pending edit": "Edited on the waiting list",
+  "pending remove": "Removed from the waiting list",
+};
+
+/** The columns an officer can change on a member's page. The member number and status aren't among them. */
+const EDITABLE: RosterColumn[] = [
+  "first_name", "middle_initial", "last_name", "suffix", "clergy_status", "degree", "council_number", "assembly_number", "dues_paid_through",
+  "recurring_dues", "dues_assessment_balance", "member_type", "member_class", "first_degree_date", "fourth_degree_date",
+  "years_of_service_council", "years_of_service_assembly",
+];
+
+const IMPORT_SECONDS = 60 * 60;
+const MAX_FILE_BYTES = 2_000_000;
+
+const byOfficer = (o: Officer): ChangedBy => ({ username: o.username, name: o.name });
+
+/** The year the Record dues button records: this year, or next year from October on (when next year's dues come in). */
+export function duesYearToRecord(at = new Date()): number {
+  const month = Number(new Intl.DateTimeFormat("en-US", { timeZone: config.council.timeZone, month: "numeric" }).format(at));
+  return currentDuesYear(at) + (month >= 10 ? 1 : 0);
+}
+
+/** A roster date ("09-24-2023") for a date field ("2023-09-24"). A date already in that form stays as it is. */
+const isoFromUs = (s: string) => (/^\d{2}-\d{2}-\d{4}$/.test(s) ? `${s.slice(6, 10)}-${s.slice(0, 2)}-${s.slice(3, 5)}` : s);
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+function changesList(changes: { field: string; before: string; after: string }[]): string {
+  if (!changes.length) return "";
+  return `<ul class="muted" style="margin:4px 0 0;padding-left:18px">${changes
+    .map((c) => `<li>${esc(LABELS[c.field] ?? c.field)}: ${c.before ? `<s>${esc(c.before)}</s> → ` : ""}${esc(c.after || "(blank)")}</li>`)
+    .join("")}</ul>`;
+}
+
+function select(name: string, value: string, options: [string, string][]): string {
+  const opts = options.some(([v]) => v === value) ? options : [...options, [value, value] as [string, string]];
+  return `<select id="${name}" name="${name}">${opts.map(([v, l]) => `<option value="${esc(v)}"${v === value ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+}
+
+/** The member form. Field names are roster.csv's columns, so a save is checked exactly like a roster row. */
+function memberForm(row: Partial<RosterRow>, opts: { action: string; isNew: boolean; button: string }): string {
+  const v = (c: RosterColumn) => esc(row[c] ?? "");
+  const input = (c: RosterColumn, extra = "") => `<label for="${c}">${LABELS[c]}</label><input id="${c}" name="${c}" value="${v(c)}" ${extra}>`;
+  return `<form method="post" action="${opts.action}">
+    ${opts.isNew ? input("member_number", 'inputmode="numeric" required pattern="[0-9]{5,10}" autocomplete="off"') : ""}
+    <div class="row"><div>${input("first_name", 'required maxlength="40"')}</div><div>${input("middle_initial", 'maxlength="2" style="max-width:6em"')}</div></div>
+    <div class="row"><div>${input("last_name", 'required maxlength="40"')}</div><div>${input("suffix", 'maxlength="10" placeholder="Jr."')}</div></div>
+    ${input("clergy_status", 'maxlength="30" placeholder="Father, Deacon…"')}
+    <div class="row"><div><label for="degree">Degree</label>${select("degree", row.degree ?? "1", [["1", "1st"], ["2", "2nd"], ["3", "3rd"], ["4", "4th"]])}</div>
+      <div>${input("council_number", 'inputmode="numeric" maxlength="8"')}</div><div>${input("assembly_number", 'inputmode="numeric" maxlength="8"')}</div></div>
+    <div class="row"><div>${input("dues_paid_through", 'inputmode="numeric" required pattern="[0-9]{4}"')}</div>
+      <div><label for="recurring_dues">Recurring dues</label>${select("recurring_dues", row.recurring_dues || "no", [["no", "No"], ["yes", "Yes"]])}</div>
+      <div>${input("dues_assessment_balance", 'inputmode="decimal" placeholder="0.00"')}</div></div>
+    <div class="row"><div><label for="member_type">Member type</label>${select("member_type", row.member_type ?? "", [["", "None"], ["A", "Associate (A)"], ["I", "Insurance (I)"], ["D", "Associate (D)"]])}</div>
+      <div><label for="member_class">Member class</label>${select("member_class", row.member_class ?? "", [["", "None"], ["R", "Regular (R)"], ["H", "Honorary (H)"], ["L", "Honorary Life (L)"]])}</div></div>
+    <div class="row"><div><label for="first_degree_date">First Degree</label><input id="first_degree_date" name="first_degree_date" type="date" value="${esc(isoFromUs(row.first_degree_date ?? ""))}"></div>
+      <div><label for="fourth_degree_date">Fourth Degree</label><input id="fourth_degree_date" name="fourth_degree_date" type="date" value="${esc(isoFromUs(row.fourth_degree_date ?? ""))}"></div></div>
+    <div class="row"><div>${input("years_of_service_council", 'inputmode="numeric"')}</div><div>${input("years_of_service_assembly", 'inputmode="numeric"')}</div></div>
+    <button type="submit">${esc(opts.button)}</button>
+  </form>`;
+}
+
+/** The form's values as a roster row. Dates come from the date fields as YYYY-MM-DD, which the roster check accepts. */
+function rowFromForm(f: Record<string, unknown>, columns: RosterColumn[]): Partial<RosterRow> {
+  const row: Partial<RosterRow> = {};
+  for (const c of columns) if (typeof f[c] === "string") row[c] = String(f[c]).trim().slice(0, 60);
+  return row;
+}
+
+function pendingForm(p: Partial<PendingMember>, action: string, button: string): string {
+  const v = (s: unknown) => esc(s ?? "");
+  return `<form method="post" action="${action}">
+    <div class="row"><div><label for="first_name">First name</label><input id="first_name" name="first_name" value="${v(p.firstName)}" required maxlength="40"></div>
+      <div><label for="middle_initial">Middle initial</label><input id="middle_initial" name="middle_initial" value="${v(p.middleInitial)}" maxlength="2"></div></div>
+    <div class="row"><div><label for="last_name">Last name</label><input id="last_name" name="last_name" value="${v(p.lastName)}" required maxlength="40"></div>
+      <div><label for="suffix">Suffix</label><input id="suffix" name="suffix" value="${v(p.suffix)}" maxlength="10"></div></div>
+    <div class="row"><div><label for="degree">Degree</label>${select("degree", String(p.degree ?? 1), [["1", "1st"], ["2", "2nd"], ["3", "3rd"], ["4", "4th"]])}</div>
+      <div><label for="dues_paid_through">Paid through</label><input id="dues_paid_through" name="dues_paid_through" value="${v(p.duesPaidThrough)}" inputmode="numeric" pattern="[0-9]{4}" placeholder="Blank if not paid"></div>
+      <div><label for="recurring_dues">Recurring dues</label>${select("recurring_dues", p.recurringDues ? "yes" : "no", [["no", "No"], ["yes", "Yes"]])}</div></div>
+    <label for="note">Note</label><input id="note" name="note" value="${v(p.note)}" maxlength="200" placeholder="Like when he took his First Degree">
+    <button type="submit">${esc(button)}</button>
+  </form>`;
+}
+
+const errorCard = (errors: string[]) =>
+  errors.length ? `<div class="card bad" role="alert"><strong>That wasn't saved.</strong><ul>${errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div>` : "";
+
+export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport, googleFetch?: FetchFn, backups?: BackupStore) {
+  const when = (s: unknown) =>
+    new Date(Number(s) * 1000).toLocaleString("en-US", { timeZone: config.council.timeZone, dateStyle: "medium", timeStyle: "short" });
+  const flash = (c: Context) => (c.req.query("ok") ? `<div class="card ok">${esc(c.req.query("ok"))}</div>` : "");
+  const page = (c: Context<AdminEnv>, title: string, body: string, status: 200 | 400 | 403 | 404 = 200) =>
+    c.html(officerPage(c.get("officer"), "roster", title, body), status);
+  const mainOnly = (c: Context<AdminEnv>) =>
+    c.get("officer").main ? undefined : page(c, "Roster", `<div class="card"><p>Only the main admin can do that.</p><p><a href="/admin/roster">Back to the roster</a></p></div>`, 403);
+
+  /** Saves members, refreshes their cards, and says what happened. */
+  async function save(c: Context<AdminEnv>, members: Member[], action: string, also: Parameters<typeof saveMembers>[2]["also"] = []) {
+    const result = await saveMembers(db, members, { by: byOfficer(c.get("officer")), action, also });
+    const cards = await refreshCards(db, apns, googleFetch, result.changed);
+    return { ...result, ...cards };
+  }
+
+  // ---------- The list ----------
+
+  admin.get("/roster", async (c) => {
+    const o = c.get("officer");
+    const [members, pending] = await Promise.all([listMembers(db), listPending(db)]);
+    const active = members.filter((m) => m.active).length;
+    const rows = members
+      .map((m) => {
+        const behind = !duesCurrent(m);
+        const typeClass = [m.memberType && memberTypeName(m.memberType), m.memberClass && memberClassName(m.memberClass)].filter(Boolean).join(", ");
+        const since = m.firstDegreeDate.slice(0, 4);
+        const tags = m.active
+          ? [behind ? "behind" : "paid", m.degree === 4 ? "fourth" : "", m.recurringDues ? "recurring" : "", (m.duesAssessmentBalance ?? 0) > 0 ? "owes" : ""].filter(Boolean).join(" ")
+          : "inactive";
+        return `<tr data-tags="${tags}"${m.active ? "" : " hidden"}><td>${esc(m.memberNumber)}</td><td><a href="/admin/roster/${esc(m.memberNumber)}"><strong>${esc(cardName(m))}</strong></a></td><td>${m.degree}</td><td>${esc(typeClass)}</td>
+          <td>${esc(since)}</td><td${behind && m.active ? ' class="bad"' : ""}>${m.duesPaidThrough}</td><td>${m.recurringDues ? "Yes" : ""}</td>
+          <td>${m.duesAssessmentBalance == null ? "" : esc(money(m.duesAssessmentBalance))}</td></tr>`;
+      })
+      .join("");
+    const waiting = pending
+      .map((p) => `<tr><td><a href="/admin/roster/pending/${p.id}"><strong>${esc(pendingName(p))}</strong></a></td><td>${p.degree}</td>
+        <td>${p.duesPaidThrough ?? '<span class="muted">Not paid</span>'}</td><td class="muted">${esc(p.note)}</td></tr>`)
+      .join("");
+    return page(
+      c,
+      "Roster",
+      `${flash(c)}
+      <div class="card actions"><a class="btn" href="/admin/roster/new">Add a member</a>
+        <a class="btn secondary" href="/admin/roster.csv">Download CSV</a>
+        <a class="btn secondary" href="/admin/roster/changes">Changes</a>
+        ${o.main ? `<a class="btn secondary" href="/admin/roster/import">Import</a> <a class="btn secondary" href="/admin/roster/backups">Backups</a>` : ""}</div>
+      <div class="card"><div class="row">
+        <div><label for="q">Search</label><input id="q" type="search" placeholder="Name or member number" autocomplete="off"></div>
+        <div><label for="f">Show</label><select id="f"><option value="">Everyone</option><option value="behind">Behind on dues</option>
+          <option value="owes">Owes a balance</option><option value="fourth">4th degree</option><option value="recurring">Recurring dues</option>
+          <option value="inactive">Inactive</option></select></div>
+      </div><p class="muted" id="count">${active} active members</p>
+      <div class="scroll"><table class="roster"><thead><tr><th>Number</th><th>Name</th><th>Degree</th><th>Type, class</th><th>Since</th><th>Paid through</th><th>Recurring</th><th>Balance</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="8">No members yet. Add one above.</td></tr>'}</tbody></table></div>
+      <p class="muted">Member details are for council business only. Tap a name to edit it or record dues.</p></div>
+
+      <div class="card"><h2>Waiting for a member number</h2>
+      ${waiting ? `<table><tr><th>Name</th><th>Degree</th><th>Paid through</th><th>Note</th></tr>${waiting}</table>` : '<p class="muted">Nobody is waiting.</p>'}
+      <p><a class="btn secondary" href="/admin/roster/pending/new">Add someone waiting</a></p>
+      <p class="muted">When his member number comes, open his name and enter it. He moves onto the roster and can add his card.</p></div>
+      <script>
+      (() => {
+        const q = document.getElementById("q"), f = document.getElementById("f"), count = document.getElementById("count");
+        const rows = [...document.querySelectorAll(".roster tbody tr[data-tags]")];
+        const update = () => {
+          const text = q.value.trim().toLowerCase(), tag = f.value;
+          let shown = 0, of = 0;
+          for (const r of rows) {
+            const tags = r.dataset.tags.split(" ");
+            const inGroup = tag === "inactive" ? tags.includes("inactive") : !tags.includes("inactive");
+            if (inGroup) of++;
+            const show = inGroup && (!text || r.textContent.toLowerCase().includes(text)) && (!tag || tag === "inactive" || tags.includes(tag));
+            r.hidden = !show;
+            if (show) shown++;
+          }
+          const word = tag === "inactive" ? " inactive members" : " active members";
+          count.textContent = shown === of ? shown + word : shown + " of " + of + word;
+        };
+        q.addEventListener("input", update);
+        f.addEventListener("change", update);
+      })();
+      </script>`,
+    );
+  });
+
+  admin.get("/roster.csv", async (c) =>
+    c.body(rosterCsv(await listMembers(db)), 200, {
+      "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="roster-${councilDate()}.csv"`, "cache-control": "no-store",
+    }),
+  );
+
+  admin.get("/pending.csv", async (c) =>
+    c.body(pendingCsv(await listPending(db)), 200, {
+      "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="pending-${councilDate()}.csv"`, "cache-control": "no-store",
+    }),
+  );
+
+  // ---------- Adding a member ----------
+
+  const newRow = (): Partial<RosterRow> => ({ council_number: config.council.number, degree: "1", dues_paid_through: String(duesYearToRecord()), recurring_dues: "no" });
+
+  admin.get("/roster/new", (c) =>
+    page(c, "Add a member", `<div class="card"><p class="muted">For someone who already has a member number. If he's still waiting for one,
+      <a href="/admin/roster/pending/new">add him to the waiting list</a> instead.</p>
+      ${memberForm(newRow(), { action: "/admin/roster/new", isNew: true, button: "Add to the roster" })}</div>`),
+  );
+
+  admin.post("/roster/new", async (c) => {
+    const f = await c.req.parseBody();
+    const row = { ...rowFromForm(f, ["member_number", ...EDITABLE]), status: "active" };
+    row.member_number = (row.member_number ?? "").replace(/\D/g, "");
+    const { member, errors } = memberFromRow(row);
+    if (member && (await getMember(db, member.memberNumber))) {
+      errors.push(`Member ${member.memberNumber} is already on the roster.`);
+    }
+    if (!member || errors.length) {
+      return page(c, "Add a member", `${errorCard(errors)}<div class="card">${memberForm(row, { action: "/admin/roster/new", isNew: true, button: "Add to the roster" })}</div>`, 400);
+    }
+    await save(c, [member], "add");
+    return c.redirect(`/admin/roster/${member.memberNumber}?ok=${encodeURIComponent(`${displayName(member)} is on the roster.`)}`, 303);
+  });
+
+  // ---------- The change history ----------
+
+  admin.get("/roster/changes", async (c) => {
+    const rows = await db.all<{ at: number; officer: string; officer_name: string; action: string; member_number: string; name: string; changes: string }>(
+      "SELECT * FROM roster_changes ORDER BY at DESC, id DESC LIMIT 200");
+    return page(
+      c,
+      "Roster changes",
+      `<div class="card"><p class="muted">The last 200 changes, newest first. <a href="/admin/roster">Back to the roster</a></p>
+      <table><tr><th>When</th><th>Who</th><th>What</th></tr>${rows
+        .map((r) => `<tr><td>${esc(when(r.at))}</td><td>${esc(r.officer_name || r.officer)}</td>
+          <td>${esc(ACTIONS[r.action] ?? r.action)}: ${r.member_number ? `<a href="/admin/roster/${esc(r.member_number)}">${esc(r.name)}</a>` : esc(r.name)}
+          ${changesList(JSON.parse(r.changes))}</td></tr>`)
+        .join("") || '<tr><td colspan="3">No changes yet.</td></tr>'}</table></div>`,
+    );
+  });
+
+  // ---------- The waiting list ----------
+
+  admin.get("/roster/pending/new", (c) =>
+    page(c, "Waiting for a member number", `<div class="card">${pendingForm({ degree: 1 }, "/admin/roster/pending/new", "Add to the waiting list")}</div>`),
+  );
+
+  admin.post("/roster/pending/new", async (c) => {
+    const f = await c.req.parseBody();
+    const { pending, errors } = pendingFromForm(f);
+    if (!pending) return page(c, "Waiting for a member number", `${errorCard(errors)}<div class="card">${pendingForm({ degree: 1 }, "/admin/roster/pending/new", "Add to the waiting list")}</div>`, 400);
+    await addPending(db, pending, byOfficer(c.get("officer")));
+    return c.redirect(`/admin/roster?ok=${encodeURIComponent(`${pendingName(pending)} is on the waiting list.`)}`, 303);
+  });
+
+  const pendingPage = async (c: Context<AdminEnv>, p: PendingMember, errors: string[] = [], status: 200 | 400 = 200) =>
+    page(
+      c,
+      pendingName(p),
+      `${errorCard(errors)}
+      <div class="card"><h2>His member number came</h2>
+        <form method="post" action="/admin/roster/pending/${p.id}/number">
+          <label for="member_number">Member number</label><input id="member_number" name="member_number" inputmode="numeric" required pattern="[0-9]{5,10}" autocomplete="off">
+          <button type="submit">Move him onto the roster</button></form>
+        <p class="muted">${p.duesPaidThrough ? `He'll be paid through ${p.duesPaidThrough}.` : "He isn't marked as paid, so he'll show as behind on dues until you record them."}</p></div>
+      <div class="card"><h2>Details</h2>${pendingForm(p, `/admin/roster/pending/${p.id}`, "Save")}</div>
+      ${c.get("officer").main ? `<div class="card"><form method="post" action="/admin/roster/pending/${p.id}/remove"><button class="btn secondary danger" ${askFirst(`Take ${pendingName(p)} off the waiting list?`)}>Remove from the waiting list</button></form></div>` : ""}`,
+      status,
+    );
+
+  admin.get("/roster/pending/:id{[0-9]+}", async (c) => {
+    const p = await getPending(db, Number(c.req.param("id")));
+    return p ? pendingPage(c, p) : c.notFound();
+  });
+
+  admin.post("/roster/pending/:id{[0-9]+}", async (c) => {
+    const id = Number(c.req.param("id"));
+    const prev = await getPending(db, id);
+    if (!prev) return c.notFound();
+    const { pending, errors } = pendingFromForm(await c.req.parseBody());
+    if (!pending) return pendingPage(c, prev, errors, 400);
+    await updatePending(db, id, pending, byOfficer(c.get("officer")));
+    return c.redirect(`/admin/roster?ok=${encodeURIComponent(`Saved ${pendingName(pending)}.`)}`, 303);
+  });
+
+  admin.post("/roster/pending/:id{[0-9]+}/number", async (c) => {
+    const id = Number(c.req.param("id"));
+    const p = await getPending(db, id);
+    if (!p) return c.notFound();
+    const f = await c.req.parseBody();
+    const { member, errors } = memberFromRow({
+      member_number: String(f.member_number ?? "").replace(/\D/g, ""), first_name: p.firstName, middle_initial: p.middleInitial, last_name: p.lastName,
+      suffix: p.suffix, degree: String(p.degree), council_number: config.council.number, status: "active",
+      dues_paid_through: String(p.duesPaidThrough ?? currentDuesYear() - 1), recurring_dues: p.recurringDues ? "yes" : "no",
+    });
+    if (member && (await getMember(db, member.memberNumber))) errors.push(`Member ${member.memberNumber} is already on the roster.`);
+    if (!member || errors.length) return pendingPage(c, p, errors, 400);
+    await save(c, [member], "add", [["DELETE FROM pending_members WHERE id = ?", [id]]]);
+    return c.redirect(`/admin/roster/${member.memberNumber}?ok=${encodeURIComponent(`${displayName(member)} is on the roster.`)}`, 303);
+  });
+
+  admin.post("/roster/pending/:id{[0-9]+}/remove", async (c) => {
+    const refused = mainOnly(c);
+    if (refused) return refused;
+    const ok = await removePending(db, Number(c.req.param("id")), byOfficer(c.get("officer")));
+    return ok ? c.redirect("/admin/roster?ok=Taken+off+the+waiting+list.", 303) : c.notFound();
+  });
+
+  // ---------- Import (main admin) ----------
+
+  async function storeImport(c: Context<AdminEnv>, kind: "import" | "restore", fileName: string, file: ImportFile) {
+    const id = randomBytes(12).toString("hex");
+    await db.batch([
+      ["DELETE FROM roster_imports WHERE created_at < ?", [now() - IMPORT_SECONDS]],
+      ["INSERT INTO roster_imports (id, officer, kind, file_name, payload, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        [id, c.get("officer").username, kind, fileName.slice(0, 120), JSON.stringify(file), now()]],
+    ]);
+    return id;
+  }
+
+  async function loadImport(c: Context<AdminEnv>) {
+    const r = await db.get<{ id: string; kind: string; file_name: string; payload: string }>(
+      "SELECT * FROM roster_imports WHERE id = ? AND officer = ? AND created_at > ?", c.req.param("id") ?? "", c.get("officer").username, now() - IMPORT_SECONDS);
+    return r && { id: r.id, kind: r.kind as "import" | "restore", fileName: r.file_name, file: JSON.parse(r.payload) as ImportFile };
+  }
+
+  const importForm = (errors: string[] = []) =>
+    `${errorCard(errors)}<div class="card"><h2>Import a roster file</h2>
+    <p>Upload the member export from the Knights of Columbus, or a roster CSV downloaded here. Members are matched by member number,
+    and you'll see every change before anything is saved.</p>
+    <form method="post" action="/admin/roster/import" enctype="multipart/form-data">
+      <label for="file">CSV file</label><input id="file" name="file" type="file" accept=".csv,text/csv" required>
+      <button type="submit">Preview changes</button></form>
+    <p class="muted">A file changes only the columns it has, so recurring dues and anything else the export leaves out stay as they are.
+    Columns the roster doesn't keep, like addresses, phone numbers and email, are dropped and never stored.</p></div>`;
+
+  admin.get("/roster/import", (c) => mainOnly(c) ?? page(c, "Import", importForm()));
+
+  admin.post("/roster/import", async (c) => {
+    const refused = mainOnly(c);
+    if (refused) return refused;
+    const f = await c.req.parseBody();
+    const upload = f.file;
+    if (!(upload instanceof File) || !upload.size) return page(c, "Import", importForm(["Choose a CSV file."]), 400);
+    if (upload.size > MAX_FILE_BYTES) return page(c, "Import", importForm(["That file is too big for a roster."]), 400);
+    const file = readImportFile(await upload.text());
+    if (file.errors.length && !file.rows.length) return page(c, "Import", importForm(file.errors), 400);
+    const id = await storeImport(c, "import", upload.name, file);
+    return c.redirect(`/admin/roster/import/${id}`, 303);
+  });
+
+  function previewBody(id: string, kind: "import" | "restore", fileName: string, file: ImportFile, plan: ImportPlan): string {
+    const memberRow = (x: { member: Member; name: string; changes: { field: string; before: string; after: string }[] }) =>
+      `<tr><td>${esc(x.member.memberNumber)}</td><td><strong>${esc(x.name)}</strong>${changesList(x.changes)}</td></tr>`;
+    const nothing = !plan.added.length && !plan.changed.length && !plan.missing.length;
+    return `<div class="card"><h2>${kind === "restore" ? "Restore" : "Import"} ${esc(fileName)}</h2>
+      <div class="stats"><div><strong>${plan.added.length}</strong><div class="muted">new</div></div>
+        <div><strong>${plan.changed.length}</strong><div class="muted">changed</div></div>
+        <div><strong>${plan.unchanged}</strong><div class="muted">no change</div></div>
+        <div><strong>${plan.missing.length}</strong><div class="muted">not in the file</div></div></div>
+      ${file.ignored.length ? `<p class="muted">Dropped columns the roster doesn't keep: ${esc(file.ignored.join(", "))}.</p>` : ""}
+      ${plan.noDuesYear.length ? `<p class="muted">The file has no paid-through year for ${esc(plan.noDuesYear.join(", "))}, so ${plan.noDuesYear.length === 1 ? "he's" : "they're"} added as behind on dues. Record dues afterward if ${plan.noDuesYear.length === 1 ? "he's" : "they're"} paid.</p>` : ""}</div>
+      ${plan.errors.length ? `<div class="card bad" role="alert"><strong>Fix these in the file, then upload it again. Nothing was saved.</strong><ul>${plan.errors.slice(0, 50).map((e) => `<li>${esc(e)}</li>`).join("")}</ul>${plan.errors.length > 50 ? `<p>And ${plan.errors.length - 50} more.</p>` : ""}</div>` : ""}
+      ${plan.added.length ? `<div class="card"><h2>New members</h2><table>${plan.added.map((x) => `<tr><td>${esc(x.member.memberNumber)}</td><td><strong>${esc(x.name)}</strong></td><td>${x.member.degree}</td><td>Paid through ${x.member.duesPaidThrough}</td></tr>`).join("")}</table></div>` : ""}
+      ${plan.changed.length ? `<div class="card"><h2>Changes</h2><table>${plan.changed.map(memberRow).join("")}</table></div>` : ""}
+      ${plan.missing.length ? `<div class="card"><h2>On the roster but not in the file</h2><table>${plan.missing.map((m) => `<tr><td>${esc(m.memberNumber)}</td><td>${esc(displayName(m))}</td></tr>`).join("")}</table></div>` : ""}
+      ${plan.errors.length ? "" : `<div class="card"><form method="post" action="/admin/roster/import/${id}/apply">
+        ${plan.missing.length ? `<label><input type="checkbox" name="deactivate" value="1" style="width:auto"> Mark the ${plural(plan.missing.length, "member")} not in the file inactive, which voids ${plan.missing.length === 1 ? "his card" : "their cards"}</label>` : ""}
+        ${nothing ? '<p>The roster already matches this file.</p>' : `<button type="submit">Apply</button>`}</form>
+        <form method="post" action="/admin/roster/import/${id}/cancel"><button class="btn secondary">Cancel</button></form></div>`}`;
+  }
+
+  admin.get("/roster/import/:id{[0-9a-f]+}", async (c) => {
+    const refused = mainOnly(c);
+    if (refused) return refused;
+    const imp = await loadImport(c);
+    if (!imp) return page(c, "Import", `<div class="card"><p>That preview has run out. <a href="/admin/roster/import">Upload the file again</a>.</p></div>`, 404);
+    const plan = planImport(await listMembers(db), imp.file);
+    return page(c, imp.kind === "restore" ? "Restore" : "Import", previewBody(imp.id, imp.kind, imp.fileName, imp.file, plan));
+  });
+
+  admin.post("/roster/import/:id{[0-9a-f]+}/apply", async (c) => {
+    const refused = mainOnly(c);
+    if (refused) return refused;
+    const imp = await loadImport(c);
+    if (!imp) return page(c, "Import", `<div class="card"><p>That preview has run out. <a href="/admin/roster/import">Upload the file again</a>.</p></div>`, 404);
+    const f = await c.req.parseBody();
+    // Compared again now, so an edit made since the preview isn't undone for a member the file doesn't change.
+    const plan = planImport(await listMembers(db), imp.file);
+    if (plan.errors.length) return c.redirect(`/admin/roster/import/${imp.id}`, 303);
+    const inactive = f.deactivate === "1" ? plan.missing.map((m) => ({ ...m, active: false })) : [];
+    const r = await save(c, [...plan.added, ...plan.changed].map((x) => x.member).concat(inactive), imp.kind, [["DELETE FROM roster_imports WHERE id = ?", [imp.id]]]);
+    const note = `${imp.kind === "restore" ? "Restored" : "Imported"}: ${plural(r.added, "new member")}, ${plural(r.updated, "change")}${inactive.length ? `, ${inactive.length} marked inactive` : ""}. ${plural(r.changed.length, "card")} updated.`;
+    return c.redirect(`/admin/roster?ok=${encodeURIComponent(note)}`, 303);
+  });
+
+  admin.post("/roster/import/:id{[0-9a-f]+}/cancel", async (c) => {
+    const refused = mainOnly(c);
+    if (refused) return refused;
+    await db.run("DELETE FROM roster_imports WHERE id = ? AND officer = ?", c.req.param("id"), c.get("officer").username);
+    return c.redirect("/admin/roster?ok=Nothing+was+changed.", 303);
+  });
+
+  // ---------- Backups (main admin) ----------
+
+  admin.get("/roster/backups", async (c) => {
+    const refused = mainOnly(c);
+    if (refused) return refused;
+    if (!backups) {
+      return page(c, "Backups", `<div class="card"><h2>Nightly backups aren't set up yet</h2>
+        <p>Create a private R2 bucket in the council's Cloudflare account, then set the <code>ROSTER_BACKUP_BUCKET</code> variable in the
+        CathedralKnights repo to its name and run Deploy server. The server then saves the roster every night and keeps 90 days.</p>
+        <p>Until then, <a href="/admin/roster.csv">Download CSV</a> saves a copy.</p></div>`);
+    }
+    const dates = [...new Set((await backups.list("roster/")).map((o) => keyDate(o.key)).filter((d): d is string => !!d))].sort().reverse();
+    return page(
+      c,
+      "Backups",
+      `${flash(c)}<div class="card"><p>The server saves the roster and the waiting list every night and keeps ${dates.length ? "them" : "each copy"} 90 days.
+      Restoring shows you every change first, like an import.</p>
+      <form method="post" action="/admin/roster/backups/now"><button class="btn secondary">Back up now</button></form></div>
+      <div class="card"><table><tr><th>Date</th><th></th></tr>${dates
+        .map((d) => `<tr><td>${esc(d)}</td><td class="actions"><a class="btn secondary" href="/admin/roster/backups/${d}/roster.csv">Roster</a>
+          <a class="btn secondary" href="/admin/roster/backups/${d}/pending.csv">Waiting list</a>
+          <form method="post" action="/admin/roster/backups/${d}/restore"><button class="btn secondary">Restore…</button></form></td></tr>`)
+        .join("") || '<tr><td colspan="2">No backups yet. The first one is saved tonight.</td></tr>'}</table></div>`,
+    );
+  });
+
+  admin.post("/roster/backups/now", async (c) => {
+    const refused = mainOnly(c);
+    if (refused) return refused;
+    if (!backups) return c.redirect("/admin/roster/backups", 303);
+    const r = await runBackup(db, backups);
+    return c.redirect(`/admin/roster/backups?ok=${encodeURIComponent(`Saved ${r.date}: ${plural(r.members, "member")} and ${r.pending} waiting.`)}`, 303);
+  });
+
+  for (const file of ["roster", "pending"] as const) {
+    admin.get(`/roster/backups/:date{[0-9-]+}/${file}.csv`, async (c) => {
+      const refused = mainOnly(c);
+      if (refused) return refused;
+      const date = c.req.param("date");
+      if (!keyDate(rosterKey(date))) return c.notFound();
+      const body = backups && (await backups.get(file === "roster" ? rosterKey(date) : pendingKey(date)));
+      if (!body) return c.notFound();
+      return c.body(body, 200, { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${file}-${date}.csv"`, "cache-control": "no-store" });
+    });
+  }
+
+  admin.post("/roster/backups/:date{[0-9-]+}/restore", async (c) => {
+    const refused = mainOnly(c);
+    if (refused) return refused;
+    const date = c.req.param("date");
+    if (!keyDate(rosterKey(date))) return c.notFound();
+    const body = backups && (await backups.get(rosterKey(date)));
+    if (!body) return c.notFound();
+    const id = await storeImport(c, "restore", `the ${date} backup`, readImportFile(body));
+    return c.redirect(`/admin/roster/import/${id}`, 303);
+  });
+
+  // ---------- One member ----------
+
+  async function memberPage(c: Context<AdminEnv>, m: Member, form: Partial<RosterRow> = memberToRow(m), errors: string[] = [], status: 200 | 400 = 200) {
+    const o = c.get("officer");
+    const history = await db.all<{ at: number; officer: string; officer_name: string; action: string; changes: string }>(
+      "SELECT * FROM roster_changes WHERE member_number = ? ORDER BY at DESC, id DESC LIMIT 50", m.memberNumber);
+    const year = duesYearToRecord();
+    const behind = !duesCurrent(m);
+    return page(
+      c,
+      cardName(m),
+      `${flash(c)}${errorCard(errors)}
+      <div class="card"><p><strong>Member ${esc(m.memberNumber)}</strong> · ${m.active ? "Active" : '<span class="bad">Inactive, card voided</span>'} ·
+        Paid through <span${behind && m.active ? ' class="bad"' : ""}>${m.duesPaidThrough}</span></p>
+        ${m.duesPaidThrough < year ? `<form method="post" action="/admin/roster/${esc(m.memberNumber)}/dues"><input type="hidden" name="year" value="${year}">
+          <button>Record ${year} dues</button></form>` : ""}
+        ${!m.active && !o.main ? '<p class="muted">Ask the main admin to reactivate him.</p>' : ""}</div>
+      <div class="card"><h2>Details</h2>${memberForm(form, { action: `/admin/roster/${esc(m.memberNumber)}`, isNew: false, button: "Save" })}
+        <p class="muted">Member numbers can't be changed here. Saving updates his card in Apple and Google Wallet.</p></div>
+      ${o.main ? `<div class="card"><form method="post" action="/admin/roster/${esc(m.memberNumber)}/${m.active ? "inactive" : "active"}">
+        <button class="btn secondary${m.active ? " danger" : ""}" ${askFirst(m.active ? `Mark ${displayName(m)} inactive? His card will show as void.` : `Reactivate ${displayName(m)}?`)}>${m.active ? "Mark inactive" : "Reactivate"}</button></form></div>` : ""}
+      <div class="card"><h2>History</h2><table>${history
+        .map((h) => `<tr><td>${esc(when(h.at))}</td><td>${esc(h.officer_name || h.officer)}</td><td>${esc(ACTIONS[h.action] ?? h.action)}${changesList(JSON.parse(h.changes))}</td></tr>`)
+        .join("") || '<tr><td colspan="3">No changes recorded yet.</td></tr>'}</table></div>`,
+      status,
+    );
+  }
+
+  admin.get("/roster/:num{[0-9]+}", async (c) => {
+    const m = await getMember(db, c.req.param("num"));
+    return m ? memberPage(c, m) : c.notFound();
+  });
+
+  admin.post("/roster/:num{[0-9]+}", async (c) => {
+    const prev = await getMember(db, c.req.param("num"));
+    if (!prev) return c.notFound();
+    const form = rowFromForm(await c.req.parseBody(), EDITABLE);
+    const row = { ...memberToRow(prev), ...form };
+    const { member, errors } = memberFromRow(row);
+    if (!member) return memberPage(c, prev, row, errors, 400);
+    const r = await save(c, [member], "edit");
+    const note = r.updated ? `Saved.${r.changed.length ? " His card is updated." : ""}` : "Nothing changed.";
+    return c.redirect(`/admin/roster/${prev.memberNumber}?ok=${encodeURIComponent(note)}`, 303);
+  });
+
+  admin.post("/roster/:num{[0-9]+}/dues", async (c) => {
+    const prev = await getMember(db, c.req.param("num"));
+    if (!prev) return c.notFound();
+    const year = Number((await c.req.parseBody()).year);
+    if (!(Number.isInteger(year) && year >= 2000 && year <= 2100)) return memberPage(c, prev, undefined, ["That isn't a year."], 400);
+    await save(c, [{ ...prev, duesPaidThrough: Math.max(prev.duesPaidThrough, year) }], "dues");
+    return c.redirect(`/admin/roster/${prev.memberNumber}?ok=${encodeURIComponent(`Recorded ${year} dues for ${displayName(prev)}.`)}`, 303);
+  });
+
+  for (const state of ["inactive", "active"] as const) {
+    admin.post(`/roster/:num{[0-9]+}/${state}`, async (c) => {
+      const refused = mainOnly(c);
+      if (refused) return refused;
+      const prev = await getMember(db, c.req.param("num"));
+      if (!prev) return c.notFound();
+      await save(c, [{ ...prev, active: state === "active" }], state);
+      return c.redirect(`/admin/roster/${prev.memberNumber}?ok=${encodeURIComponent(state === "active" ? "Reactivated." : "Marked inactive. His card shows as void.")}`, 303);
+    });
+  }
+}
+
+/** onclick that asks before a form is sent. */
+const askFirst = (question: string) => `onclick="return confirm(${esc(JSON.stringify(question))})"`;

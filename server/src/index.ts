@@ -5,6 +5,9 @@ import { createApp } from "./app.js";
 import { initConfig, walletConfigured } from "./config.js";
 import { nodeApns } from "./platform/node-apns.js";
 import { openSqlite } from "./platform/node-sqlite.js";
+import { folderBackups } from "./platform/node-backups.js";
+import { councilDate, rosterKey, runBackup } from "./backup.js";
+import { dirname, join } from "node:path";
 import { appPushConfigured } from "./push/apns.js";
 import { googleWalletConfigured } from "./passes/google.js";
 import { androidPushConfigured } from "./push/fcm.js";
@@ -17,7 +20,19 @@ for (const [k, v] of Object.entries(process.env)) {
 const config = initConfig(env);
 
 const db = openSqlite(config.databasePath);
-const app = createApp(db, { apns: nodeApns, log: true });
+const backups = folderBackups(env.BACKUP_DIR || join(dirname(config.databasePath), "backups"));
+const app = createApp(db, { apns: nodeApns, backups, log: true });
+
+// Nightly roster backup: once a day, the first hour after midnight council time (or at start-up if today's is missing).
+async function backupIfDue() {
+  if (await backups.get(rosterKey(councilDate()))) return;
+  const r = await runBackup(db, backups);
+  console.log(`roster backup ${r.date}: ${r.members} members, ${r.pending} waiting`);
+}
+if (config.databasePath !== ":memory:") {
+  backupIfDue().catch((e) => console.error("roster backup failed", e));
+  setInterval(() => backupIfDue().catch((e) => console.error("roster backup failed", e)), 60 * 60 * 1000).unref();
+}
 
 serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`Cathedral Knights server on :${info.port} (public ${config.publicUrl})`);

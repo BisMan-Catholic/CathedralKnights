@@ -13,10 +13,11 @@ before changing anything.
   `fastlane/` and the docs stay at the top of the repo.
 - `server/`: TypeScript (Hono) API on Cloudflare Workers + D1, in the
   council's Cloudflare account (or Docker with SQLite). Feeds to JSON,
-  Wallet pass signing and updates, push, officer dashboard, roster sync.
+  Wallet pass signing and updates, push, officer dashboard, where officers
+  keep the roster (history, import, nightly backups to R2).
 - `branding/`: council logo, seal and icon.
-- The roster lives in the private repo CathedralKnights-Membership, never
-  here.
+- The roster lives in the server's database, kept on the dashboard's
+  Roster tab, never here. CathedralKnights-Membership is the old archive.
 - `README.md` is user documentation plus the server setup; `CHANGELOG.md`
   the release history; `PRIVACY.md` the privacy policy.
 

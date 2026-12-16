@@ -8,6 +8,7 @@ import { createHash, createVerify, generateKeyPairSync, randomBytes } from "node
 import type { DB } from "../src/db.js";
 import { openSqlite as openDb } from "../src/platform/node-sqlite.js";
 import { parseRoster, syncRoster, cardValidUntil, duesCurrent, getMember } from "../src/roster.js";
+import { runBackup, type BackupStore } from "../src/backup.js";
 import { expandCalendar, mergeCalendars } from "../src/feeds/calendar.js";
 import { parseNews } from "../src/feeds/news.js";
 import { htmlToText } from "../src/util/html.js";
@@ -918,4 +919,180 @@ describe("API + Wallet", () => {
     expect(fcmTokenIsDead(400, JSON.stringify({ error: { status: "INVALID_ARGUMENT", message: "Invalid JSON payload" } }))).toBe(false);
     expect(fcmTokenIsDead(503, "unavailable")).toBe(false);
   });
+
+  describe("roster on the dashboard", () => {
+    const form = (body: Record<string, string>) => new URLSearchParams(body).toString();
+    const post = (path: string, cookie: string, body: Record<string, string> = {}) =>
+      app.request(path, { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: form(body) });
+    const upload = (cookie: string, csv: string, name = "export.csv") => {
+      const data = new FormData();
+      data.append("file", new File([csv], name, { type: "text/csv" }));
+      return app.request("/admin/roster/import", { method: "POST", headers: { cookie }, body: data });
+    };
+    const history = (n: string) => db.all<{ officer: string; action: string; changes: string }>("SELECT * FROM roster_changes WHERE member_number = ? ORDER BY id", n);
+    /** Adds an officer who isn't the main admin and signs them in with two-step verification done. */
+    const secondOfficer = async (admin: string) => {
+      const added = await post("/admin/officers", admin, { name: "Sam Treasurer", username: "sam" });
+      const temp = (await added.text()).match(/Temporary password: <code[^>]*>([a-z0-9-]+)<\/code>/)![1];
+      const res = await app.request("https://app.example.test/admin/sign-in", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": "10.2.0.1" }, body: form({ user: "sam", password: temp }) });
+      const cookie = res.headers.get("set-cookie")!.split(";")[0];
+      await post("/admin/account/password", cookie, { password: "sams own password", again: "sams own password" });
+      await post("/admin/account/two-factor/start", cookie);
+      const secret = (await db.get<{ secret: string }>("SELECT secret FROM officer_two_factor WHERE username = 'sam'"))!.secret;
+      expect((await post("/admin/account/two-factor/confirm", cookie, { code: totpCode(secret, totpStep()) })).status).toBe(200);
+      return cookie;
+    };
+
+    it("lets officers add members, edit them and record dues, with history, and turns off Sync roster", async () => {
+      const { cookie: admin } = await officer();
+      const sam = await secondOfficer(admin);
+      const list = await (await app.request("/admin/roster", { headers: { cookie: sam } })).text();
+      expect(list).toContain('href="/admin/roster/new"');
+      expect(list).toContain('href="/admin/roster/1000001"');
+      expect(list).not.toContain('href="/admin/roster/import"');
+
+      const add = { member_number: "1000009", first_name: "Luke", middle_initial: "", last_name: "Newman", suffix: "", clergy_status: "", degree: "1",
+        council_number: "6540", assembly_number: "", dues_paid_through: "2026", recurring_dues: "no", dues_assessment_balance: "", member_type: "",
+        member_class: "", first_degree_date: "2026-11-02", fourth_degree_date: "", years_of_service_council: "", years_of_service_assembly: "" };
+      expect((await post("/admin/roster/new", sam, { ...add, member_number: "1000001" })).status).toBe(400);
+      expect((await post("/admin/roster/new", sam, { ...add, degree: "7" })).status).toBe(400);
+      const added = await post("/admin/roster/new", sam, add);
+      expect(added.status).toBe(303);
+      expect(added.headers.get("location")).toMatch(/^\/admin\/roster\/1000009\?ok=/);
+      expect(await getMember(db, "1000009")).toMatchObject({ lastName: "Newman", degree: 1, firstDegreeDate: "2026-11-02", active: true });
+      expect((await history("1000009"))[0]).toMatchObject({ officer: "sam", action: "add" });
+
+      // Sync roster from the Membership repo is off now, so it can't undo the dashboard.
+      const sync = await app.request("/admin/roster/sync", { method: "POST", headers: { authorization: "Bearer test-sync-token" }, body: fx("roster.csv") });
+      expect(sync.status).toBe(409);
+      expect(await getMember(db, "1000009")).toBeDefined();
+
+      const page = await (await app.request("/admin/roster/1000001", { headers: { cookie: sam } })).text();
+      expect(page).toContain('name="first_name" value="John"');
+      expect(page).not.toContain("/admin/roster/1000001/inactive");
+      await db.run("INSERT INTO passes (serial, member_number, kind, auth_token, updated_at) VALUES ('s1', '1000001', 'council', 't', 1)");
+      const edited = await post("/admin/roster/1000001", sam, { ...add, member_number: "", first_name: "Jon", degree: "3", dues_paid_through: "2026", first_degree_date: "", recurring_dues: "yes" });
+      expect(edited.status).toBe(303);
+      const jon = (await getMember(db, "1000001"))!;
+      expect(jon).toMatchObject({ firstName: "Jon", memberNumber: "1000001", recurringDues: true, active: true });
+      expect((await db.get<{ updated_at: number }>("SELECT updated_at FROM passes WHERE serial = 's1'"))!.updated_at).toBeGreaterThan(1);
+      const edit = (await history("1000001")).at(-1)!;
+      expect(edit.action).toBe("edit");
+      expect(JSON.parse(edit.changes)).toContainEqual({ field: "first_name", before: "John", after: "Jon" });
+
+      expect((await post("/admin/roster/1000001/dues", sam, { year: "2027" })).status).toBe(303);
+      expect((await getMember(db, "1000001"))!.duesPaidThrough).toBe(2027);
+      expect((await history("1000001")).at(-1)!.action).toBe("dues");
+
+      // Only the main admin marks a member inactive.
+      expect((await post("/admin/roster/1000001/inactive", sam)).status).toBe(403);
+      expect((await post("/admin/roster/1000001/inactive", admin)).status).toBe(303);
+      expect((await getMember(db, "1000001"))!.active).toBe(false);
+      expect((await post("/admin/roster/1000001/active", admin)).status).toBe(303);
+      expect((await getMember(db, "1000001"))!.active).toBe(true);
+
+      const changes = await (await app.request("/admin/roster/changes", { headers: { cookie: sam } })).text();
+      expect(changes).toContain("Sam Treasurer");
+      expect(changes).toContain("Recorded dues");
+
+      const csv = await app.request("/admin/roster.csv", { headers: { cookie: sam } });
+      expect(csv.headers.get("content-type")).toContain("text/csv");
+      const back = parseRoster(await csv.text());
+      expect(back.errors).toEqual([]);
+      expect(back.members.find((m) => m.memberNumber === "1000009")).toEqual(await getMember(db, "1000009"));
+      expect((await app.request("/admin/roster.csv")).status).toBe(303);
+    });
+
+    it("keeps members waiting for a number and moves them onto the roster", async () => {
+      const { cookie: admin } = await officer();
+      const sam = await secondOfficer(admin);
+      expect((await post("/admin/roster/pending/new", sam, { first_name: "", last_name: "X" })).status).toBe(400);
+      expect((await post("/admin/roster/pending/new", sam, { first_name: "Mark", last_name: "Waiting", degree: "1", dues_paid_through: "2027", recurring_dues: "yes", note: "Took First Degree Dec 1" })).status).toBe(303);
+      const { id } = (await db.get<{ id: number }>("SELECT id FROM pending_members"))!;
+      expect(await (await app.request("/admin/roster", { headers: { cookie: sam } })).text()).toContain("Mark Waiting");
+      expect(await (await app.request("/admin/pending.csv", { headers: { cookie: sam } })).text()).toContain("Mark,,Waiting,,1,2027,yes,Took First Degree Dec 1");
+      expect((await post(`/admin/roster/pending/${id}/remove`, sam)).status).toBe(403);
+
+      expect((await post(`/admin/roster/pending/${id}/number`, sam, { member_number: "1000002" })).status).toBe(400);
+      const moved = await post(`/admin/roster/pending/${id}/number`, sam, { member_number: "1000010" });
+      expect(moved.status).toBe(303);
+      expect(await getMember(db, "1000010")).toMatchObject({ firstName: "Mark", lastName: "Waiting", duesPaidThrough: 2027, recurringDues: true, active: true });
+      expect(await db.get("SELECT COUNT(*) AS n FROM pending_members")).toEqual({ n: 0 });
+      expect((await verify("1000010", "Waiting")).status).toBe(200);
+    });
+
+    it("imports the KofC export with a preview, matching on member number and dropping addresses", async () => {
+      const { cookie: admin } = await officer();
+      const sam = await secondOfficer(admin);
+      const exportCsv = [
+        "Member Number,First Name,Middle Name,Last Name,Suffix,Degree,Council,Member Type,1st Degree Date,Years of Service,Address,Phone",
+        "1000001,John,Quincy,Sample,,4th,6540,I,05/02/1998,12,1 Main St,555-0100",
+        "1000002,Peter,,Example,Jr.,4,6540,,,,,",
+        "1000011,New,,Knight,,Third Degree,6540,A,11/02/2026,0,2 Elm St,555-0101",
+      ].join("\n");
+      expect((await upload(sam, exportCsv)).status).toBe(403);
+      const up = await upload(admin, exportCsv);
+      expect(up.status).toBe(303);
+      const previewUrl = up.headers.get("location")!;
+      const preview = await (await app.request(previewUrl, { headers: { cookie: admin } })).text();
+      expect(preview).toContain("Address, Phone");
+      expect(preview).toMatch(/<strong>1<\/strong><div class="muted">new<\/div>/);
+      expect(preview).toContain("New Knight");
+      expect(preview).toContain("O&#39;Testing"); // on the roster but not in the file
+      expect(preview).toContain("added as behind on dues");
+      // Nothing is saved before Apply.
+      expect(await getMember(db, "1000011")).toBeUndefined();
+      expect(await db.get("SELECT COUNT(*) AS n FROM roster_changes WHERE action = 'import'")).toEqual({ n: 0 });
+
+      expect((await post(`${previewUrl}/apply`, admin)).status).toBe(303);
+      expect(await getMember(db, "1000001")).toMatchObject({ degree: 4, middleInitial: "Q", memberType: "I", firstDegreeDate: "1998-05-02", yearsOfServiceCouncil: 12, assemblyNumber: "0000" });
+      expect(await getMember(db, "1000011")).toMatchObject({ degree: 3, duesPaidThrough: 2025, active: true });
+      expect((await getMember(db, "1000003"))!.active).toBe(true); // box left unticked
+      expect(JSON.stringify(await db.all("SELECT * FROM members"))).not.toContain("Main St");
+      expect(JSON.stringify(await db.all("SELECT * FROM roster_changes"))).not.toContain("Main St");
+      expect(await db.get("SELECT COUNT(*) AS n FROM roster_imports")).toEqual({ n: 0 });
+
+      // A file with a mistake shows it and can't be applied.
+      const bad = await upload(admin, "Member Number,First Name,Last Name,Degree\n1000001,John,Sample,9\n");
+      const badPage = await (await app.request(bad.headers.get("location")!, { headers: { cookie: admin } })).text();
+      expect(badPage).toContain("degree must be 1, 2, 3 or 4");
+      expect(badPage).not.toContain("/apply");
+    });
+
+    it("saves nightly backups, keeps 90 days and restores one through the preview", async () => {
+      const files = new Map<string, string>();
+      const store: BackupStore = {
+        async put(k, b) { files.set(k, b); },
+        async get(k) { return files.get(k); },
+        async list(prefix) { return [...files.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key, size: files.get(key)!.length })); },
+        async delete(keys) { keys.forEach((k) => files.delete(k)); },
+      };
+      app = createApp(db, { fetchText, backups: store });
+      files.set("roster/2026-08-01.csv", "old");
+      files.set("roster/2026-10-01.csv", "kept");
+      const r = await runBackup(db, store);
+      expect(r).toMatchObject({ date: "2026-12-11", members: 4, pending: 0, deleted: 1 });
+      expect([...files.keys()].sort()).toEqual(["pending/2026-12-11.csv", "roster/2026-10-01.csv", "roster/2026-12-11.csv"]);
+      expect(parseRoster(files.get("roster/2026-12-11.csv")!).members).toHaveLength(4);
+
+      const { cookie: admin } = await officer();
+      await db.run("UPDATE members SET last_name = 'Changed' WHERE member_number = '1000001'");
+      const page = await (await app.request("/admin/roster/backups", { headers: { cookie: admin } })).text();
+      expect(page).toContain("2026-12-11");
+      expect(await (await app.request("/admin/roster/backups/2026-12-11/roster.csv", { headers: { cookie: admin } })).text()).toContain("Sample");
+      expect((await app.request("/admin/roster/backups/2026-1/roster.csv", { headers: { cookie: admin } })).status).toBe(404);
+      const restore = await post("/admin/roster/backups/2026-12-11/restore", admin);
+      const previewUrl = restore.headers.get("location")!;
+      expect(await (await app.request(previewUrl, { headers: { cookie: admin } })).text()).toContain("Changed");
+      await post(`${previewUrl}/apply`, admin);
+      expect((await getMember(db, "1000001"))!.lastName).toBe("Sample");
+      expect((await history("1000001")).at(-1)!.action).toBe("restore");
+    });
+
+    it("explains how to set up backups when there's no bucket", async () => {
+      const { cookie: admin } = await officer();
+      expect(await (await app.request("/admin/roster/backups", { headers: { cookie: admin } })).text()).toContain("ROSTER_BACKUP_BUCKET");
+    });
+  });
+
 });
