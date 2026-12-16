@@ -41,6 +41,9 @@ export function memberJson(m: Member, verifyUrl?: string) {
     recurringDues: m.recurringDues,
     /** A Knight of another council carried as a guest: his card goes by his status alone, not this council's dues. */
     guest: m.guest,
+    /** A council officer: the app shows him the Officers tab, which opens the dashboard. Signing in there still needs his officer account. */
+    officer: m.officer && !m.guest,
+    officerTitle: m.officer && !m.guest ? m.officerTitle : null,
     passes: passKindsFor(m),
     /** What the Android app's card shows as a QR code: the same check page as the QR code on the Wallet card. */
     verifyUrl: verifyUrl ?? null,

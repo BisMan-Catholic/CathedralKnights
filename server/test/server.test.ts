@@ -1438,6 +1438,54 @@ describe("API + Wallet", () => {
       expect((await getMember(db, "1000001"))!.active).toBe(false);
     });
 
+    it("marks officers with their title, which goes on the council card, and previews the card beside the form", async () => {
+      const { cookie } = await officer();
+      const peter = (await getMember(db, "1000002"))!; // 4th degree
+      const noTitle = await post("/admin/roster/1000002", cookie, { ...memberToRow(peter), officer: "yes", officer_title: "" });
+      expect(noTitle.status).toBe(400);
+      expect(await noTitle.text()).toContain("an officer needs his title");
+      // The form sends a hidden "no" before the box, so a ticked box wins and an unticked one turns it off.
+      const res = await app.request("/admin/roster/1000002", { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams([...Object.entries({ ...memberToRow(peter), officer_title: "Grand Knight" }).filter(([k]) => k !== "officer"), ["officer", "no"], ["officer", "yes"]]).toString() });
+      expect(res.status).toBe(303);
+      const gk = (await getMember(db, "1000002"))!;
+      expect(gk).toMatchObject({ officer: true, officerTitle: "Grand Knight" });
+
+      const council = buildPassJson(gk, "council", { serial: "s", auth_token: "t" }) as Record<string, any>;
+      expect(council.generic.primaryFields[0]).toMatchObject({ label: "GRAND KNIGHT", value: "Peter Example Jr." });
+      expect(council.generic.backFields.find((f: { key: string }) => f.key === "office")).toEqual({ key: "office", label: "Council office", value: "Grand Knight" });
+      const assembly = buildPassJson(gk, "assembly", { serial: "s2", auth_token: "t2" }) as Record<string, any>;
+      expect(assembly.generic.primaryFields[0].label).toBe("MEMBER"); // the offices are the council's
+      const google = buildGoogleObject(gk, "council", "s") as Record<string, any>;
+      expect(google.subheader.defaultValue.value).toMatch(/^Grand Knight/);
+
+      const { token } = await (await verify("1000002", "Example")).json();
+      const me = await (await app.request("/api/members/me", { headers: { authorization: `Bearer ${token}` } })).json();
+      expect(me.member).toMatchObject({ officer: true, officerTitle: "Grand Knight" });
+
+      const roster = await (await app.request("/admin/roster", { headers: { cookie } })).text();
+      expect(roster).toContain('<span class="badge">Grand Knight</span>');
+      expect(roster).toContain('<option value="officer">Officers</option>');
+      expect(roster).toMatch(/data-tags="member officer /);
+
+      const page = await (await app.request("/admin/roster/1000002", { headers: { cookie } })).text();
+      expect(page).toContain('id="card-preview" data-url="/admin/roster/1000002/preview"');
+      expect(page).toMatch(/class="w-label"[^>]*>GRAND KNIGHT<\/div><div class="w-name">Peter Example Jr\.<\/div>/);
+      expect(page).toContain(" checked> Council officer");
+      // The preview follows the form without saving it.
+      const preview = await post("/admin/roster/1000002/preview", cookie, { ...memberToRow(gk), officer_title: "Deputy Grand Knight", first_name: "Pete" });
+      expect(await preview.text()).toContain("DEPUTY GRAND KNIGHT</div><div class=\"w-name\">Pete Example Jr.");
+      expect((await getMember(db, "1000002"))!.firstName).toBe("Peter");
+      expect((await post("/admin/roster/new/preview", cookie, { first_name: "Sam" })).status).toBe(200);
+
+      // Unticking the box takes the title off.
+      await post("/admin/roster/1000002", cookie, { ...memberToRow(gk), officer: "no" });
+      expect(await getMember(db, "1000002")).toMatchObject({ officer: false, officerTitle: "" });
+      // A guest from another council can't be an officer here.
+      const both = await post("/admin/roster/1000002", cookie, { ...memberToRow(gk), guest: "yes", council_number: "2222" });
+      expect(both.status).toBe(400);
+    });
+
     it("downloads just the members shown, in the order shown", async () => {
       const { cookie } = await officer();
       const html = await (await app.request("/admin/roster", { headers: { cookie } })).text();

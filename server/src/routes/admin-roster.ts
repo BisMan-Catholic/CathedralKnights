@@ -21,6 +21,7 @@ import {
 } from "../roster.js";
 import { planImport, readImportFile, type ImportFile, type ImportPlan } from "../roster-import.js";
 import { esc } from "../util/html.js";
+import { CARD_PREVIEW_CSS, cardPreview } from "./card-preview.js";
 import { type AdminEnv, officerPage } from "./admin-auth.js";
 
 const LABELS: Record<string, string> = {
@@ -28,7 +29,7 @@ const LABELS: Record<string, string> = {
   degree: "Degree", council_number: "Council", assembly_number: "Assembly", dues_paid_through: "Paid through", status: "Status",
   recurring_dues: "Recurring dues", dues_assessment_balance: "Balance", member_type: "Member type", member_class: "Member class",
   years_of_service_council: "Years in the council", first_degree_date: "First Degree", fourth_degree_date: "Fourth Degree",
-  years_of_service_assembly: "Years in the assembly", clergy_status: "Clergy title", note: "Note", guest: "Guest",
+  years_of_service_assembly: "Years in the assembly", clergy_status: "Clergy title", note: "Note", guest: "Guest", officer: "Officer", officer_title: "Officer title",
 };
 
 const ACTIONS: Record<string, string> = {
@@ -41,7 +42,14 @@ const ACTIONS: Record<string, string> = {
 const EDITABLE: RosterColumn[] = [
   "first_name", "middle_initial", "last_name", "suffix", "clergy_status", "degree", "council_number", "assembly_number", "dues_paid_through",
   "recurring_dues", "dues_assessment_balance", "member_type", "member_class", "first_degree_date", "fourth_degree_date",
-  "years_of_service_council", "years_of_service_assembly", "guest",
+  "years_of_service_council", "years_of_service_assembly", "guest", "officer", "officer_title",
+];
+
+/** The council's offices, offered as suggestions for an officer's title. Any other title can be typed. */
+const OFFICES = [
+  "Grand Knight", "Deputy Grand Knight", "Chaplain", "Chancellor", "Recorder", "Financial Secretary", "Treasurer", "Lecturer", "Advocate",
+  "Warden", "Inside Guard", "Outside Guard", "Trustee", "Program Director", "Membership Director", "Faith Director", "Family Director",
+  "Community Director", "Life Director",
 ];
 
 const IMPORT_SECONDS = 60 * 60;
@@ -84,6 +92,10 @@ function memberForm(row: Partial<RosterRow>, opts: { action: string; isNew: bool
       <div>${input("council_number", 'inputmode="numeric" maxlength="8"')}</div><div>${input("assembly_number", 'inputmode="numeric" maxlength="8"')}</div></div>
     <label for="guest">Guest from another council</label>${select("guest", row.guest || "no", [["no", `No, a member of Council ${config.council.number}`], ["yes", "Yes, a Knight of another council"]])}
     <p class="muted" style="margin-top:4px">A guest keeps his Wallet card and app sign-in, with his own council's number above, but isn't counted as a member or in dues.</p>
+    <div class="row"><div><label class="check"><input type="hidden" name="officer" value="no"><input type="checkbox" id="officer" name="officer" value="yes"${row.officer === "yes" ? " checked" : ""}> Council officer</label></div>
+      <div id="officer-title-field"${row.officer === "yes" ? "" : " hidden"}><label for="officer_title">Officer title</label><input id="officer_title" name="officer_title" value="${v("officer_title")}" maxlength="40" list="offices" placeholder="Grand Knight" autocomplete="off">
+        <datalist id="offices">${OFFICES.map((o) => `<option value="${esc(o)}">`).join("")}</datalist></div></div>
+    <p class="muted" style="margin-top:4px">An officer's title goes on his council card above his name, and the app shows him an Officers tab that opens this dashboard. He still signs in here with his own officer account.</p>
     <div class="row"><div>${input("dues_paid_through", 'inputmode="numeric" required pattern="[0-9]{4}"')}</div>
       <div><label for="recurring_dues">Recurring dues</label>${select("recurring_dues", row.recurring_dues || "no", [["no", "No"], ["yes", "Yes"]])}</div>
       <div>${input("dues_assessment_balance", 'inputmode="decimal" placeholder="0.00"')}</div></div>
@@ -95,6 +107,37 @@ function memberForm(row: Partial<RosterRow>, opts: { action: string; isNew: bool
     <button type="submit">${esc(opts.button)}</button>
   </form>`;
 }
+
+/**
+ * Shows the title field only for an officer, and redraws the card preview as the form changes. The preview comes from
+ * the server, so it's built exactly like the real card.
+ */
+const FORM_SCRIPT = `<script>
+(() => {
+  const box = document.getElementById("officer"), title = document.getElementById("officer-title-field");
+  if (box && title) box.addEventListener("change", () => { title.hidden = !box.checked; if (box.checked) document.getElementById("officer_title").focus(); });
+  const preview = document.getElementById("card-preview");
+  const form = preview && preview.closest(".split").querySelector("form");
+  if (!form || !preview.dataset.url) return;
+  let timer, asked = 0;
+  const redraw = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const n = ++asked;
+      try {
+        const res = await fetch(preview.dataset.url, { method: "POST", body: new URLSearchParams(new FormData(form)), credentials: "same-origin" });
+        if (res.ok && n === asked) preview.innerHTML = await res.text();
+      } catch {}
+    }, 300);
+  };
+  form.addEventListener("input", redraw);
+  form.addEventListener("change", redraw);
+})();
+</script>`;
+
+/** The Details form beside a preview of his card. */
+const formWithPreview = (form: string, preview: string, url: string) =>
+  `<style>${CARD_PREVIEW_CSS}</style><div class="split"><div>${form}</div><aside id="card-preview" data-url="${url}">${preview}</aside></div>${FORM_SCRIPT}`;
 
 /** The form's values as a roster row. Dates come from the date fields as YYYY-MM-DD, which the roster check accepts. */
 function rowFromForm(f: Record<string, unknown>, columns: RosterColumn[]): Partial<RosterRow> {
@@ -203,13 +246,13 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
           ? "inactive"
           : m.guest
             ? ["guest", m.degree === 4 ? "fourth" : ""].filter(Boolean).join(" ")
-            : ["member", behind ? "behind" : "paid", m.degree === 4 ? "fourth" : "", m.recurringDues ? "recurring" : "", (m.duesAssessmentBalance ?? 0) > 0 ? "owes" : ""].filter(Boolean).join(" ");
+            : ["member", m.officer ? "officer" : "", behind ? "behind" : "paid", m.degree === 4 ? "fourth" : "", m.recurringDues ? "recurring" : "", (m.duesAssessmentBalance ?? 0) > 0 ? "owes" : ""].filter(Boolean).join(" ");
         typeClasses.add(typeClass);
         if (!m.guest) paidYears.add(m.duesPaidThrough);
         const nameKey = [m.lastName, m.firstName, m.middleInitial, m.suffix].join(" ").toLowerCase();
         const balance = m.duesAssessmentBalance;
         return `<tr data-tags="${tags}"${m.active ? "" : " hidden"}><td data-v="${esc(m.memberNumber)}">${esc(m.memberNumber)}</td>
-          <td data-v="${esc(nameKey)}"><a href="/admin/roster/${esc(m.memberNumber)}"><strong>${esc(cardName(m))}</strong></a>${m.guest ? ` <span class="badge">Guest, Council ${esc(m.councilNumber)}</span>` : ""}</td><td data-v="${m.degree}">${m.degree}</td>
+          <td data-v="${esc(nameKey)}"><a href="/admin/roster/${esc(m.memberNumber)}"><strong>${esc(cardName(m))}</strong></a>${m.guest ? ` <span class="badge">Guest, Council ${esc(m.councilNumber)}</span>` : ""}${m.officer && !m.guest ? ` <span class="badge">${esc(m.officerTitle || "Officer")}</span>` : ""}</td><td data-v="${m.degree}">${m.degree}</td>
           <td data-v="${esc(typeClass)}">${esc(typeClass)}</td><td data-v="${esc(since)}">${esc(since)}</td>
           ${m.guest ? '<td data-v="" class="muted">Guest</td>' : `<td data-v="${m.duesPaidThrough}"${behind && m.active ? ' class="bad"' : ""}>${m.duesPaidThrough}</td>`}<td data-v="${m.recurringDues ? "yes" : "no"}">${m.recurringDues ? "Yes" : ""}</td>
           <td data-v="${balance == null ? "" : balance}">${balance == null ? "" : esc(money(balance))}</td></tr>`;
@@ -229,7 +272,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
         ${o.canImport ? `<a class="btn secondary" href="/admin/roster/import">Import</a>` : ""} ${o.canBackups ? `<a class="btn secondary" href="/admin/roster/backups">Backups</a>` : ""}</div>
       <div class="card"><div class="row">
         <div><label for="q">Search</label><input id="q" type="search" placeholder="Name or member number" autocomplete="off"></div>
-        <div><label for="f">Show</label><select id="f"><option value="">Everyone</option>${guests ? '<option value="member">Members only</option><option value="guest">Guests from other councils</option>' : ""}<option value="behind">Behind on dues</option>
+        <div><label for="f">Show</label><select id="f"><option value="">Everyone</option>${guests ? '<option value="member">Members only</option><option value="guest">Guests from other councils</option>' : ""}<option value="officer">Officers</option><option value="behind">Behind on dues</option>
           <option value="owes">Owes a balance</option><option value="fourth">4th degree</option><option value="recurring">Recurring dues</option>
           <option value="inactive">Inactive</option></select></div>
       </div><p class="muted"><span id="count">${activeMembers} active members${guests ? ` and ${plural(guests, "guest")}` : ""}</span> <button type="button" class="btn secondary" id="clear" hidden style="margin:0 0 0 8px;padding:4px 10px;font-size:13px">Clear filters</button>
@@ -360,10 +403,23 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
 
   const newRow = (): Partial<RosterRow> => ({ council_number: config.council.number, degree: "1", dues_paid_through: String(duesYearToRecord()), recurring_dues: "no" });
 
+  /** A card preview needs a member; until the form is filled in, a sample one stands in. */
+  const previewOf = (row: Partial<RosterRow>) =>
+    memberFromRow({ ...newRow(), first_name: "First", last_name: "Last", ...Object.fromEntries(Object.entries(row).filter(([, v]) => v !== "")), member_number: row.member_number || "0000000", status: row.status || "active" }).member;
+  const newFormWithPreview = (row: Partial<RosterRow>) => {
+    const m = previewOf(row);
+    return formWithPreview(memberForm(row, { action: "/admin/roster/new", isNew: true, button: "Add to the roster" }), m ? cardPreview(m) : "", "/admin/roster/new/preview");
+  };
+
+  admin.post("/roster/new/preview", async (c) => {
+    const m = previewOf(rowFromForm(await c.req.parseBody(), ["member_number", ...EDITABLE]));
+    return m ? c.html(cardPreview(m)) : c.body(null, 422);
+  });
+
   admin.get("/roster/new", (c) =>
     page(c, "Add a member", `<div class="card"><p class="muted">For someone who already has a member number. If he's still waiting for one,
       <a href="/admin/roster/pending/new">add him to the waiting list</a> instead.</p>
-      ${memberForm(newRow(), { action: "/admin/roster/new", isNew: true, button: "Add to the roster" })}</div>`),
+      ${newFormWithPreview(newRow())}</div>`),
   );
 
   admin.post("/roster/new", async (c) => {
@@ -375,7 +431,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
       errors.push(`Member ${member.memberNumber} is already on the roster.`);
     }
     if (!member || errors.length) {
-      return page(c, "Add a member", `${errorCard(errors)}<div class="card">${memberForm(row, { action: "/admin/roster/new", isNew: true, button: "Add to the roster" })}</div>`, 400);
+      return page(c, "Add a member", `${errorCard(errors)}<div class="card">${newFormWithPreview(row)}</div>`, 400);
     }
     await save(c, [member], "add");
     return c.redirect(`/admin/roster/${member.memberNumber}?ok=${encodeURIComponent(`${displayName(member)} is on the roster.`)}`, 303);
@@ -640,12 +696,13 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
       c,
       cardName(m),
       `${flash(c)}${errorCard(errors)}
-      <div class="card"><p><strong>Member ${esc(m.memberNumber)}</strong> · ${m.active ? "Active" : '<span class="bad">Inactive, card voided</span>'} · ${standing}</p>
+      <div class="card"><p><strong>Member ${esc(m.memberNumber)}</strong> · ${m.active ? "Active" : '<span class="bad">Inactive, card voided</span>'} · ${standing}${m.officer && !m.guest ? ` · ${esc(m.officerTitle || "Officer")}` : ""}</p>
         ${m.guest ? `<p class="muted">His card shows his own council and that he's a guest of Council ${esc(config.council.number)}. It stays valid until he's marked inactive.</p>` : ""}
         ${!m.guest && m.duesPaidThrough < year ? `<form method="post" action="/admin/roster/${esc(m.memberNumber)}/dues"><input type="hidden" name="year" value="${year}">
           <button>Record ${year} dues</button></form>` : ""}
         ${!m.active && !o.admin ? '<p class="muted">Ask an admin to reactivate him.</p>' : ""}</div>
-      <div class="card"><h2>Details</h2>${memberForm(form, { action: `/admin/roster/${esc(m.memberNumber)}`, isNew: false, button: "Save" })}
+      <div class="card"><h2>Details</h2>${formWithPreview(memberForm(form, { action: `/admin/roster/${esc(m.memberNumber)}`, isNew: false, button: "Save" }),
+        cardPreview(memberFromRow({ ...memberToRow(m), ...form }).member ?? m), `/admin/roster/${esc(m.memberNumber)}/preview`)}
         <p class="muted">Member numbers can't be changed here. Saving updates his card in Apple and Google Wallet.</p></div>
       ${o.admin ? `<div class="card"><form method="post" action="/admin/roster/${esc(m.memberNumber)}/${m.active ? "inactive" : "active"}">
         <button class="btn secondary${m.active ? " danger" : ""}" ${askFirst(m.active ? `Mark ${displayName(m)} inactive? His card will show as void.` : `Reactivate ${displayName(m)}?`)}>${m.active ? "Mark inactive" : "Reactivate"}</button></form></div>` : ""}
@@ -672,6 +729,14 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
     const r = await save(c, [member], "edit");
     const note = r.updated ? `Saved.${r.changed.length ? " His card is updated." : ""}` : "Nothing changed.";
     return c.redirect(`/admin/roster/${prev.memberNumber}?ok=${encodeURIComponent(note)}`, 303);
+  });
+
+  /** The card as it would look with the form's values, for the preview beside the Details form. Saves nothing. */
+  admin.post("/roster/:num{[0-9]+}/preview", async (c) => {
+    const prev = await getMember(db, c.req.param("num"));
+    if (!prev) return c.notFound();
+    const { member } = memberFromRow({ ...memberToRow(prev), ...rowFromForm(await c.req.parseBody(), EDITABLE) });
+    return member ? c.html(cardPreview(member)) : c.body(null, 422);
   });
 
   admin.post("/roster/:num{[0-9]+}/dues", async (c) => {
