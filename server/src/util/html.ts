@@ -15,8 +15,8 @@ export function page(title: string, body: string, head = ""): string {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>${ICON_TAGS}${head}
 <style>
-:root{--navy:#0b2a55;--red:#c84234;--gold:#e2b33c;--bg:#f6f6f8;--card:#fff;--text:#111;--muted:#5b6170}
-@media (prefers-color-scheme:dark){:root{--bg:#0e1117;--card:#171b23;--text:#eef0f4;--muted:#9aa3b2}}
+:root{color-scheme:light dark;--navy:#0b2a55;--red:#c84234;--gold:#e2b33c;--bg:#f6f6f8;--card:#fff;--text:#111;--muted:#5b6170;--link:#0b2a55;--accent:#0b2a55;--button:#0b2a55;--ok:#1d7a3a}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1117;--card:#171b23;--text:#eef0f4;--muted:#9aa3b2;--link:#8db6ff;--accent:#e2b33c;--button:#24508f;--red:#ef6b5e;--ok:#5cc97a}}
 *{box-sizing:border-box}body{margin:0;font:17px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--text)}
 header{background:var(--navy);color:#fff;padding:20px 20px 18px}header small{color:var(--gold);letter-spacing:.08em;text-transform:uppercase;font-weight:600;font-size:12px}
 header h1{margin:4px 0 0;font-size:24px}header.bar{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -27,14 +27,15 @@ header .who{display:flex;align-items:center;gap:12px;font-size:15px}
 .actions form{display:inline}.actions .btn{margin:2px 0;padding:6px 10px;font-size:14px}.btn.danger{color:var(--red);border-color:var(--red)}main{max-width:640px;margin:0 auto;padding:20px}
 .card{background:var(--card);border-radius:14px;padding:18px;margin:0 0 16px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
 label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}input,textarea,select{width:100%;font:inherit;padding:11px 12px;border-radius:10px;border:1px solid #c9ccd4;background:var(--card);color:var(--text)}
-button,.btn{display:inline-block;background:var(--navy);color:#fff;border:0;border-radius:12px;padding:13px 18px;font:600 17px/1 inherit;text-decoration:none;margin-top:16px;cursor:pointer}
-.btn.secondary{background:transparent;color:var(--navy);border:1px solid var(--navy)}
-.muted{color:var(--muted);font-size:14px}.ok{color:#1d7a3a}.bad{color:var(--red)}
+button,.btn{display:inline-block;background:var(--button);color:#fff;border:0;border-radius:12px;padding:13px 18px;font:600 17px/1 inherit;text-decoration:none;margin-top:16px;cursor:pointer}
+.btn.secondary{background:transparent;color:var(--accent);border:1px solid var(--accent)}.btn.secondary.danger{color:var(--red);border-color:var(--red)}
+.muted{color:var(--muted);font-size:14px}.ok{color:var(--ok)}.bad{color:var(--red)}
 table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:6px 4px;border-bottom:1px solid rgba(127,127,127,.2)}
 .row{display:flex;gap:12px}.row>*{flex:1}
 .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}.stats strong{font-size:22px}
 .chart td{border:0;padding:3px 4px}.chart td:first-child{width:38%}.chart td:last-child{width:3.5em;text-align:right;font-variant-numeric:tabular-nums}
 .chart .fill{height:12px;border-radius:6px;background:var(--navy);min-width:2px}@media (prefers-color-scheme:dark){.chart .fill{background:var(--gold)}}
+:where(a,a:visited){color:var(--link)}td a{font-weight:600;text-decoration:none}td a:hover,td a:focus-visible{text-decoration:underline}a.btn,a.btn:visited{color:#fff}a.btn.secondary,a.btn.secondary:visited{color:var(--accent)}
 .scroll{overflow-x:auto}.roster td,.roster th{white-space:nowrap}.roster tr[hidden]{display:none}main.wide,.tabs.wide{max-width:1200px}main.wide input,main.wide textarea,main.wide select{max-width:640px}h3{font-size:16px;margin:18px 0 6px}
 </style></head><body>${body}</body></html>`;
 }
