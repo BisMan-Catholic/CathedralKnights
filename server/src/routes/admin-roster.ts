@@ -171,6 +171,11 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
   /** Importing a roster file: the main admin, and officers given Import roster on the Officers tab. */
   const importersOnly = (c: Context<AdminEnv>) =>
     c.get("officer").canImport ? undefined : page(c, "Roster", `<div class="card"><p>Ask the main admin for permission to import the roster.</p><p><a href="/admin/roster">Back to the roster</a></p></div>`, 403);
+  /** Backups (see, back up now, download, restore): the main admin, and officers given Backups on the Officers tab. */
+  const backupsOnly = (c: Context<AdminEnv>) =>
+    c.get("officer").canBackups ? undefined : page(c, "Roster", `<div class="card"><p>Ask the main admin for permission to use roster backups.</p><p><a href="/admin/roster">Back to the roster</a></p></div>`, 403);
+  /** A preview belongs to Import roster when it came from a file, and to Backups when it restores a backup. */
+  const mayFinish = (c: Context<AdminEnv>, kind: "import" | "restore") => (kind === "restore" ? backupsOnly(c) : importersOnly(c));
 
   /** Saves members, refreshes their cards, and says what happened. */
   async function save(c: Context<AdminEnv>, members: Member[], action: string, also: Parameters<typeof saveMembers>[2]["also"] = []) {
@@ -216,7 +221,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
       <div class="card actions"><a class="btn" href="/admin/roster/new">Add a member</a>
         <a class="btn secondary" href="/admin/roster.csv">Download CSV</a>
         <a class="btn secondary" href="/admin/roster/changes">Changes</a>
-        ${o.canImport ? `<a class="btn secondary" href="/admin/roster/import">Import</a>` : ""} ${o.main ? `<a class="btn secondary" href="/admin/roster/backups">Backups</a>` : ""}</div>
+        ${o.canImport ? `<a class="btn secondary" href="/admin/roster/import">Import</a>` : ""} ${o.canBackups ? `<a class="btn secondary" href="/admin/roster/backups">Backups</a>` : ""}</div>
       <div class="card"><div class="row">
         <div><label for="q">Search</label><input id="q" type="search" placeholder="Name or member number" autocomplete="off"></div>
         <div><label for="f">Show</label><select id="f"><option value="">Everyone</option><option value="behind">Behind on dues</option>
@@ -452,7 +457,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
     return ok ? c.redirect("/admin/roster?ok=Taken+off+the+waiting+list.", 303) : c.notFound();
   });
 
-  // ---------- Import (main admin) ----------
+  // ---------- Import (the main admin, and officers given Import roster) ----------
 
   async function storeImport(c: Context<AdminEnv>, kind: "import" | "restore", fileName: string, file: ImportFile) {
     const id = randomBytes(12).toString("hex");
@@ -517,19 +522,19 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
   }
 
   admin.get("/roster/import/:id{[0-9a-f]+}", async (c) => {
-    const refused = importersOnly(c);
-    if (refused) return refused;
     const imp = await loadImport(c);
-    if (!imp) return page(c, "Import", `<div class="card"><p>That preview has run out. <a href="/admin/roster/import">Upload the file again</a>.</p></div>`, 404);
+    if (!imp) return page(c, "Import", `<div class="card"><p>That preview has run out. <a href="/admin/roster">Back to the roster</a>.</p></div>`, 404);
+    const refused = mayFinish(c, imp.kind);
+    if (refused) return refused;
     const plan = planImport(await listMembers(db), imp.file);
     return page(c, imp.kind === "restore" ? "Restore" : "Import", previewBody(imp.id, imp.kind, imp.fileName, imp.file, plan));
   });
 
   admin.post("/roster/import/:id{[0-9a-f]+}/apply", async (c) => {
-    const refused = importersOnly(c);
-    if (refused) return refused;
     const imp = await loadImport(c);
-    if (!imp) return page(c, "Import", `<div class="card"><p>That preview has run out. <a href="/admin/roster/import">Upload the file again</a>.</p></div>`, 404);
+    if (!imp) return page(c, "Import", `<div class="card"><p>That preview has run out. <a href="/admin/roster">Back to the roster</a>.</p></div>`, 404);
+    const refused = mayFinish(c, imp.kind);
+    if (refused) return refused;
     const f = await c.req.parseBody();
     // Compared again now, so an edit made since the preview isn't undone for a member the file doesn't change.
     const plan = planImport(await listMembers(db), imp.file);
@@ -541,16 +546,17 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
   });
 
   admin.post("/roster/import/:id{[0-9a-f]+}/cancel", async (c) => {
-    const refused = importersOnly(c);
-    if (refused) return refused;
+    // Only ever deletes this officer's own preview, an import or a restore.
+    const o = c.get("officer");
+    if (!o.canImport && !o.canBackups) return importersOnly(c)!;
     await db.run("DELETE FROM roster_imports WHERE id = ? AND officer = ?", c.req.param("id"), c.get("officer").username);
     return c.redirect("/admin/roster?ok=Nothing+was+changed.", 303);
   });
 
-  // ---------- Backups (main admin) ----------
+  // ---------- Backups (the main admin, and officers given Backups) ----------
 
   admin.get("/roster/backups", async (c) => {
-    const refused = mainOnly(c);
+    const refused = backupsOnly(c);
     if (refused) return refused;
     if (!backups) {
       return page(c, "Backups", `<div class="card"><h2>Nightly backups aren't set up yet</h2>
@@ -574,7 +580,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
   });
 
   admin.post("/roster/backups/now", async (c) => {
-    const refused = mainOnly(c);
+    const refused = backupsOnly(c);
     if (refused) return refused;
     if (!backups) return c.redirect("/admin/roster/backups", 303);
     const r = await runBackup(db, backups);
@@ -583,7 +589,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
 
   for (const file of ["roster", "pending"] as const) {
     admin.get(`/roster/backups/:date{[0-9-]+}/${file}.csv`, async (c) => {
-      const refused = mainOnly(c);
+      const refused = backupsOnly(c);
       if (refused) return refused;
       const date = c.req.param("date");
       if (!keyDate(rosterKey(date))) return c.notFound();
@@ -594,7 +600,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
   }
 
   admin.post("/roster/backups/:date{[0-9-]+}/restore", async (c) => {
-    const refused = mainOnly(c);
+    const refused = backupsOnly(c);
     if (refused) return refused;
     const date = c.req.param("date");
     if (!keyDate(rosterKey(date))) return c.notFound();

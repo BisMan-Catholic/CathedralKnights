@@ -16,6 +16,8 @@ export interface Officer {
   canImport: boolean;
   /** May add, reset and remove officers and give them permissions, on the Officers tab. */
   canManageOfficers: boolean;
+  /** May see, download and restore the nightly roster backups. */
+  canBackups: boolean;
   /** Signed in with a temporary password and must choose their own first. */
   mustChangePassword: boolean;
 }
@@ -74,22 +76,23 @@ interface OfficerRow {
   must_change_password: number;
   can_import: number;
   can_manage_officers: number;
+  can_backups: number;
 }
 
 export async function findOfficer(db: DB, username: string): Promise<Officer | undefined> {
-  if (username === mainUsername()) return { username, name: "", main: true, mustChangePassword: false, canImport: true, canManageOfficers: true };
+  if (username === mainUsername()) return { username, name: "", main: true, mustChangePassword: false, canImport: true, canManageOfficers: true, canBackups: true };
   const r = await db.get<OfficerRow>("SELECT * FROM officers WHERE username = ?", username);
   return r && {
     username: r.username, name: r.name, main: false, mustChangePassword: !!r.must_change_password,
-    canImport: !!r.can_import, canManageOfficers: !!r.can_manage_officers,
+    canImport: !!r.can_import, canManageOfficers: !!r.can_manage_officers, canBackups: !!r.can_backups,
   };
 }
 
 /** Sets what an officer (never the main admin) may do beyond seeing the dashboard. */
-export async function setPermissions(db: DB, username: string, p: { canImport: boolean; canManageOfficers: boolean }) {
+export async function setPermissions(db: DB, username: string, p: { canImport: boolean; canManageOfficers: boolean; canBackups: boolean }) {
   await db.run(
-    "UPDATE officers SET can_import = ?, can_manage_officers = ?, updated_at = ? WHERE username = ?",
-    p.canImport ? 1 : 0, p.canManageOfficers ? 1 : 0, now(), username,
+    "UPDATE officers SET can_import = ?, can_manage_officers = ?, can_backups = ?, updated_at = ? WHERE username = ?",
+    p.canImport ? 1 : 0, p.canManageOfficers ? 1 : 0, p.canBackups ? 1 : 0, now(), username,
   );
 }
 
@@ -107,8 +110,8 @@ export async function checkPassword(db: DB, user: unknown, password: unknown): P
 }
 
 export async function listOfficers(db: DB) {
-  return db.all<{ username: string; name: string; must_change_password: number; two_factor: number; created_at: number; can_import: number; can_manage_officers: number }>(
-    `SELECT o.username, o.name, o.must_change_password, o.created_at, o.can_import, o.can_manage_officers,
+  return db.all<{ username: string; name: string; must_change_password: number; two_factor: number; created_at: number; can_import: number; can_manage_officers: number; can_backups: number }>(
+    `SELECT o.username, o.name, o.must_change_password, o.created_at, o.can_import, o.can_manage_officers, o.can_backups,
        (EXISTS (SELECT 1 FROM officer_two_factor t WHERE t.username = o.username AND t.confirmed = 1)
         OR EXISTS (SELECT 1 FROM officer_passkeys p WHERE p.username = o.username)) AS two_factor
      FROM officers o ORDER BY o.name COLLATE NOCASE`,

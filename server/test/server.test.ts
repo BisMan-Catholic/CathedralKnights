@@ -1141,6 +1141,45 @@ describe("API + Wallet", () => {
       expect((await history("1000001")).at(-1)!.action).toBe("restore");
     });
 
+    it("lets the main admin give officers Backups, which covers restoring but not importing a file", async () => {
+      const files = new Map<string, string>();
+      const store: BackupStore = {
+        async put(k, b) { files.set(k, b); },
+        async get(k) { return files.get(k); },
+        async list(prefix) { return [...files.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key, size: files.get(key)!.length })); },
+        async delete(keys) { keys.forEach((k) => files.delete(k)); },
+      };
+      app = createApp(db, { fetchText, backups: store });
+      await runBackup(db, store);
+      const { cookie: admin } = await officer();
+      const sam = await secondOfficer(admin);
+      expect((await app.request("/admin/roster/backups", { headers: { cookie: sam } })).status).toBe(403);
+      expect((await post("/admin/roster/backups/now", sam)).status).toBe(403);
+      expect((await app.request("/admin/roster/backups/2026-12-11/roster.csv", { headers: { cookie: sam } })).status).toBe(403);
+      expect((await post("/admin/roster/backups/2026-12-11/restore", sam)).status).toBe(403);
+
+      const granted = await post("/admin/officers/sam/permissions", admin, { backups: "1" });
+      expect(decodeURIComponent(granted.headers.get("location")!)).toContain("can now use backups.");
+      const list = await (await app.request("/admin/roster", { headers: { cookie: sam } })).text();
+      expect(list).toContain('href="/admin/roster/backups"');
+      expect(list).not.toContain('href="/admin/roster/import"');
+      expect(await (await app.request("/admin/roster/backups", { headers: { cookie: sam } })).text()).toContain("2026-12-11");
+      expect((await post("/admin/roster/backups/now", sam)).status).toBe(303);
+      expect(await (await app.request("/admin/roster/backups/2026-12-11/roster.csv", { headers: { cookie: sam } })).text()).toContain("Sample");
+      await db.run("UPDATE members SET last_name = 'Changed' WHERE member_number = '1000001'");
+      const previewUrl = (await post("/admin/roster/backups/2026-12-11/restore", sam)).headers.get("location")!;
+      expect(await (await app.request(previewUrl, { headers: { cookie: sam } })).text()).toContain("Changed");
+      expect((await post(`${previewUrl}/apply`, sam)).status).toBe(303);
+      expect((await getMember(db, "1000001"))!.lastName).toBe("Sample");
+      expect((await history("1000001")).at(-1)).toMatchObject({ officer: "sam", action: "restore" });
+
+      // Backups alone doesn't import a file.
+      expect((await upload(sam, "Member Number,First Name,Last Name,Degree,Council\n1000012,New,Knight,3,6540")).status).toBe(403);
+      expect(await (await app.request("/admin/officers", { headers: { cookie: admin } })).text()).toContain('name="backups" value="1" checked');
+      await post("/admin/officers/sam/permissions", admin, {});
+      expect((await app.request("/admin/roster/backups", { headers: { cookie: sam } })).status).toBe(403);
+    });
+
     it("lets the main admin give officers Import roster and Manage officers, which apply at once", async () => {
       const { cookie: admin } = await officer();
       const sam = await secondOfficer(admin);
