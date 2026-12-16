@@ -61,7 +61,8 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
   created_at          INTEGER NOT NULL,
   username            TEXT NOT NULL DEFAULT '',
   pending_two_factor  INTEGER NOT NULL DEFAULT 0,
-  challenge           TEXT NOT NULL DEFAULT ''   -- the passkey request this session is waiting on, used once
+  challenge           TEXT NOT NULL DEFAULT '',  -- the passkey request this session is waiting on, used once
+  last_seen_at        INTEGER NOT NULL DEFAULT 0 -- the officer's last page load; signed out after IDLE_SECONDS without one
 );
 
 -- Officers the main admin added. The main admin (ADMIN_USER / ADMIN_PASSWORD) has no row.
@@ -179,6 +180,7 @@ export const MIGRATIONS: [table: string, column: string, definition: string][] =
   ["admin_sessions", "username", "TEXT NOT NULL DEFAULT ''"],
   ["admin_sessions", "pending_two_factor", "INTEGER NOT NULL DEFAULT 0"],
   ["admin_sessions", "challenge", "TEXT NOT NULL DEFAULT ''"],
+  ["admin_sessions", "last_seen_at", "INTEGER NOT NULL DEFAULT 0"],
 ];
 
 

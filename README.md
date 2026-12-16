@@ -203,8 +203,8 @@ Local development: `npm install && npm run dev`, then `npm test` (uses synthetic
 The main admin signs in to `/admin` with user name `officer` (or `ADMIN_USER`) and the `ADMIN_PASSWORD` secret. On the
 **Officers** tab the main admin adds other officers: the server makes a temporary password to pass along, and the officer
 chooses their own the first time they sign in. **New password** gives an officer a new temporary one, and **Remove**
-signs them out and ends their access. Passwords are stored hashed (PBKDF2), and a session lasts 12 hours unless they
-sign out. Every signed-in officer can see the **Roster** tab, dues balances included, so add
+signs them out and ends their access. Passwords are stored hashed (PBKDF2), and an officer is signed out after 30
+minutes without activity, or 12 hours after signing in, whichever comes first. Every signed-in officer can see the **Roster** tab, dues balances included, so add
 only officers who need it for council business.
 
 Every officer, the main admin included, must set up two-step verification on the **Account** tab before they can use

@@ -743,9 +743,35 @@ describe("API + Wallet", () => {
     expect(totpCode(secret, Math.floor(1111111109 / 30))).toBe("081804");
   });
 
-  it("officer sessions run out after 12 hours", async () => {
+  it("officer sessions run out after 12 hours, even while in use", async () => {
     const { cookie } = await officer();
-    vi.setSystemTime(DEC_2026.getTime() + 12 * 3600 * 1000 + 1000);
+    const start = Date.now();
+    // A page every 20 minutes keeps the session going...
+    for (let t = 20; t < 12 * 60; t += 20) {
+      vi.setSystemTime(start + t * 60_000);
+      expect((await app.request("/admin", { headers: { cookie } })).status).toBe(200);
+    }
+    // ...but not past 12 hours from sign-in.
+    vi.setSystemTime(start + 12 * 3600 * 1000 + 1000);
+    expect((await app.request("/admin", { headers: { cookie } })).status).toBe(303);
+  });
+
+  it("signs an officer out after 30 minutes without activity", async () => {
+    const { cookie } = await officer();
+    const start = Date.now();
+    vi.setSystemTime(start + 29 * 60_000);
+    expect((await app.request("/admin/roster", { headers: { cookie } })).status).toBe(200);
+    // 29 more minutes is fine, because the last page load counts.
+    vi.setSystemTime(start + 58 * 60_000);
+    expect((await app.request("/admin", { headers: { cookie } })).status).toBe(200);
+    vi.setSystemTime(start + 88 * 60_000 + 1000);
+    const idle = await app.request("/admin", { headers: { cookie } });
+    expect(idle.status).toBe(303);
+    expect(idle.headers.get("location")).toBe("/admin/sign-in?expired=1");
+    expect(idle.headers.get("set-cookie")).toMatch(/Max-Age=0/i);
+    expect(await (await app.request("/admin/sign-in?expired=1")).text()).toContain("without activity");
+    expect(await db.get("SELECT COUNT(*) AS n FROM admin_sessions")).toEqual({ n: 0 });
+    // Coming back later doesn't revive it.
     expect((await app.request("/admin", { headers: { cookie } })).status).toBe(303);
   });
 
