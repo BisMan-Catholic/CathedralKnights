@@ -5,7 +5,7 @@
 import { config } from "./config.js";
 import type { DB } from "./db.js";
 import { memberClassName, memberTypeName } from "./passes/membership.js";
-import { currentDuesYear, duesCurrent, listMembers } from "./roster.js";
+import { cardName, currentDuesYear, duesCurrent, listMembers } from "./roster.js";
 import { esc } from "./util/html.js";
 
 export type Counts = [label: string, n: number][];
@@ -54,8 +54,61 @@ export async function dashboardStats(db: DB, at = new Date()) {
   const byMonth = tally(joins.map((j) => monthKey(new Date(j.created_at * 1000))).filter((k) => months.includes(k)), months);
   const joinsByMonth: Counts = joins.length ? months.map((k) => [k, byMonth.find(([l]) => l === k)?.[1] ?? 0]) : [];
 
+  // Dues behind, by how many years of dues are owed.
+  const behindBy = members.filter((m) => !duesCurrent(m, at)).map((m) => year - m.duesPaidThrough);
+  const duesStatus: Counts = [
+    [`Paid for ${year} or later`, paid],
+    ["Owes 1 year", behindBy.filter((n) => n <= 1).length],
+    ["Owes 2 years or more", behindBy.filter((n) => n >= 2).length],
+  ];
+
+  // Dues recorded and balances paid down per month, from the roster's change history (dashboard edits and imports).
+  const changes = await db.all<{ at: number; changes: string }>(
+    "SELECT at, changes FROM roster_changes WHERE at > ? AND action <> 'sync' ORDER BY at", since);
+  const duesMonths = new Map<string, number>(), paidDown = new Map<string, number>();
+  for (const ch of changes) {
+    const k = monthKey(new Date(ch.at * 1000));
+    if (!months.includes(k)) continue;
+    for (const f of JSON.parse(ch.changes) as { field: string; before: string; after: string }[]) {
+      if (f.field === "dues_paid_through" && f.before && Number(f.after) > Number(f.before)) duesMonths.set(k, (duesMonths.get(k) ?? 0) + 1);
+      if (f.field === "dues_assessment_balance" && f.before !== "") {
+        const drop = Number(f.before) - (f.after === "" ? 0 : Number(f.after));
+        if (drop > 0) paidDown.set(k, (paidDown.get(k) ?? 0) + drop);
+      }
+    }
+  }
+  const firstChange = await count(db, "SELECT MIN(at) AS n FROM roster_changes WHERE action <> 'sync'");
+  const startMonth = firstChange ? months.findIndex((k) => k === monthKey(new Date(firstChange * 1000))) : -1;
+  const trendMonths = firstChange ? months.slice(Math.max(startMonth, 0)) : [];
+  const duesByMonth: Counts = trendMonths.map((k) => [k, duesMonths.get(k) ?? 0]);
+  const paidDownByMonth: [string, number][] = trendMonths.map((k) => [k, Math.round((paidDown.get(k) ?? 0) * 100) / 100]);
+
+  // Share of active members using each part of the app.
+  const active = (sql: string) => count(db, `SELECT COUNT(DISTINCT t.member_number) AS n FROM ${sql} JOIN members m ON m.member_number = t.member_number AND m.active = 1`);
+  const adoption: Counts = [
+    ["Wallet card added", await active("passes t")],
+    ["Apple Wallet card on a phone", await active("(SELECT p.member_number FROM passes p JOIN pass_registrations r ON r.serial = p.serial) t")],
+    ["Google Wallet card started", await active("(SELECT member_number FROM passes WHERE google_saved = 1) t")],
+    ["Signed in to the app", await active("sessions t")],
+    ["Notifications on", await active("app_devices t")],
+  ];
+
+  // 25, 50 and 75 years since the First Degree, this year and next.
+  const milestones = members
+    .filter((m) => /^\d{4}/.test(m.firstDegreeDate))
+    .map((m) => ({ m, years: year - Number(m.firstDegreeDate.slice(0, 4)) }))
+    .flatMap(({ m, years }) => [0, 1].filter((ahead) => [25, 50, 75].includes(years + ahead))
+      .map((ahead) => ({ number: m.memberNumber, name: cardName(m), years: years + ahead, year: year + ahead, date: m.firstDegreeDate })))
+    .sort((a, b) => a.year - b.year || a.date.slice(5).localeCompare(b.date.slice(5)) || a.name.localeCompare(b.name));
+
   return {
     year,
+    duesStatus,
+    duesByMonth,
+    paidDownByMonth,
+    trendSince: firstChange,
+    adoption,
+    milestones,
     members: members.length,
     paid,
     behind: members.length - paid,
@@ -64,7 +117,7 @@ export async function dashboardStats(db: DB, at = new Date()) {
     clergy: members.filter((m) => m.clergyTitle).length,
     owed: balances.filter((b) => b > 0).reduce((a, b) => a + b, 0),
     owing: balances.filter((b) => b > 0).length,
-    credit: -balances.filter((b) => b < 0).reduce((a, b) => a + b, 0),
+    credit: Math.abs(balances.filter((b) => b < 0).reduce((a, b) => a + b, 0)),
     lastSync: await count(db, "SELECT MAX(updated_at) AS n FROM members"),
     byDegree: tally(members.map((m) => ordinal(m.degree)), [1, 2, 3, 4].map(ordinal)),
     byType: tally(members.map((m) => (m.memberType ? memberTypeName(m.memberType) : NOT_LISTED)), ["Associate", "Insurance"]),
@@ -86,10 +139,10 @@ export async function dashboardStats(db: DB, at = new Date()) {
 }
 
 /** A small bar chart as a table: label, bar, count. Bars are relative to `total`, or to the largest count. */
-export function bars(rows: Counts, total?: number): string {
+export function bars(rows: Counts, total?: number, format: (n: number) => string = String): string {
   if (!rows.length) return '<p class="muted">Nothing yet.</p>';
   const max = total || Math.max(...rows.map(([, n]) => n), 1);
   return `<table class="chart">${rows
-    .map(([label, n]) => `<tr><td>${esc(label)}</td><td><div class="fill" style="width:${Math.round((n / max) * 100)}%"></div></td><td>${n}</td></tr>`)
+    .map(([label, n]) => `<tr><td>${esc(label)}</td><td><div class="fill" style="width:${Math.round((n / max) * 100)}%"></div></td><td>${esc(format(n))}</td></tr>`)
     .join("")}</table>`;
 }
