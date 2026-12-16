@@ -12,7 +12,7 @@ import {
   addOfficer, checkPassword, confirmTwoFactor, findOfficer, listOfficers, MIN_PASSWORD_LENGTH, normalizeUsername, type Officer,
   otpauthUrl, remainingBackupCodes, removeOfficer, replaceBackupCodes, resetOfficerPassword, setOwnPassword, sha256,
   startTwoFactor, resetTwoFactor, twoFactorFor, twoFactorOn, validUsername, verifyPassword, verifySecondStep, mainUsername,
-  addPasskey, findPasskey, hasSecondStep, passkeyUsed, passkeysFor, removeAuthenticator, removePasskey, secondSteps, setMainMethod,
+  addPasskey, findPasskey, hasSecondStep, passkeyUsed, passkeysFor, removeAuthenticator, removePasskey, secondSteps, setMainMethod, setPermissions,
 } from "../officers.js";
 import { newChallenge, PASSKEY_SCRIPT, userHandle, verifyAssertion, verifyRegistration } from "../passkeys.js";
 import { rateLimiter } from "../util/cache.js";
@@ -64,7 +64,7 @@ export function officerPage(o: Officer, tab: Tab, title: string, body: string): 
     ["overview", "/admin", "Overview"],
     ["roster", "/admin/roster", "Roster"],
     ["messages", "/admin/messages", "Messages"],
-    ...(o.main ? [["officers", "/admin/officers", "Officers"]] : []),
+    ...(o.canManageOfficers ? [["officers", "/admin/officers", "Officers"]] : []),
     ["account", "/admin/account", "Account"],
   ]
     .map(([key, href, label]) => `<a href="${href}"${key === tab ? ' aria-current="page"' : ""}>${label}</a>`)
@@ -453,21 +453,42 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     return c.redirect(`/admin/account?ok=${encodeURIComponent("Passkey removed.")}`, 303);
   });
 
-  // ---------- Officers (main admin only) ----------
+  // ---------- Officers (the main admin, and officers given Manage officers) ----------
 
-  admin.use("/officers/*", async (c, next) => (c.get("officer").main ? next() : c.text("Only the main admin can manage officers.", 403)));
-  admin.use("/officers", async (c, next) => (c.get("officer").main ? next() : c.text("Only the main admin can manage officers.", 403)));
+  const managersOnly = async (c: Context<AdminEnv>, next: () => Promise<void>) =>
+    c.get("officer").canManageOfficers ? next() : c.text("Ask the main admin for permission to manage officers.", 403);
+  admin.use("/officers/*", managersOnly);
+  admin.use("/officers", managersOnly);
+
+  /** The officer a button acts on: never the main admin, and never yourself (your own account is on the Account tab). */
+  async function targetOf(c: Context<AdminEnv>) {
+    const target = await findOfficer(db, normalizeUsername(c.req.param("username")));
+    return target && !target.main && target.username !== c.get("officer").username ? target : undefined;
+  }
 
   async function officersPage(o: Officer, message = "", error = "") {
     const d = (s: number) => new Date(s * 1000).toLocaleDateString("en-US", { timeZone: config.council.timeZone, dateStyle: "medium" });
+    const box = (name: string, on: number, label: string) =>
+      `<label style="font-weight:400;margin:4px 0"><input type="checkbox" name="${name}" value="1"${on ? " checked" : ""} style="width:auto"> ${label}</label>`;
     const rows = (await listOfficers(db))
-      .map((r) => `<tr><td><strong>${esc(r.name)}</strong><br><span class="muted">${esc(r.username)} · added ${esc(d(r.created_at))}</span></td>
-        <td>${r.must_change_password ? '<span class="muted">Temporary password</span>' : "Password set"}<br>${r.two_factor ? '<span class="ok">Two-step on</span>' : '<span class="bad">Two-step not set up</span>'}</td>
+      .map((r) => {
+        const who = `<td><strong>${esc(r.name)}</strong><br><span class="muted">${esc(r.username)} · added ${esc(d(r.created_at))}</span><br>
+          ${r.must_change_password ? '<span class="muted">Temporary password</span>' : "Password set"} · ${r.two_factor ? '<span class="ok">Two-step on</span>' : '<span class="bad">Two-step not set up</span>'}</td>`;
+        if (r.username === o.username) {
+          const mine = [r.can_import && "Import roster", r.can_manage_officers && "Manage officers"].filter(Boolean).join(", ");
+          return `<tr>${who}<td colspan="2"><span class="muted">This is you${mine ? `: ${esc(mine)}` : ""}. Change your password on the Account tab.</span></td></tr>`;
+        }
+        const u = encodeURIComponent(r.username);
+        return `<tr>${who}
+        <td><form method="post" action="/admin/officers/${u}/permissions">
+          ${box("import", r.can_import, "Import roster")}${box("manage", r.can_manage_officers, "Manage officers")}
+          <button class="btn secondary" style="margin:4px 0 0;padding:6px 10px;font-size:14px">Save</button></form></td>
         <td class="actions">
-          <form method="post" action="/admin/officers/${encodeURIComponent(r.username)}/reset"><button class="btn secondary" ${askFirst(`Give ${r.name} a new temporary password? They'll be signed out.`)}>New password</button></form>
-          ${r.two_factor ? `<form method="post" action="/admin/officers/${encodeURIComponent(r.username)}/two-factor-off"><button class="btn secondary" ${askFirst(`Reset two-step verification for ${r.name}? Their passkeys and authenticator app are removed, they're signed out, and they set it up again when they sign in.`)}>Reset two-step</button></form>` : ""}
-          <form method="post" action="/admin/officers/${encodeURIComponent(r.username)}/delete"><button class="btn secondary danger" ${askFirst(`Remove ${r.name}? They'll be signed out and can't sign in again.`)}>Remove</button></form>
-        </td></tr>`)
+          <form method="post" action="/admin/officers/${u}/reset"><button class="btn secondary" ${askFirst(`Give ${r.name} a new temporary password? They'll be signed out.`)}>New password</button></form>
+          ${r.two_factor ? `<form method="post" action="/admin/officers/${u}/two-factor-off"><button class="btn secondary" ${askFirst(`Reset two-step verification for ${r.name}? Their passkeys and authenticator app are removed, they're signed out, and they set it up again when they sign in.`)}>Reset two-step</button></form>` : ""}
+          <form method="post" action="/admin/officers/${u}/delete"><button class="btn secondary danger" ${askFirst(`Remove ${r.name}? They'll be signed out and can't sign in again.`)}>Remove</button></form>
+        </td></tr>`;
+      })
       .join("");
     return officerPage(o, "officers", "Officers", `${ok(message)}
       <div class="card"><h2>Add an officer</h2>${bad(error)}
@@ -478,7 +499,8 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
         <button type="submit">Add officer</button>
       </form></div>
       <div class="card"><h2>Officers</h2><table>${rows || "<tr><td>No other officers yet.</td></tr>"}</table>
-      <p class="muted">You're signed in as the main admin (<code>${esc(o.username)}</code>), which can't be removed.</p></div>`);
+      <p class="muted"><strong>Import roster</strong> lets an officer import a roster file on the Roster tab. <strong>Manage officers</strong> lets them use this tab: add officers, give new temporary passwords, reset two-step, remove officers and set these permissions. Every officer can see the roster and dues, edit members and post messages.</p>
+      <p class="muted">${o.main ? `You're signed in as the main admin (<code>${esc(o.username)}</code>), which has every permission and can't be removed.` : `The main admin (<code>${esc(mainUsername())}</code>) has every permission and can't be changed or removed here.`}</p></div>`);
   }
 
   const tempPage = (o: Officer, name: string, username: string, temp: string, heading: string) =>
@@ -502,23 +524,35 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     return c.html(tempPage(o, name, username, temp, `${name} is added`));
   });
 
+  admin.post("/officers/:username/permissions", async (c) => {
+    const target = await targetOf(c);
+    if (!target) return c.redirect("/admin/officers", 303);
+    const f = await c.req.parseBody();
+    const canImport = f.import === "1";
+    const canManageOfficers = f.manage === "1";
+    await setPermissions(db, target.username, { canImport, canManageOfficers });
+    const list = [canImport && "import the roster", canManageOfficers && "manage officers"].filter(Boolean);
+    const said = list.length ? `${target.name} can now ${list.join(" and ")}.` : `${target.name} has no extra permissions now.`;
+    return c.redirect(`/admin/officers?ok=${encodeURIComponent(said)}`, 303);
+  });
+
   admin.post("/officers/:username/reset", async (c) => {
-    const target = await findOfficer(db, normalizeUsername(c.req.param("username")));
-    if (!target || target.main) return c.redirect("/admin/officers", 303);
+    const target = await targetOf(c);
+    if (!target) return c.redirect("/admin/officers", 303);
     const temp = await resetOfficerPassword(db, target.username);
     return c.html(tempPage(c.get("officer"), target.name, target.username, temp, `New temporary password for ${target.name}`));
   });
 
   admin.post("/officers/:username/two-factor-off", async (c) => {
-    const target = await findOfficer(db, normalizeUsername(c.req.param("username")));
-    if (!target || target.main) return c.redirect("/admin/officers", 303);
+    const target = await targetOf(c);
+    if (!target) return c.redirect("/admin/officers", 303);
     await resetTwoFactor(db, target.username);
     return c.redirect(`/admin/officers?ok=${encodeURIComponent(`${target.name} is signed out and will set up two-step verification again at their next sign-in.`)}`, 303);
   });
 
   admin.post("/officers/:username/delete", async (c) => {
-    const target = await findOfficer(db, normalizeUsername(c.req.param("username")));
-    if (!target || target.main) return c.redirect("/admin/officers", 303);
+    const target = await targetOf(c);
+    if (!target) return c.redirect("/admin/officers", 303);
     await removeOfficer(db, target.username);
     return c.redirect(`/admin/officers?ok=${encodeURIComponent(`${target.name} is removed and signed out.`)}`, 303);
   });
