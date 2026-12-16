@@ -1183,6 +1183,42 @@ describe("API + Wallet", () => {
       const { cookie: admin } = await officer();
       expect(await (await app.request("/admin/roster/backups", { headers: { cookie: admin } })).text()).toContain("ROSTER_BACKUP_BUCKET");
     });
+
+    it("shows each member's Wallet cards, app sign-in and every change on his page", async () => {
+      const { cookie } = await officer();
+      const before = await (await app.request("/admin/roster/1000001", { headers: { cookie } })).text();
+      expect(before).toContain("Wallet and app");
+      expect(before).toContain("hasn't added his card yet");
+      expect(before).toContain("Not signed in to the app");
+
+      const { token } = await (await verify("1000001", "Sample")).json();
+      const pk = unzipSync(new Uint8Array(await (await app.request("/api/members/passes/council", { headers: { authorization: `Bearer ${token}` } })).arrayBuffer()));
+      const pass = JSON.parse(strFromU8(pk["pass.json"]));
+      await app.request(`/wallet/v1/devices/dev1/registrations/${pass.passTypeIdentifier}/${pass.serialNumber}`, {
+        method: "POST", headers: { authorization: `ApplePass ${pass.authenticationToken}`, "content-type": "application/json" }, body: JSON.stringify({ pushToken: "abc" }) });
+      await db.run("INSERT INTO app_devices (token, member_number, updated_at, platform) VALUES ('t1', '1000001', 1, 'android')");
+      for (let i = 0; i < 55; i++) await post("/admin/roster/1000001", cookie, { first_name: "John", last_name: "Sample", middle_initial: i % 2 ? "Q" : "R", degree: "3", council_number: "6540", dues_paid_through: "2026", recurring_dues: "no" });
+
+      const after = await (await app.request("/admin/roster/1000001", { headers: { cookie } })).text();
+      expect(after).toContain("Council card");
+      expect(after).toContain("On 1 device");
+      expect(after).toContain("Signed in, most recently on");
+      expect(after).toContain("1 Android");
+      expect(after.match(/Edited/g)?.length).toBe(55);
+    });
+
+    it("downloads just the members shown, in the order shown", async () => {
+      const { cookie } = await officer();
+      const html = await (await app.request("/admin/roster", { headers: { cookie } })).text();
+      expect(html).toContain('id="export"');
+      const res = await app.request("/admin/roster.csv?only=1000002,1000001,9999999,1000002", { headers: { cookie } });
+      expect(res.headers.get("content-disposition")).toContain("roster-shown-");
+      const lines = (await res.text()).trim().split("\n");
+      expect(lines.length).toBe(3);
+      expect(lines[1]).toMatch(/^1000002,/);
+      expect(lines[2]).toMatch(/^1000001,/);
+      expect((await app.request("/admin/roster.csv?only=1000001")).status).not.toBe(200);
+    });
   });
 
 });
