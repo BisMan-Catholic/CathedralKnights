@@ -21,6 +21,7 @@ export function page(title: string, body: string, head = ""): string {
 header{background:var(--navy);color:#fff;padding:20px 20px 18px}header small{color:var(--gold);letter-spacing:.08em;text-transform:uppercase;font-weight:600;font-size:12px}
 header h1{margin:4px 0 0;font-size:24px}header.bar{display:flex;align-items:center;justify-content:space-between;gap:12px}
 header .signout{margin:0;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.7);padding:9px 14px;font-size:15px}
+header .brand{display:flex;align-items:center;gap:12px}header .logo{height:48px;width:auto;flex:none}
 header .who{display:flex;align-items:center;gap:12px;font-size:15px}
 .tabs{display:flex;gap:4px;max-width:640px;margin:0 auto;padding:12px 20px 0}.tabs a{padding:8px 12px;border-radius:10px;color:var(--navy);text-decoration:none;font-weight:600;font-size:15px}
 .tabs a[aria-current]{background:var(--navy);color:#fff}@media (prefers-color-scheme:dark){.tabs a{color:var(--gold)}.tabs a[aria-current]{color:#fff}}
