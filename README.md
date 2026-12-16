@@ -216,9 +216,11 @@ the dashboard. Each officer chooses their main method and can add the other as a
 - **Authenticator app:** a 6-digit code from an app such as the Passwords app, Google Authenticator or 1Password, with
   eight one-time backup codes.
 
-On the Officers tab the main admin can also give each officer two permissions:
+On the Officers tab the main admin can also give each officer three permissions:
 
 - **Import roster:** the officer sees **Import** on the Roster tab and can import a roster file.
+- **Backups:** the officer sees **Backups** on the Roster tab and can back up now, download a backup and restore one.
+  Like an import, a restore can mark members missing from the backup inactive.
 - **Manage officers:** the officer sees the Officers tab and can add officers, give new temporary passwords, reset
   two-step, remove officers and set these permissions for others. They can't change the main admin or their own
   account, so give it only to an officer you'd trust with everyone's access.
@@ -238,7 +240,8 @@ Officers keep the roster on the dashboard's **Roster** tab:
   number. When a number comes, entering it moves him onto the roster. **Download CSV** saves a copy in `roster.csv`'s
   columns.
 - **The main admin** alone can mark a member inactive (which voids his cards) or reactivate him, take someone off the
-  waiting list and restore a backup. Importing a file is for the main admin and officers given **Import roster**.
+  waiting list. Importing a file is for the main admin and officers given **Import roster**, and backups for the main
+  admin and officers given **Backups**.
 - **Import** takes the Knights of Columbus member export or a roster CSV. Rows are matched by member number, a file
   changes only the columns it has, and columns the roster doesn't keep (addresses, phone numbers, email) are dropped.
   A preview shows new members, changes and members missing from the file, and nothing is saved until **Apply**.
@@ -247,7 +250,8 @@ Officers keep the roster on the dashboard's **Roster** tab:
 
 **Nightly backups:** create a private R2 bucket in the council's Cloudflare account, set the `ROSTER_BACKUP_BUCKET`
 variable to its name and run **Deploy server**. Every night the server saves the roster and the waiting list there
-and keeps 90 days; the main admin can download or restore one from **Backups** on the Roster tab. In Docker, backups go
+and keeps 90 days; the main admin, and officers given **Backups**, can download or restore one from **Backups** on the
+Roster tab. In Docker, backups go
 to `BACKUP_DIR` (default: a `backups` folder beside the database).
 
 The first time an officer changes the roster on the dashboard, the old Sync roster from CathedralKnights-Membership

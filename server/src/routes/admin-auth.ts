@@ -478,13 +478,13 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
         const who = `<td><strong>${esc(r.name)}</strong><br><span class="muted">${esc(r.username)} · added ${esc(d(r.created_at))}</span><br>
           ${r.must_change_password ? '<span class="muted">Temporary password</span>' : "Password set"} · ${r.two_factor ? '<span class="ok">Two-step on</span>' : '<span class="bad">Two-step not set up</span>'}</td>`;
         if (r.username === o.username) {
-          const mine = [r.can_import && "Import roster", r.can_manage_officers && "Manage officers"].filter(Boolean).join(", ");
+          const mine = [r.can_import && "Import roster", r.can_backups && "Backups", r.can_manage_officers && "Manage officers"].filter(Boolean).join(", ");
           return `<tr>${who}<td colspan="2"><span class="muted">This is you${mine ? `: ${esc(mine)}` : ""}. Change your password on the Account tab.</span></td></tr>`;
         }
         const u = encodeURIComponent(r.username);
         return `<tr>${who}
         <td><form method="post" action="/admin/officers/${u}/permissions">
-          ${box("import", r.can_import, "Import roster")}${box("manage", r.can_manage_officers, "Manage officers")}
+          ${box("import", r.can_import, "Import roster")}${box("backups", r.can_backups, "Backups")}${box("manage", r.can_manage_officers, "Manage officers")}
           <button class="btn secondary" style="margin:4px 0 0;padding:6px 10px;font-size:14px">Save</button></form></td>
         <td class="actions">
           <form method="post" action="/admin/officers/${u}/reset"><button class="btn secondary" ${askFirst(`Give ${r.name} a new temporary password? They'll be signed out.`)}>New password</button></form>
@@ -502,7 +502,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
         <button type="submit">Add officer</button>
       </form></div>
       <div class="card"><h2>Officers</h2><table>${rows || "<tr><td>No other officers yet.</td></tr>"}</table>
-      <p class="muted"><strong>Import roster</strong> lets an officer import a roster file on the Roster tab. <strong>Manage officers</strong> lets them use this tab: add officers, give new temporary passwords, reset two-step, remove officers and set these permissions. Every officer can see the roster and dues, edit members and post messages.</p>
+      <p class="muted"><strong>Import roster</strong> lets an officer import a roster file on the Roster tab. <strong>Backups</strong> lets them see the nightly backups there, back up now, download a backup and restore one. <strong>Manage officers</strong> lets them use this tab: add officers, give new temporary passwords, reset two-step, remove officers and set these permissions. Every officer can see the roster and dues, edit members and post messages.</p>
       <p class="muted">${o.main ? `You're signed in as the main admin (<code>${esc(o.username)}</code>), which has every permission and can't be removed.` : `The main admin (<code>${esc(mainUsername())}</code>) has every permission and can't be changed or removed here.`}</p></div>`);
   }
 
@@ -532,9 +532,10 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     if (!target) return c.redirect("/admin/officers", 303);
     const f = await c.req.parseBody();
     const canImport = f.import === "1";
+    const canBackups = f.backups === "1";
     const canManageOfficers = f.manage === "1";
-    await setPermissions(db, target.username, { canImport, canManageOfficers });
-    const list = [canImport && "import the roster", canManageOfficers && "manage officers"].filter(Boolean);
+    await setPermissions(db, target.username, { canImport, canManageOfficers, canBackups });
+    const list = [canImport && "import the roster", canBackups && "use backups", canManageOfficers && "manage officers"].filter(Boolean);
     const said = list.length ? `${target.name} can now ${list.join(" and ")}.` : `${target.name} has no extra permissions now.`;
     return c.redirect(`/admin/officers?ok=${encodeURIComponent(said)}`, 303);
   });

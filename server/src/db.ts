@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS officers (
   must_change_password  INTEGER NOT NULL DEFAULT 1, -- 1 while they still have a temporary password
   can_import            INTEGER NOT NULL DEFAULT 0, -- 1 if they may import a roster file
   can_manage_officers   INTEGER NOT NULL DEFAULT 0, -- 1 if they may add, reset and remove officers and set permissions
+  can_backups           INTEGER NOT NULL DEFAULT 0, -- 1 if they may see, download and restore roster backups
   created_at            INTEGER NOT NULL,
   updated_at            INTEGER NOT NULL
 );
@@ -227,6 +228,7 @@ export const MIGRATIONS: [table: string, column: string, definition: string][] =
   ["admin_sessions", "last_seen_at", "INTEGER NOT NULL DEFAULT 0"],
   ["officers", "can_import", "INTEGER NOT NULL DEFAULT 0"],
   ["officers", "can_manage_officers", "INTEGER NOT NULL DEFAULT 0"],
+  ["officers", "can_backups", "INTEGER NOT NULL DEFAULT 0"],
 ];
 
 
