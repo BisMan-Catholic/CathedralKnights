@@ -16,8 +16,8 @@ import { addPending, getPending, listPending, pendingCsv, pendingFromForm, pendi
 import type { ApnsTransport } from "../push/apns.js";
 import type { FetchFn } from "../push/fcm.js";
 import {
-  cardName, currentDuesYear, displayName, duesCurrent, getMember, listMembers, memberFromRow, memberToRow, rosterCsv, saveMembers,
-  type ChangedBy, type Member, type RosterColumn, type RosterRow,
+  cardName, currentDuesYear, displayName, duesCurrent, getMember, listMembers, MAX_OFFICES, memberFromRow, memberToRow, OFFICES,
+  officerTitles, rosterCsv, saveMembers, splitOffices, type ChangedBy, type Member, type RosterColumn, type RosterRow,
 } from "../roster.js";
 import { planImport, readImportFile, type ImportFile, type ImportPlan } from "../roster-import.js";
 import { esc } from "../util/html.js";
@@ -43,13 +43,6 @@ const EDITABLE: RosterColumn[] = [
   "first_name", "middle_initial", "last_name", "suffix", "clergy_status", "degree", "council_number", "assembly_number", "dues_paid_through",
   "recurring_dues", "dues_assessment_balance", "member_type", "member_class", "first_degree_date", "fourth_degree_date",
   "years_of_service_council", "years_of_service_assembly", "guest", "officer", "officer_title",
-];
-
-/** The council's offices, offered as suggestions for an officer's title. Any other title can be typed. */
-const OFFICES = [
-  "Grand Knight", "Deputy Grand Knight", "Chaplain", "Chancellor", "Recorder", "Financial Secretary", "Treasurer", "Lecturer", "Advocate",
-  "Warden", "Inside Guard", "Outside Guard", "Trustee", "Program Director", "Membership Director", "Faith Director", "Family Director",
-  "Community Director", "Life Director",
 ];
 
 const IMPORT_SECONDS = 60 * 60;
@@ -93,9 +86,9 @@ function memberForm(row: Partial<RosterRow>, opts: { action: string; isNew: bool
     <label for="guest">Guest from another council</label>${select("guest", row.guest || "no", [["no", `No, a member of Council ${config.council.number}`], ["yes", "Yes, a Knight of another council"]])}
     <p class="muted" style="margin-top:4px">A guest keeps his Wallet card and app sign-in, with his own council's number above, but isn't counted as a member or in dues.</p>
     <div class="row"><div><label class="check"><input type="hidden" name="officer" value="no"><input type="checkbox" id="officer" name="officer" value="yes"${row.officer === "yes" ? " checked" : ""}> Council officer</label></div>
-      <div id="officer-title-field"${row.officer === "yes" ? "" : " hidden"}><label for="officer_title">Officer title</label><input id="officer_title" name="officer_title" value="${v("officer_title")}" maxlength="40" list="offices" placeholder="Grand Knight" autocomplete="off">
-        <datalist id="offices">${OFFICES.map((o) => `<option value="${esc(o)}">`).join("")}</datalist></div></div>
-    <p class="muted" style="margin-top:4px">An officer's title goes on his council card above his name, and the app shows him an Officers tab that opens this dashboard. He still signs in here with his own officer account.</p>
+</div></div>
+    ${officesField(row.officer === "yes", splitOffices(row.officer_title ?? ""))}
+    <p class="muted" style="margin-top:4px">An officer's offices go on his council card above his name (his highest office when they don't all fit) and all of them on the back. The app shows him an Officers tab that opens this dashboard. He still signs in here with his own officer account.</p>
     <div class="row"><div>${input("dues_paid_through", 'inputmode="numeric" required pattern="[0-9]{4}"')}</div>
       <div><label for="recurring_dues">Recurring dues</label>${select("recurring_dues", row.recurring_dues || "no", [["no", "No"], ["yes", "Yes"]])}</div>
       <div>${input("dues_assessment_balance", 'inputmode="decimal" placeholder="0.00"')}</div></div>
@@ -109,13 +102,27 @@ function memberForm(row: Partial<RosterRow>, opts: { action: string; isNew: bool
 }
 
 /**
- * Shows the title field only for an officer, and redraws the card preview as the form changes. The preview comes from
+ * A box for each of the council's offices, since a member can hold several, and a field for any other office. The
+ * form sends them as office[] and office_other; rowFromForm puts them back together as officer_title.
+ */
+function officesField(isOfficer: boolean, held: string[]): string {
+  const others = held.filter((t) => !OFFICES.includes(t)).join(", ");
+  const boxes = OFFICES.map((o) =>
+    `<label class="check"><input type="checkbox" name="office[]" value="${esc(o)}"${held.includes(o) ? " checked" : ""}> ${esc(o)}</label>`).join("");
+  return `<fieldset id="officer-title-field" class="offices"${isOfficer ? "" : " hidden"}><legend>Offices</legend>
+    <input type="hidden" name="offices_form" value="1"><div class="office-boxes">${boxes}</div>
+    <label for="office_other">Other offices</label><input id="office_other" name="office_other" value="${esc(others)}" maxlength="120" placeholder="Separate several with commas" autocomplete="off">
+    <p class="muted">Tick every office he holds, up to ${MAX_OFFICES}.</p></fieldset>`;
+}
+
+/**
+ * Shows the offices only for an officer, and redraws the card preview as the form changes. The preview comes from
  * the server, so it's built exactly like the real card.
  */
 const FORM_SCRIPT = `<script>
 (() => {
   const box = document.getElementById("officer"), title = document.getElementById("officer-title-field");
-  if (box && title) box.addEventListener("change", () => { title.hidden = !box.checked; if (box.checked) document.getElementById("officer_title").focus(); });
+  if (box && title) box.addEventListener("change", () => { title.hidden = !box.checked; if (box.checked) title.querySelector("input[type=checkbox]")?.focus(); });
   const preview = document.getElementById("card-preview");
   const form = preview && preview.closest(".split").querySelector("form");
   if (!form || !preview.dataset.url) return;
@@ -143,6 +150,12 @@ const formWithPreview = (form: string, preview: string, url: string) =>
 function rowFromForm(f: Record<string, unknown>, columns: RosterColumn[]): Partial<RosterRow> {
   const row: Partial<RosterRow> = {};
   for (const c of columns) if (typeof f[c] === "string") row[c] = String(f[c]).trim().slice(0, 60);
+  // The offices come from a box for each office plus Other offices; the roster keeps them in one column.
+  if (columns.includes("officer_title") && f.offices_form !== undefined) {
+    const ticked = ([] as unknown[]).concat(f["office[]"] ?? f.office ?? []).filter((t): t is string => typeof t === "string");
+    const other = typeof f.office_other === "string" ? f.office_other.slice(0, 120) : "";
+    row.officer_title = splitOffices([...ticked, other].join(",")).join(", ");
+  }
   return row;
 }
 
@@ -252,7 +265,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
         const nameKey = [m.lastName, m.firstName, m.middleInitial, m.suffix].join(" ").toLowerCase();
         const balance = m.duesAssessmentBalance;
         return `<tr data-tags="${tags}"${m.active ? "" : " hidden"}><td data-v="${esc(m.memberNumber)}">${esc(m.memberNumber)}</td>
-          <td data-v="${esc(nameKey)}"><a href="/admin/roster/${esc(m.memberNumber)}"><strong>${esc(cardName(m))}</strong></a>${m.guest ? ` <span class="badge">Guest, Council ${esc(m.councilNumber)}</span>` : ""}${m.officer && !m.guest ? ` <span class="badge">${esc(m.officerTitle || "Officer")}</span>` : ""}</td><td data-v="${m.degree}">${m.degree}</td>
+          <td data-v="${esc(nameKey)}"><a href="/admin/roster/${esc(m.memberNumber)}"><strong>${esc(cardName(m))}</strong></a>${m.guest ? ` <span class="badge">Guest, Council ${esc(m.councilNumber)}</span>` : ""}${officerTitles(m).map((t) => ` <span class="badge">${esc(t)}</span>`).join("")}</td><td data-v="${m.degree}">${m.degree}</td>
           <td data-v="${esc(typeClass)}">${esc(typeClass)}</td><td data-v="${esc(since)}">${esc(since)}</td>
           ${m.guest ? '<td data-v="" class="muted">Guest</td>' : `<td data-v="${m.duesPaidThrough}"${behind && m.active ? ' class="bad"' : ""}>${m.duesPaidThrough}</td>`}<td data-v="${m.recurringDues ? "yes" : "no"}">${m.recurringDues ? "Yes" : ""}</td>
           <td data-v="${balance == null ? "" : balance}">${balance == null ? "" : esc(money(balance))}</td></tr>`;
@@ -696,7 +709,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
       c,
       cardName(m),
       `${flash(c)}${errorCard(errors)}
-      <div class="card"><p><strong>Member ${esc(m.memberNumber)}</strong> · ${m.active ? "Active" : '<span class="bad">Inactive, card voided</span>'} · ${standing}${m.officer && !m.guest ? ` · ${esc(m.officerTitle || "Officer")}` : ""}</p>
+      <div class="card"><p><strong>Member ${esc(m.memberNumber)}</strong> · ${m.active ? "Active" : '<span class="bad">Inactive, card voided</span>'} · ${standing}${officerTitles(m).length ? ` · ${esc(officerTitles(m).join(", "))}` : ""}</p>
         ${m.guest ? `<p class="muted">His card shows his own council and that he's a guest of Council ${esc(config.council.number)}. It stays valid until he's marked inactive.</p>` : ""}
         ${!m.guest && m.duesPaidThrough < year ? `<form method="post" action="/admin/roster/${esc(m.memberNumber)}/dues"><input type="hidden" name="year" value="${year}">
           <button>Record ${year} dues</button></form>` : ""}

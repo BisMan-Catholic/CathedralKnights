@@ -3,7 +3,7 @@ import type { DB } from "../db.js";
 import { type Member, cardName, cardValidUntil, duesCurrent, getMember } from "../roster.js";
 import { defaultFetch, googleAccessToken, parseServiceAccount, signJwt, type FetchFn, type ServiceAccount } from "../util/google-auth.js";
 import { isoWithOffset } from "../util/time.js";
-import { cardStatus, DESIGNS, officeOnCard, ensurePassRow, memberSinceYear, type PassKind, rosterDetails, verificationUrl } from "./membership.js";
+import { cardStatus, DESIGNS, officeOnCard, officesOnBack, ensurePassRow, memberSinceYear, type PassKind, rosterDetails, verificationUrl } from "./membership.js";
 
 /**
  * Google Wallet cards for Android: the same Council and Assembly cards as Apple Wallet, as
@@ -83,7 +83,7 @@ export function buildGoogleObject(m: Member, kind: PassKind, serial: string): Re
           { id: "row3left", header: "DUES PAID TO", body: `December 31, ${m.duesPaidThrough}` },
           { id: "row3right", header: "SUPREME KNIGHT", body: council.supremeKnight },
           { id: "status", header: "Status", body: cardStatus(m, current) },
-          ...(m.officer && m.officerTitle ? [{ id: "office", header: "Council office", body: m.officerTitle }] : []),
+          ...(officesOnBack(m) ? [{ id: "office", header: officesOnBack(m)!.label, body: officesOnBack(m)!.value }] : []),
           { id: "degree", header: "Degree", body: ["", "First", "Second", "Third", "Fourth"][m.degree] ?? String(m.degree) },
           ...rosterDetails(m).map((f) => ({ id: f.key, header: f.label, body: f.value })),
           { id: "council", header: "Council", body: `${council.name} · Council ${m.councilNumber}\n${council.parish}\n${council.address}` },

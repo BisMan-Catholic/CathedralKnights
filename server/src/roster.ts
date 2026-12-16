@@ -41,7 +41,10 @@ export interface Member {
   guest: boolean;
   /** A council officer (roster column officer). His office goes on his Wallet card, and the app shows him the Officers tab. */
   officer: boolean;
-  /** His office, like Grand Knight (roster column officer_title). Required for an officer, blank otherwise. */
+  /**
+   * His offices, like "Grand Knight, Trustee" (roster column officer_title): one or more, highest first, separated by
+   * commas. Required for an officer, blank otherwise. officerTitles() gives them as a list.
+   */
   officerTitle: string;
 }
 
@@ -176,9 +179,11 @@ export function parseRoster(text: string): RosterParseResult {
       errors.push(`line ${line}: a guest needs his own council's number, not ${config.council.number}`);
     }
     if (![...RECURRING_YES, ...RECURRING_NO].includes(officer)) errors.push(`line ${line}: officer must be yes or no (or blank for no)`);
-    if (RECURRING_YES.includes(officer) && !officerTitle) errors.push(`line ${line}: an officer needs his title, like Grand Knight`);
+    if (RECURRING_YES.includes(officer) && !officerTitle) errors.push(`line ${line}: an officer needs at least one office in officer_title, like Grand Knight`);
     if (RECURRING_YES.includes(officer) && RECURRING_YES.includes(guest)) errors.push(`line ${line}: a guest from another council can't be an officer here`);
-    if (officerTitle.length > 40) errors.push(`line ${line}: officer_title must be 40 characters or fewer`);
+    const titles = splitOffices(officerTitle);
+    if (titles.some((t) => t.length > 40)) errors.push(`line ${line}: each office in officer_title must be 40 characters or fewer`);
+    if (titles.length > MAX_OFFICES) errors.push(`line ${line}: officer_title can list up to ${MAX_OFFICES} offices`);
     const assembly = get(r, "assembly_number") || (degree === 4 ? config.council.defaultAssembly ?? "" : "");
     if (degree === 4 && !assembly) errors.push(`line ${line}: 4th degree member needs assembly_number (or set DEFAULT_ASSEMBLY_NUMBER)`);
     const date = (name: string) => {
@@ -214,10 +219,46 @@ export function parseRoster(text: string): RosterParseResult {
       guest: RECURRING_YES.includes(guest),
       officer: RECURRING_YES.includes(officer),
       // A title only counts for an officer, so unticking the box takes it off the card.
-      officerTitle: RECURRING_YES.includes(officer) ? officerTitle : "",
+      officerTitle: RECURRING_YES.includes(officer) ? titles.join(", ") : "",
     });
   });
   return { members, errors };
+}
+
+// ---------- Offices ----------
+
+/** The council's offices, highest first. A member can hold several; any other title can be typed too. */
+export const OFFICES = [
+  "Grand Knight", "Deputy Grand Knight", "Chaplain", "Chancellor", "Recorder", "Financial Secretary", "Treasurer", "Lecturer", "Advocate",
+  "Warden", "Inside Guard", "Outside Guard", "Trustee", "Program Director", "Membership Director", "Faith Director", "Family Director",
+  "Community Director", "Life Director",
+];
+
+/** The most offices one member's record holds. */
+export const MAX_OFFICES = 6;
+
+/**
+ * The offices in an officer_title ("Trustee; grand knight" or "Grand Knight, Trustee"), each once, the council's own
+ * spelling for the offices it knows, highest first, and any other title after them in the order given.
+ */
+export function splitOffices(text: string): string[] {
+  const out: string[] = [];
+  for (const raw of text.split(/[,;]/)) {
+    const typed = raw.trim().replace(/\s+/g, " ");
+    if (!typed) continue;
+    const title = OFFICES.find((o) => o.toLowerCase() === typed.toLowerCase()) ?? typed;
+    if (!out.some((t) => t.toLowerCase() === title.toLowerCase())) out.push(title);
+  }
+  const rank = (t: string) => {
+    const i = OFFICES.indexOf(t);
+    return i < 0 ? OFFICES.length : i;
+  };
+  return out.map((t, i) => ({ t, i })).sort((a, b) => rank(a.t) - rank(b.t) || a.i - b.i).map(({ t }) => t);
+}
+
+/** A member's offices, highest first. None for someone who isn't an officer, or for a guest. */
+export function officerTitles(m: Member): string[] {
+  return m.officer && !m.guest ? splitOffices(m.officerTitle) : [];
 }
 
 // ---------- Dues ----------

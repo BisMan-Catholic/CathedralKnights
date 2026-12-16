@@ -10,7 +10,7 @@ import type { FetchFn } from "../util/google-auth.js";
 import { GoogleWalletError, googleSaveUrl, googleWalletConfigured } from "../passes/google.js";
 import { ensurePassRow, passKindsFor, renderPass, verificationUrl, type PassKind } from "../passes/membership.js";
 import {
-  cardValidUntil, createSession, currentDuesYear, deleteSession, displayName, duesCurrent, memberForSession, verifyMember, type Member,
+  cardValidUntil, createSession, currentDuesYear, deleteSession, displayName, duesCurrent, memberForSession, officerTitles, verifyMember, type Member,
 } from "../roster.js";
 import { rateLimiter } from "../util/cache.js";
 import type { ApnsTransport } from "../push/apns.js";
@@ -43,7 +43,9 @@ export function memberJson(m: Member, verifyUrl?: string) {
     guest: m.guest,
     /** A council officer: the app shows him the Officers tab, which opens the dashboard. Signing in there still needs his officer account. */
     officer: m.officer && !m.guest,
-    officerTitle: m.officer && !m.guest ? m.officerTitle : null,
+    officerTitle: officerTitles(m).join(", ") || null,
+    /** Every office he holds, highest first. */
+    officerTitles: officerTitles(m),
     passes: passKindsFor(m),
     /** What the Android app's card shows as a QR code: the same check page as the QR code on the Wallet card. */
     verifyUrl: verifyUrl ?? null,

@@ -7,7 +7,7 @@ import { unzipSync, strFromU8 } from "fflate";
 import { createHash, createVerify, generateKeyPairSync, randomBytes } from "node:crypto";
 import type { DB } from "../src/db.js";
 import { openSqlite as openDb } from "../src/platform/node-sqlite.js";
-import { parseRoster, syncRoster, cardValidUntil, duesCurrent, getMember, memberToRow } from "../src/roster.js";
+import { parseRoster, syncRoster, cardValidUntil, duesCurrent, getMember, memberToRow, officerTitles } from "../src/roster.js";
 import { runBackup, type BackupStore } from "../src/backup.js";
 import { expandCalendar, mergeCalendars } from "../src/feeds/calendar.js";
 import { parseNews } from "../src/feeds/news.js";
@@ -1443,7 +1443,7 @@ describe("API + Wallet", () => {
       const peter = (await getMember(db, "1000002"))!; // 4th degree
       const noTitle = await post("/admin/roster/1000002", cookie, { ...memberToRow(peter), officer: "yes", officer_title: "" });
       expect(noTitle.status).toBe(400);
-      expect(await noTitle.text()).toContain("an officer needs his title");
+      expect(await noTitle.text()).toContain("an officer needs at least one office");
       // The form sends a hidden "no" before the box, so a ticked box wins and an unticked one turns it off.
       const res = await app.request("/admin/roster/1000002", { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams([...Object.entries({ ...memberToRow(peter), officer_title: "Grand Knight" }).filter(([k]) => k !== "officer"), ["officer", "no"], ["officer", "yes"]]).toString() });
@@ -1484,6 +1484,47 @@ describe("API + Wallet", () => {
       // A guest from another council can't be an officer here.
       const both = await post("/admin/roster/1000002", cookie, { ...memberToRow(gk), guest: "yes", council_number: "2222" });
       expect(both.status).toBe(400);
+    });
+
+    it("lets a member hold several offices: all on the back of the card and as roster badges, the highest first", async () => {
+      const { cookie } = await officer();
+      const peter = (await getMember(db, "1000002"))!;
+      // The member form sends a box for each office plus Other offices.
+      const res = await app.request("/admin/roster/1000002", { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams([...Object.entries({ ...memberToRow(peter), officer: "yes", officer_title: "" }),
+          ["offices_form", "1"], ["office[]", "Trustee"], ["office[]", "Grand Knight"], ["office_other", "Webmaster, trustee"]]).toString() });
+      expect(res.status).toBe(303);
+      const held = (await getMember(db, "1000002"))!;
+      expect(held.officerTitle).toBe("Grand Knight, Trustee, Webmaster");
+      expect(officerTitles(held)).toEqual(["Grand Knight", "Trustee", "Webmaster"]);
+
+      const council = buildPassJson(held, "council", { serial: "s", auth_token: "t" }) as Record<string, any>;
+      // Too long for the line above his name, so his highest office shows there and all of them on the back.
+      expect(council.generic.primaryFields[0].label).toBe("GRAND KNIGHT");
+      expect(council.generic.backFields.find((f: { key: string }) => f.key === "office")).toEqual({ key: "office", label: "Council offices", value: "Grand Knight, Trustee, Webmaster" });
+      const google = buildGoogleObject(held, "council", "s") as Record<string, any>;
+      expect(JSON.stringify(google.textModulesData)).toContain("Grand Knight, Trustee, Webmaster");
+      // Two short offices fit together.
+      const two = { ...held, officerTitle: "Warden, Trustee" };
+      expect((buildPassJson(two, "council", { serial: "s", auth_token: "t" }) as Record<string, any>).generic.primaryFields[0].label).toBe("WARDEN · TRUSTEE");
+
+      const { token } = await (await verify("1000002", "Example")).json();
+      const me = await (await app.request("/api/members/me", { headers: { authorization: `Bearer ${token}` } })).json();
+      expect(me.member).toMatchObject({ officer: true, officerTitles: ["Grand Knight", "Trustee", "Webmaster"] });
+
+      const roster = await (await app.request("/admin/roster", { headers: { cookie } })).text();
+      for (const t of ["Grand Knight", "Trustee", "Webmaster"]) expect(roster).toContain(`<span class="badge">${t}</span>`);
+      const page = await (await app.request("/admin/roster/1000002", { headers: { cookie } })).text();
+      expect(page).toContain('name="office[]" value="Grand Knight" checked>');
+      expect(page).toContain('name="office[]" value="Trustee" checked>');
+      expect(page).toContain('name="office_other" value="Webmaster"');
+
+      // An import can list several offices in officer_title, with commas or semicolons.
+      const { members, errors } = parseRoster("member_number,first_name,last_name,degree,dues_paid_through,officer,officer_title\n1234567,Sam,Example,3,2026,yes,lecturer; Chancellor\n");
+      expect(errors).toEqual([]);
+      expect(members[0].officerTitle).toBe("Chancellor, Lecturer");
+      const many = parseRoster('member_number,first_name,last_name,degree,dues_paid_through,officer,officer_title\n1234567,Sam,Example,3,2026,yes,"A, B, C, D, E, F, G"\n');
+      expect(many.errors.join()).toContain("up to 6 offices");
     });
 
     it("downloads just the members shown, in the order shown", async () => {
