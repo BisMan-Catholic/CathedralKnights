@@ -283,15 +283,119 @@ const UPSERT = `
     years_of_service_council=excluded.years_of_service_council, years_of_service_assembly=excluded.years_of_service_assembly,
     dues_assessment_balance=excluded.dues_assessment_balance`;
 
+type Statement = [string, (string | number | null)[]];
+
+const upsertArgs = (m: Member, ts: number): (string | number | null)[] => [m.memberNumber, m.firstName, m.middleInitial, m.lastName, m.suffix, m.degree,
+  m.councilNumber, m.assemblyNumber, m.duesPaidThrough, m.active ? 1 : 0, m.recurringDues ? 1 : 0, ts,
+  m.clergyTitle, m.memberType, m.memberClass, m.firstDegreeDate, m.fourthDegreeDate,
+  m.yearsOfServiceCouncil, m.yearsOfServiceAssembly, m.duesAssessmentBalance];
+
+// ---------- Saving, with a change history ----------
+
+export type RosterColumn = (typeof ROSTER_COLUMNS)[number];
+export type RosterRow = Record<RosterColumn, string>;
+
+/** "2023-09-24" → "09-24-2023", the date format roster.csv and the KofC extract use. */
+const usDate = (iso: string) => (iso ? `${iso.slice(5, 7)}-${iso.slice(8, 10)}-${iso.slice(0, 4)}` : "");
+const optional = (n: number | null, money = false) => (n == null ? "" : money ? n.toFixed(2) : String(n));
+
+/** A member as a roster.csv row (every column, as text). */
+export function memberToRow(m: Member): RosterRow {
+  return {
+    member_number: m.memberNumber,
+    first_name: m.firstName,
+    middle_initial: m.middleInitial,
+    last_name: m.lastName,
+    suffix: m.suffix,
+    degree: String(m.degree),
+    council_number: m.councilNumber,
+    assembly_number: m.assemblyNumber,
+    dues_paid_through: String(m.duesPaidThrough),
+    status: m.active ? "active" : "inactive",
+    recurring_dues: m.recurringDues ? "yes" : "no",
+    dues_assessment_balance: optional(m.duesAssessmentBalance, true),
+    member_type: m.memberType,
+    member_class: m.memberClass,
+    years_of_service_council: optional(m.yearsOfServiceCouncil),
+    first_degree_date: usDate(m.firstDegreeDate),
+    fourth_degree_date: usDate(m.fourthDegreeDate),
+    years_of_service_assembly: optional(m.yearsOfServiceAssembly),
+    clergy_status: m.clergyTitle,
+  };
+}
+
+const csvField = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+export const csvLine = (fields: string[]) => fields.map(csvField).join(",");
+
+/** Rows as roster.csv text, with the header. */
+export function rowsToCsv(rows: RosterRow[]): string {
+  return [csvLine([...ROSTER_COLUMNS]), ...rows.map((r) => csvLine(ROSTER_COLUMNS.map((c) => r[c] ?? "")))].join("\n") + "\n";
+}
+
+/** The roster as roster.csv, members and former members alike. */
+export const rosterCsv = (members: Member[]) => rowsToCsv(members.map(memberToRow));
+
+/** Checks one member the way a roster.csv row is checked. Returns the member or the reasons it's refused. */
+export function memberFromRow(row: Partial<RosterRow>): { member?: Member; errors: string[] } {
+  const full = Object.fromEntries(ROSTER_COLUMNS.map((c) => [c, row[c] ?? ""])) as RosterRow;
+  const { members, errors } = parseRoster(rowsToCsv([full]));
+  return errors.length ? { errors: errors.map((e) => e.replace(/^line \d+: /, "")) } : { member: members[0], errors: [] };
+}
+
+export interface FieldChange {
+  field: RosterColumn;
+  before: string;
+  after: string;
+}
+
+/** What differs between two versions of a member, column by column. */
+export function memberChanges(before: Member | undefined, after: Member): FieldChange[] {
+  const a = before ? memberToRow(before) : undefined;
+  const b = memberToRow(after);
+  return ROSTER_COLUMNS.filter((c) => c !== "member_number" && (a ? a[c] !== b[c] : b[c] !== "" && !(c === "recurring_dues" && b[c] === "no") && !(c === "status" && b[c] === "active")))
+    .map((c) => ({ field: c, before: a?.[c] ?? "", after: b[c] }));
+}
+
+/** Who made a change: an officer, or "sync" for the old Sync roster from the Membership repo. */
+export interface ChangedBy {
+  username: string;
+  name: string;
+}
+
+export const SYNC_USER: ChangedBy = { username: "sync", name: "Sync roster" };
+
+export const historyStatement = (by: ChangedBy, action: string, memberNumber: string, name: string, changes: unknown, ts = now()): Statement => [
+  "INSERT INTO roster_changes (at, officer, officer_name, action, member_number, name, changes) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  [ts, by.username, by.name, action, memberNumber, name, JSON.stringify(changes)],
+];
+
+/** Once an officer changes the roster on the dashboard, the old Sync roster from the Membership repo is turned off. */
+const DASHBOARD_FLAG: Statement = ["INSERT OR IGNORE INTO roster_settings (key, value) VALUES ('managed_in', 'dashboard')", []];
+
+export async function rosterManagedInDashboard(db: DB): Promise<boolean> {
+  return !!(await db.get("SELECT 1 AS yes FROM roster_settings WHERE key = 'managed_in' AND value = 'dashboard'"));
+}
+
+export interface SaveOptions {
+  by: ChangedBy;
+  /** What the history calls it: add, edit, dues, inactive, active, import, restore or sync. */
+  action: string;
+  /** Mark members who aren't in the list inactive (Sync roster and restoring a backup do). */
+  deactivateMissing?: boolean;
+  /** Extra statements to run in the same transaction, like removing a pending member. */
+  also?: Statement[];
+}
+
 /**
- * Replaces the members table with the roster, in one transaction. Members missing from the
- * roster are marked inactive (not deleted) so their issued passes can be updated to show it.
+ * Saves members in one transaction, records each change in the history, and marks the passes whose card content
+ * changed so Wallet picks them up. Members are never deleted: a member left out (with deactivateMissing) is marked
+ * inactive, which voids his cards.
  */
-export async function syncRoster(db: DB, members: Member[]): Promise<SyncResult> {
+export async function saveMembers(db: DB, members: Member[], opts: SaveOptions): Promise<SyncResult> {
   const existing = new Map((await listMembers(db)).map((m) => [m.memberNumber, m]));
   const result: SyncResult = { added: 0, updated: 0, removed: 0, changed: [] };
   const ts = now();
-  const stmts: [string, (string | number | null)[]][] = [];
+  const stmts: Statement[] = [];
   for (const m of members) {
     const prev = existing.get(m.memberNumber);
     if (!prev) result.added++;
@@ -300,23 +404,34 @@ export async function syncRoster(db: DB, members: Member[]): Promise<SyncResult>
       result.changed.push(m.memberNumber);
     } else if (rowKey(prev) !== rowKey(m)) result.updated++;
     if (!prev || rowKey(prev) !== rowKey(m)) {
-      stmts.push([UPSERT, [m.memberNumber, m.firstName, m.middleInitial, m.lastName, m.suffix, m.degree,
-        m.councilNumber, m.assemblyNumber, m.duesPaidThrough, m.active ? 1 : 0, m.recurringDues ? 1 : 0, ts,
-        m.clergyTitle, m.memberType, m.memberClass, m.firstDegreeDate, m.fourthDegreeDate,
-        m.yearsOfServiceCouncil, m.yearsOfServiceAssembly, m.duesAssessmentBalance]]);
+      stmts.push([UPSERT, upsertArgs(m, ts)]);
+      stmts.push(historyStatement(opts.by, prev ? opts.action : opts.action === "sync" ? "sync" : opts.action === "edit" ? "add" : opts.action, m.memberNumber, displayName(m), memberChanges(prev, m), ts));
     }
     existing.delete(m.memberNumber);
   }
-  for (const gone of existing.values()) {
-    if (gone.active) {
-      stmts.push(["UPDATE members SET active = 0, updated_at = ? WHERE member_number = ?", [ts, gone.memberNumber]]);
-      result.removed++;
-      result.changed.push(gone.memberNumber);
+  if (opts.deactivateMissing) {
+    for (const gone of existing.values()) {
+      if (gone.active) {
+        stmts.push(["UPDATE members SET active = 0, updated_at = ? WHERE member_number = ?", [ts, gone.memberNumber]]);
+        stmts.push(historyStatement(opts.by, opts.action, gone.memberNumber, displayName(gone), [{ field: "status", before: "active", after: "inactive" }], ts));
+        result.removed++;
+        result.changed.push(gone.memberNumber);
+      }
     }
   }
   for (const n of result.changed) stmts.push(["UPDATE passes SET updated_at = ? WHERE member_number = ?", [ts, n]]);
+  if (opts.by.username !== SYNC_USER.username) stmts.push(DASHBOARD_FLAG);
+  stmts.push(...(opts.also ?? []));
   await db.batch(stmts);
   return result;
+}
+
+/**
+ * Replaces the members table with the roster, in one transaction. Members missing from the
+ * roster are marked inactive (not deleted) so their issued passes can be updated to show it.
+ */
+export function syncRoster(db: DB, members: Member[]): Promise<SyncResult> {
+  return saveMembers(db, members, { by: SYNC_USER, action: "sync", deactivateMissing: true });
 }
 
 // ---------- Member sign-in ----------

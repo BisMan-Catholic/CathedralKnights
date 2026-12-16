@@ -2,6 +2,7 @@
 import { createApp } from "./app.js";
 import { initConfig } from "./config.js";
 import { d1, type D1Like } from "./platform/d1.js";
+import { r2Backups, runBackup, type R2Like } from "./backup.js";
 import { apnsHost, apnsReason, type ApnsTransport, type PushResult } from "./push/apns.js";
 
 interface Fetcher {
@@ -12,6 +13,8 @@ export interface Env {
   DB: D1Like;
   /** mTLS certificate binding holding the Pass Type ID certificate + key (for Wallet update pushes). */
   WALLET_MTLS?: Fetcher;
+  /** Private R2 bucket for the nightly roster backups (added by Deploy server when ROSTER_BACKUP_BUCKET is set). */
+  ROSTER_BACKUPS?: R2Like;
   [key: string]: unknown;
 }
 
@@ -35,12 +38,31 @@ function workerApns(env: Env): ApnsTransport {
 
 let app: ReturnType<typeof createApp> | undefined;
 
+interface ExecutionContext {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
 export default {
   fetch(request: Request, env: Env, ctx: unknown) {
     if (!app) {
       initConfig(env);
-      app = createApp(d1(env.DB), { apns: workerApns(env) });
+      app = createApp(d1(env.DB), { apns: workerApns(env), backups: env.ROSTER_BACKUPS && r2Backups(env.ROSTER_BACKUPS) });
     }
     return app.fetch(request, env, ctx as never);
+  },
+
+  /** The nightly cron (wrangler.toml [triggers]): saves a copy of the roster and the waiting list. */
+  scheduled(_event: unknown, env: Env, ctx: ExecutionContext) {
+    initConfig(env);
+    if (!env.ROSTER_BACKUPS) {
+      console.log("roster backup skipped: no ROSTER_BACKUPS bucket");
+      return;
+    }
+    ctx.waitUntil(
+      runBackup(d1(env.DB), r2Backups(env.ROSTER_BACKUPS)).then(
+        (r) => console.log(`roster backup ${r.date}: ${r.members} members, ${r.pending} waiting, ${r.deleted} old copies deleted`),
+        (e) => console.error("roster backup failed", e),
+      ),
+    );
   },
 };

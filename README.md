@@ -41,8 +41,9 @@ server/    TypeScript (Hono) API: feeds → JSON, Wallet pass signing + updates,
 branding/  Council logo, seal and app icon
 ```
 
-The roster is in the separate private repo **[CathedralKnights-Membership](https://github.com/BisMan-Catholic/CathedralKnights-Membership)**,
-so member data never lives in this repo.
+The roster lives on the council server and officers keep it on the dashboard's **Roster** tab, so member data never
+lives in this repo. (It used to be kept in the private repo
+**[CathedralKnights-Membership](https://github.com/BisMan-Catholic/CathedralKnights-Membership)**, now an archive.)
 
 ## Getting started
 
@@ -76,7 +77,7 @@ The iOS app is in `ios/` and the council server in `server/`. iOS builds, TestFl
 ### How the pieces fit
 
 ```
-cathedralknights.church (eCatholic) ──ics/rss──▶ server ◀──roster.csv── CathedralKnights-Membership (GitHub Action)
+cathedralknights.church (eCatholic) ──ics/rss──▶ server ◀──roster edits── officers on /admin (nightly backup to R2)
                                                  │  ▲
                         APNs (messages + Wallet) │  │ /api, /wallet, /join, /card, /admin
                                                  ▼  │
@@ -92,14 +93,14 @@ cathedralknights.church (eCatholic) ──ics/rss──▶ server ◀──roste
 | `/join` | Tap to Join target for NFC tags / QR codes; opens the App Clip on iPhone, a web form elsewhere |
 | `/v/<serial>` | Page an officer sees when scanning the QR code on a card ("In good standing") |
 | `/.well-known/assetlinks.json` | Lets the Android app open `/card`, `/messages`, `/events` and `/dues` links itself |
-| `/admin` | Officer dashboard: **Overview** (roster, Wallet, app and Tap to Join counts, and Tap to Join requests), **Roster** (searchable member list with dues), **Messages** (post messages with push), and officer accounts (see [Officer accounts](#officer-accounts)) |
-| `/admin/roster/sync` | Receives `roster.csv` from the Membership repo |
+| `/admin` | Officer dashboard: **Overview** (roster, Wallet, app and Tap to Join counts, and Tap to Join requests), **Roster** (add and edit members, record dues, the waiting list, change history, import and backups), **Messages** (post messages with push), and officer accounts (see [Officer accounts](#officer-accounts)) |
+| `/admin/roster/sync` | Old Sync roster from the Membership repo; turns itself off once officers edit the roster on the dashboard |
 
 ### Membership cards and dues
 
 - Members sign in with **member number + last name**. Both must match the roster.
 - A card is issued only when dues are current. Paid through `2026` → *Dues paid to December 31, 2026*, and the card is valid until the end of that day (Central). `DUES_GRACE_DAYS` can extend that.
-- When the Financial Secretary records 2027 dues in the Membership repo, the server pushes the update and the card in Wallet changes to *December 31, 2027* on its own, with a "thank you, Brother" notification.
+- When an officer records 2027 dues on the Roster tab, the server pushes the update and the card in Wallet changes to *December 31, 2027* on its own, with a "thank you, Brother" notification.
 - Unpaid cards show as expired. Members removed from the roster or marked inactive get their cards voided.
 - Every card has a QR code that officers can scan to check standing. The Android app shows the same QR code on its Card tab. Turn it off with `PASS_VERIFY_BARCODE=false`.
 - The cards also show the roster's optional details from the KofC extract, in Apple and Google Wallet alike: the `clergy_status` title (such as Father) before the name, *Member since* (the year of `first_degree_date`) on the front, and on the back the member type and class, First and Fourth Degree dates, council service, assembly service (Sir Knights only) and the dues and assessments balance. A blank column is left off the card.
@@ -219,10 +220,28 @@ If an officer loses their phone or passkey, the main admin presses **Reset two-s
 officer sets it up again at their next sign-in. If the main admin loses theirs and has no backup codes, set a new
 `ADMIN_PASSWORD` secret and run **Deploy server**: the new password resets the main admin's two-step verification.
 
-#### 3. Membership repo
+#### 3. The roster
 
-In **CathedralKnights-Membership** set the `ROSTER_SYNC_TOKEN` secret (same value as the server) and the
-`SERVER_URL` variable. Replace the sample rows with the real roster and push. See that repo's README.
+Officers keep the roster on the dashboard's **Roster** tab:
+
+- **Every officer** can add a member, edit his details, record dues, and keep the list of men waiting for a member
+  number. When a number comes, entering it moves him onto the roster. **Download CSV** saves a copy in `roster.csv`'s
+  columns.
+- **The main admin** alone can mark a member inactive (which voids his cards) or reactivate him, take someone off the
+  waiting list, import a file and restore a backup.
+- **Import** takes the Knights of Columbus member export or a roster CSV. Rows are matched by member number, a file
+  changes only the columns it has, and columns the roster doesn't keep (addresses, phone numbers, email) are dropped.
+  A preview shows new members, changes and members missing from the file, and nothing is saved until **Apply**.
+- **Changes** lists who changed what and when, and each member's page shows his own history.
+- Every save updates the member's cards in Apple and Google Wallet right away.
+
+**Nightly backups:** create a private R2 bucket in the council's Cloudflare account, set the `ROSTER_BACKUP_BUCKET`
+variable to its name and run **Deploy server**. Every night the server saves the roster and the waiting list there
+and keeps 90 days; the main admin can download or restore one from **Backups** on the Roster tab. In Docker, backups go
+to `BACKUP_DIR` (default: a `backups` folder beside the database).
+
+The first time an officer changes the roster on the dashboard, the old Sync roster from CathedralKnights-Membership
+stops being accepted, so it can't undo dashboard edits.
 
 #### 4. iOS app
 

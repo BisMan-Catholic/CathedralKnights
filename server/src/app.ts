@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { logger } from "hono/logger";
 import { secureHeaders } from "hono/secure-headers";
 import { config } from "./config.js";
+import type { BackupStore } from "./backup.js";
 import type { DB } from "./db.js";
 import { noPush, type ApnsTransport } from "./push/apns.js";
 import type { FetchFn } from "./push/fcm.js";
@@ -17,6 +18,8 @@ export interface AppOptions {
   fetchText?: (url: string) => Promise<string>;
   /** How the server reaches Google: Firebase for Android notifications, Google Wallet for cards (tests pass a fake). */
   googleFetch?: FetchFn;
+  /** Where nightly roster backups go (an R2 bucket on Cloudflare, a folder in Docker). Without it there are no backups. */
+  backups?: BackupStore;
   log?: boolean;
 }
 
@@ -30,7 +33,7 @@ export function createApp(db: DB, opts: AppOptions = {}) {
   app.get("/healthz", (c) => c.json({ ok: true }));
   app.route("/api", apiRoutes({ db, apns, fetchText, googleFetch: opts.googleFetch }));
   app.route("/wallet", walletRoutes(db));
-  app.route("/admin", adminRoutes(db, apns, opts.googleFetch));
+  app.route("/admin", adminRoutes(db, apns, opts.googleFetch, opts.backups));
   app.route("/", webRoutes(db, opts.googleFetch));
   app.onError((err, c) => {
     if (err instanceof HTTPException) return err.getResponse();
