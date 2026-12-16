@@ -7,7 +7,7 @@ import { unzipSync, strFromU8 } from "fflate";
 import { createHash, createVerify, generateKeyPairSync, randomBytes } from "node:crypto";
 import type { DB } from "../src/db.js";
 import { openSqlite as openDb } from "../src/platform/node-sqlite.js";
-import { parseRoster, syncRoster, cardValidUntil, duesCurrent, getMember } from "../src/roster.js";
+import { parseRoster, syncRoster, cardValidUntil, duesCurrent, getMember, memberToRow } from "../src/roster.js";
 import { runBackup, type BackupStore } from "../src/backup.js";
 import { expandCalendar, mergeCalendars } from "../src/feeds/calendar.js";
 import { parseNews } from "../src/feeds/news.js";
@@ -533,7 +533,11 @@ describe("API + Wallet", () => {
     expect(overview).toContain('aria-current="page">Overview');
     for (const tab of ['href="/admin/roster"', 'href="/admin/messages"', 'href="/admin/account"']) expect(overview).toContain(tab);
     expect(overview).toContain("behind on dues");
-    expect(overview).toContain("$42.50 owed by 1 member, $10.00 in credit");
+    expect(overview).toContain("<strong>$42.50</strong><div class=\"muted\">owed in balances");
+    expect(overview).toContain("<strong>$10.00</strong><div class=\"muted\">in credit");
+    expect(overview).toMatch(/<td>Owes 2 years or more<\/td><td><div class="fill"[^>]*><\/div><\/td><td>0<\/td>/);
+    expect(overview).toMatch(/<td>Notifications on \(\d+%\)<\/td><td><div class="fill"[^>]*><\/div><\/td><td>1<\/td>/);
+    expect(overview).toContain("Nobody reaches 25, 50 or 75 years");
     expect(overview).toMatch(/<td>Insurance<\/td><td><div class="fill"[^>]*><\/div><\/td><td>1<\/td>/);
     expect(overview).toMatch(/<td>1990s<\/td>/);
     expect(overview).toMatch(/<td>10 to 19 years<\/td>/);
@@ -1205,6 +1209,25 @@ describe("API + Wallet", () => {
       expect(after).toContain("Signed in, most recently on");
       expect(after).toContain("1 Android");
       expect(after.match(/Edited/g)?.length).toBe(55);
+    });
+
+    it("shows dues by month, who owes years of dues and coming milestones on the Overview", async () => {
+      const { cookie } = await officer();
+      await db.run("UPDATE members SET first_degree_date = '2001-05-02', dues_assessment_balance = 30 WHERE member_number = '1000001'");
+      await db.run("UPDATE members SET first_degree_date = '1977-03-12', dues_paid_through = 2024 WHERE member_number = '1000002'");
+      await post("/admin/roster/1000001/dues", cookie, { year: "2027" });
+      const before = (await getMember(db, "1000001"))!;
+      await post("/admin/roster/1000001", cookie, { ...memberToRow(before), dues_assessment_balance: "5.00" });
+
+      const overview = await (await app.request("/admin", { headers: { cookie } })).text();
+      expect(overview).toMatch(/<td>Owes 2 years or more<\/td><td><div class="fill"[^>]*><\/div><\/td><td>1<\/td>/);
+      expect(overview).toContain("Dues recorded by month");
+      expect(overview).toMatch(/<td>Dec 2026<\/td><td><div class="fill"[^>]*><\/div><\/td><td>1<\/td>/);
+      expect(overview).toMatch(/<td>Dec 2026<\/td><td><div class="fill"[^>]*><\/div><\/td><td>\$25\.00<\/td>/);
+      expect(overview).toMatch(/John Q\. Sample|John Q Sample/);
+      expect(overview).toContain("25 years in 2026");
+      expect(overview).toContain("May 2, 2001");
+      expect(overview).toContain("50 years in 2027");
     });
 
     it("downloads just the members shown, in the order shown", async () => {
