@@ -52,9 +52,12 @@ const displayName = (o: Officer) => o.name || o.username;
 const ok = (s: string) => (s ? `<div class="card ok">${esc(s)}</div>` : "");
 const bad = (s: string) => (s ? `<p class="bad" role="alert">${esc(s)}</p>` : "");
 
+/** The council shield beside the title in the header. */
+const LOGO = '<img class="logo" src="/logo.svg" alt="" width="41" height="48">';
+
 /** Page for a signed-out visitor (sign-in, the code step). */
 const outsidePage = (title: string, body: string) =>
-  page(`Officer ${title.toLowerCase()}`, `<header><small>Council ${esc(config.council.number)} · Officers</small><h1>${esc(title)}</h1></header><main>${body}</main>`, NOINDEX);
+  page(`Officer ${title.toLowerCase()}`, `<header><div class="brand">${LOGO}<div><small>Council ${esc(config.council.number)} · Officers</small><h1>${esc(title)}</h1></div></div></header><main>${body}</main>`, NOINDEX);
 
 /** Page shell for a signed-in officer: header with Sign out, then tabs. */
 export type Tab = "overview" | "roster" | "messages" | "officers" | "account";
@@ -71,7 +74,7 @@ export function officerPage(o: Officer, tab: Tab, title: string, body: string): 
     .join("");
   return page(
     title,
-    `<header class="bar"><div><small>Council ${esc(config.council.number)} · Officers</small><h1>${esc(title)}</h1></div>
+    `<header class="bar"><div class="brand">${LOGO}<div><small>Council ${esc(config.council.number)} · Officers</small><h1>${esc(title)}</h1></div></div>
     <div class="who"><span>${esc(displayName(o))}</span><form method="post" action="/admin/sign-out"><button type="submit" class="signout">Sign out</button></form></div></header>
     <nav class="tabs wide">${tabs}</nav><main class="wide">${body}</main>`,
     NOINDEX,
