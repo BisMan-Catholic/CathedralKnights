@@ -5,10 +5,37 @@
 import { config } from "./config.js";
 import type { DB } from "./db.js";
 import { memberClassName, memberTypeName } from "./passes/membership.js";
-import { cardName, currentDuesYear, duesCurrent, listMembers } from "./roster.js";
+import { cardName, currentDuesYear, duesCurrent, type Member } from "./roster.js";
 import { esc } from "./util/html.js";
+import { zonedToUtc } from "./util/time.js";
 
 export type Counts = [label: string, n: number][];
+
+type DashboardMember = Pick<Member,
+  | "memberNumber" | "firstName" | "middleInitial" | "lastName" | "suffix"
+  | "degree" | "duesPaidThrough" | "active" | "recurringDues"
+  | "clergyTitle" | "memberType" | "memberClass" | "firstDegreeDate"
+  | "yearsOfServiceCouncil" | "duesAssessmentBalance" | "guest"
+>;
+
+type DashboardMemberRow = {
+  memberNumber: string | number;
+  firstName: string | null;
+  middleInitial: string | null;
+  lastName: string | null;
+  suffix: string | null;
+  degree: string | number;
+  duesPaidThrough: string | number;
+  active: string | number;
+  recurringDues: string | number;
+  clergyTitle: string | null;
+  memberType: string | null;
+  memberClass: string | null;
+  firstDegreeDate: string | null;
+  yearsOfServiceCouncil: string | number | null;
+  duesAssessmentBalance: string | number | null;
+  guest: string | number | null;
+};
 
 /** Counts each label, keeping the order given by `order` (labels not in it come after, in first-seen order). */
 function tally(values: string[], order: string[] = []): Counts {
@@ -32,7 +59,48 @@ function serviceBucket(y: number | null): string {
 const count = async (db: DB, sql: string) => (await db.get<{ n: number }>(sql))?.n ?? 0;
 
 export async function dashboardStats(db: DB, at = new Date()) {
-  const everyone = (await listMembers(db)).filter((m) => m.active);
+  const rows = await db.all<DashboardMemberRow>(`
+    SELECT
+      member_number AS memberNumber,
+      first_name AS firstName,
+      middle_initial AS middleInitial,
+      last_name AS lastName,
+      suffix,
+      degree,
+      dues_paid_through AS duesPaidThrough,
+      active,
+      recurring_dues AS recurringDues,
+      clergy_status AS clergyTitle,
+      member_type AS memberType,
+      member_class AS memberClass,
+      first_degree_date AS firstDegreeDate,
+      years_of_service_council AS yearsOfServiceCouncil,
+      dues_assessment_balance AS duesAssessmentBalance,
+      guest
+    FROM members
+    WHERE active = 1
+    ORDER BY last_name, first_name
+  `);
+
+  const everyone: DashboardMember[] = rows.map((r) => ({
+    memberNumber: String(r.memberNumber),
+    firstName: String(r.firstName ?? ""),
+    middleInitial: String(r.middleInitial ?? ""),
+    lastName: String(r.lastName ?? ""),
+    suffix: String(r.suffix ?? ""),
+    degree: Number(r.degree),
+    duesPaidThrough: Number(r.duesPaidThrough),
+    active: Number(r.active) === 1,
+    recurringDues: Number(r.recurringDues) === 1,
+    clergyTitle: String(r.clergyTitle ?? ""),
+    memberType: String(r.memberType ?? ""),
+    memberClass: String(r.memberClass ?? ""),
+    firstDegreeDate: String(r.firstDegreeDate ?? ""),
+    yearsOfServiceCouncil: r.yearsOfServiceCouncil == null ? null : Number(r.yearsOfServiceCouncil),
+    duesAssessmentBalance: r.duesAssessmentBalance == null ? null : Number(r.duesAssessmentBalance),
+    guest: Number(r.guest ?? 0) === 1,
+  }));
+
   // Guests are Knights of other councils: they have cards, but aren't counted as members here.
   const members = everyone.filter((m) => !m.guest);
   const year = currentDuesYear(at);
@@ -43,7 +111,12 @@ export async function dashboardStats(db: DB, at = new Date()) {
     .sort((a, b) => (a === NOT_LISTED ? 1 : b === NOT_LISTED ? -1 : a.localeCompare(b)));
 
   // Tap to Join requests per month for the last 12 months, in the council's time zone.
-  const monthKey = (d: Date) => d.toLocaleDateString("en-US", { timeZone: config.council.timeZone, month: "short", year: "numeric" });
+  const monthFormatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: config.council.timeZone,
+    month: "short",
+    year: "numeric",
+  });
+  const monthKey = (d: Date) => monthFormatter.format(d);
   const months: string[] = [];
   for (let k = 11; k >= 0; k--) {
     const d = new Date(at);
@@ -51,9 +124,30 @@ export async function dashboardStats(db: DB, at = new Date()) {
     d.setUTCMonth(d.getUTCMonth() - k);
     months.push(monthKey(d));
   }
-  const since = Math.floor(at.getTime() / 1000) - 400 * 86_400;
-  const joins = await db.all<{ created_at: number }>("SELECT created_at FROM join_requests WHERE created_at > ?", since);
-  const byMonth = tally(joins.map((j) => monthKey(new Date(j.created_at * 1000))).filter((k) => months.includes(k)), months);
+  const monthSet = new Set(months);
+
+  // Start at midnight on the first displayed month in the council's time zone.
+  const firstMonthDate = new Date(at);
+  firstMonthDate.setUTCDate(15);
+  firstMonthDate.setUTCMonth(firstMonthDate.getUTCMonth() - 11);
+
+  const monthParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: config.council.timeZone,
+    year: "numeric",
+    month: "numeric",
+  }).formatToParts(firstMonthDate);
+
+  const chartYear = Number(monthParts.find((p) => p.type === "year")?.value);
+  const chartMonth = Number(monthParts.find((p) => p.type === "month")?.value);
+
+  const since = Math.floor(
+    zonedToUtc(chartYear, chartMonth, 1, 0, 0, 0, config.council.timeZone).getTime() / 1000,
+  );
+  const joins = await db.all<{ created_at: number }>(
+    "SELECT created_at FROM join_requests WHERE created_at >= ?",
+    since,
+  );
+  const byMonth = tally(joins.map((j) => monthKey(new Date(j.created_at * 1000))).filter((k) => monthSet.has(k)), months);
   const joinsByMonth: Counts = joins.length ? months.map((k) => [k, byMonth.find(([l]) => l === k)?.[1] ?? 0]) : [];
 
   // Dues behind, by how many years of dues are owed.
@@ -66,11 +160,13 @@ export async function dashboardStats(db: DB, at = new Date()) {
 
   // Dues recorded and balances paid down per month, from the roster's change history (dashboard edits and imports).
   const changes = await db.all<{ at: number; changes: string }>(
-    "SELECT at, changes FROM roster_changes WHERE at > ? AND action <> 'sync' ORDER BY at", since);
+    "SELECT at, changes FROM roster_changes WHERE at >= ? AND action <> 'sync' ORDER BY at",
+    since,
+  );
   const duesMonths = new Map<string, number>(), paidDown = new Map<string, number>();
   for (const ch of changes) {
     const k = monthKey(new Date(ch.at * 1000));
-    if (!months.includes(k)) continue;
+    if (!monthSet.has(k)) continue;
     for (const f of JSON.parse(ch.changes) as { field: string; before: string; after: string }[]) {
       if (f.field === "dues_paid_through" && f.before && Number(f.after) > Number(f.before)) duesMonths.set(k, (duesMonths.get(k) ?? 0) + 1);
       if (f.field === "dues_assessment_balance" && f.before !== "") {
