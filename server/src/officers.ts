@@ -1,6 +1,7 @@
 /**
- * Officer accounts for the dashboard (/admin): the main admin (ADMIN_USER + ADMIN_PASSWORD) plus officers the main
- * admin adds, each with a hashed password. Everyone must use a second step after the password: authenticator-app codes
+ * Officer accounts for the dashboard (/admin): the shared officer login (ADMIN_USER + ADMIN_PASSWORD) plus officers that
+ * an admin adds, each with a hashed password. Officers can be made admins, and once at least two admins have their own
+ * accounts the shared login can be turned off (see sharedLoginOn). Everyone must use a second step after the password: authenticator-app codes
  * (RFC 6238) or a passkey (see passkeys.ts). Each officer picks one as their main method; the other is an optional backup.
  */
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
@@ -10,8 +11,10 @@ import { type DB, now } from "./db.js";
 export interface Officer {
   username: string;
   name: string;
-  /** The main admin signs in with ADMIN_PASSWORD, can't be removed and has every permission. */
+  /** The shared officer login (ADMIN_PASSWORD): an admin that can't be removed, only turned off. */
   main: boolean;
+  /** Has every permission: the shared login, and officers made admins on the Officers tab. */
+  admin: boolean;
   /** May import a roster file on the Roster tab. */
   canImport: boolean;
   /** May add, reset and remove officers and give them permissions, on the Officers tab. */
@@ -77,26 +80,74 @@ interface OfficerRow {
   can_import: number;
   can_manage_officers: number;
   can_backups: number;
+  is_admin: number;
 }
 
 export async function findOfficer(db: DB, username: string): Promise<Officer | undefined> {
-  if (username === mainUsername()) return { username, name: "", main: true, mustChangePassword: false, canImport: true, canManageOfficers: true, canBackups: true };
+  if (username === mainUsername()) {
+    if (!(await sharedLoginOn(db))) return undefined;
+    return { username, name: "", main: true, admin: true, mustChangePassword: false, canImport: true, canManageOfficers: true, canBackups: true };
+  }
   const r = await db.get<OfficerRow>("SELECT * FROM officers WHERE username = ?", username);
-  return r && {
-    username: r.username, name: r.name, main: false, mustChangePassword: !!r.must_change_password,
-    canImport: !!r.can_import, canManageOfficers: !!r.can_manage_officers, canBackups: !!r.can_backups,
+  if (!r) return undefined;
+  const admin = !!r.is_admin;
+  return {
+    username: r.username, name: r.name, main: false, admin, mustChangePassword: !!r.must_change_password,
+    canImport: admin || !!r.can_import, canManageOfficers: admin || !!r.can_manage_officers, canBackups: admin || !!r.can_backups,
   };
 }
 
-/** Sets what an officer (never the main admin) may do beyond seeing the dashboard. */
-export async function setPermissions(db: DB, username: string, p: { canImport: boolean; canManageOfficers: boolean; canBackups: boolean }) {
+/** Sets what an officer (never the shared login) may do beyond seeing the dashboard. */
+export async function setPermissions(db: DB, username: string, p: { admin: boolean; canImport: boolean; canManageOfficers: boolean; canBackups: boolean }) {
   await db.run(
-    "UPDATE officers SET can_import = ?, can_manage_officers = ?, can_backups = ?, updated_at = ? WHERE username = ?",
-    p.canImport ? 1 : 0, p.canManageOfficers ? 1 : 0, p.canBackups ? 1 : 0, now(), username,
+    "UPDATE officers SET is_admin = ?, can_import = ?, can_manage_officers = ?, can_backups = ?, updated_at = ? WHERE username = ?",
+    p.admin ? 1 : 0, p.canImport ? 1 : 0, p.canManageOfficers ? 1 : 0, p.canBackups ? 1 : 0, now(), username,
   );
 }
 
-/** Checks a user name and password. The main admin's user name is matched without regard to case. */
+// ---------- Admins and the shared officer login ----------
+
+/** At least this many admins with their own accounts before the shared login can be turned off, and after. */
+export const MIN_ADMINS = 2;
+
+/** Officers made admins (not the shared login). */
+export async function adminCount(db: DB): Promise<number> {
+  return (await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM officers WHERE is_admin = 1"))!.n;
+}
+
+/** Admins who have chosen their own password and set up two-step verification, so they can sign in on their own. */
+export async function readyAdminCount(db: DB): Promise<number> {
+  return (await db.get<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM officers o WHERE o.is_admin = 1 AND o.must_change_password = 0
+       AND (EXISTS (SELECT 1 FROM officer_two_factor t WHERE t.username = o.username AND t.confirmed = 1)
+         OR EXISTS (SELECT 1 FROM officer_passkeys p WHERE p.username = o.username))`,
+  ))!.n;
+}
+
+/**
+ * Turning the shared login off is tied to the ADMIN_PASSWORD it was turned off with. Setting a new ADMIN_PASSWORD and
+ * running Deploy server turns it back on, which is the way back in if every admin is locked out.
+ */
+const sharedOffMarker = () => sha256(`shared-login-off:${config.admin.password ?? ""}`);
+
+/** Whether the shared officer login can sign in: ADMIN_PASSWORD is set and no admin has turned it off. */
+export async function sharedLoginOn(db: DB): Promise<boolean> {
+  if (!config.admin.password) return false;
+  const r = await db.get<{ value: string }>("SELECT value FROM dashboard_settings WHERE key = 'shared_login_off'");
+  return !r || !safeEq(r.value, sharedOffMarker());
+}
+
+/** Turns the shared login off (ending its sessions) or back on. */
+export async function setSharedLogin(db: DB, on: boolean) {
+  await db.batch(on
+    ? [["DELETE FROM dashboard_settings WHERE key = 'shared_login_off'", []]]
+    : [
+      ["INSERT INTO dashboard_settings (key, value) VALUES ('shared_login_off', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", [sharedOffMarker()]],
+      ["DELETE FROM admin_sessions WHERE username = ?", [mainUsername()]],
+    ]);
+}
+
+/** Checks a user name and password. The shared login's user name is matched without regard to case. */
 export async function checkPassword(db: DB, user: unknown, password: unknown): Promise<Officer | undefined> {
   const username = normalizeUsername(user);
   const pw = String(password ?? "");
@@ -110,11 +161,11 @@ export async function checkPassword(db: DB, user: unknown, password: unknown): P
 }
 
 export async function listOfficers(db: DB) {
-  return db.all<{ username: string; name: string; must_change_password: number; two_factor: number; created_at: number; can_import: number; can_manage_officers: number; can_backups: number }>(
-    `SELECT o.username, o.name, o.must_change_password, o.created_at, o.can_import, o.can_manage_officers, o.can_backups,
+  return db.all<{ username: string; name: string; must_change_password: number; two_factor: number; created_at: number; can_import: number; can_manage_officers: number; can_backups: number; is_admin: number }>(
+    `SELECT o.username, o.name, o.must_change_password, o.created_at, o.can_import, o.can_manage_officers, o.can_backups, o.is_admin,
        (EXISTS (SELECT 1 FROM officer_two_factor t WHERE t.username = o.username AND t.confirmed = 1)
         OR EXISTS (SELECT 1 FROM officer_passkeys p WHERE p.username = o.username)) AS two_factor
-     FROM officers o ORDER BY o.name COLLATE NOCASE`,
+     FROM officers o ORDER BY o.is_admin DESC, o.name COLLATE NOCASE`,
   );
 }
 
@@ -237,7 +288,7 @@ interface TwoFactorRow {
 }
 
 /**
- * The main admin's two-step setup is tied to the ADMIN_PASSWORD it was made with, so setting a new ADMIN_PASSWORD and
+ * The shared login's two-step setup is tied to the ADMIN_PASSWORD it was made with, so setting a new ADMIN_PASSWORD and
  * running Deploy server is the way back in after losing the authenticator and the backup codes.
  */
 const adminMarker = () => sha256(`two-factor:${config.admin.password ?? ""}`);
@@ -347,7 +398,7 @@ export interface PasskeyRow {
 
 export type Method = "code" | "passkey";
 
-/** The officer's passkeys. Like the authenticator app, the main admin's are reset by a new ADMIN_PASSWORD. */
+/** The officer's passkeys. Like the authenticator app, the shared login's are reset by a new ADMIN_PASSWORD. */
 export async function passkeysFor(db: DB, username: string): Promise<PasskeyRow[]> {
   const rows = await db.all<PasskeyRow>("SELECT * FROM officer_passkeys WHERE username = ? ORDER BY created_at", username);
   if (username !== mainUsername()) return rows;

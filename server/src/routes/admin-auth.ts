@@ -1,6 +1,6 @@
 /**
  * Officer sign-in for the dashboard: the sign-in page, two-step verification, Sign out, each officer's Account page
- * (own password, authenticator app, passkeys) and the main admin's Officers page (add, reset, remove). A second step is
+ * (own password, authenticator app, passkeys) and the Officers page (add, reset, remove, permissions, the shared login). A second step is
  * required: an officer without an authenticator app or a passkey can only reach the Account page until one is set up.
  */
 import type { Context, Hono } from "hono";
@@ -13,6 +13,7 @@ import {
   otpauthUrl, remainingBackupCodes, removeOfficer, replaceBackupCodes, resetOfficerPassword, setOwnPassword, sha256,
   startTwoFactor, resetTwoFactor, twoFactorFor, twoFactorOn, validUsername, verifyPassword, verifySecondStep, mainUsername,
   addPasskey, findPasskey, hasSecondStep, passkeyUsed, passkeysFor, removeAuthenticator, removePasskey, secondSteps, setMainMethod, setPermissions,
+  adminCount, MIN_ADMINS, readyAdminCount, setSharedLogin, sharedLoginOn,
 } from "../officers.js";
 import { newChallenge, PASSKEY_SCRIPT, userHandle, verifyAssertion, verifyRegistration } from "../passkeys.js";
 import { rateLimiter } from "../util/cache.js";
@@ -178,7 +179,8 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
   }
 
   admin.use("/*", async (c, next) => {
-    if (!config.admin.password) return c.text("Set ADMIN_PASSWORD to enable the officer dashboard.", 503);
+    // With the shared login's secret removed, the dashboard keeps working for officers with their own accounts.
+    if (!config.admin.password && !(await adminCount(db))) return c.text("Set ADMIN_PASSWORD to enable the officer dashboard.", 503);
     c.header("cache-control", "no-store");
     return next();
   });
@@ -279,7 +281,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
 
   async function accountPage(o: Officer, message = "", error = "") {
     const passwordCard = o.main
-      ? `<div class="card"><h2>Password</h2><p class="muted">This is the main admin account. Its password is the <code>ADMIN_PASSWORD</code> secret;
+      ? `<div class="card"><h2>Password</h2><p class="muted">This is the shared officer login. Its password is the <code>ADMIN_PASSWORD</code> secret;
         change it in GitHub and run <strong>Deploy server</strong>.</p></div>`
       : `<div class="card"><h2>${o.mustChangePassword ? "Choose your password" : "Change your password"}</h2>
         ${o.mustChangePassword ? "<p>You signed in with a temporary password. Choose your own to continue.</p>" : ""}
@@ -294,7 +296,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     const steps = await secondSteps(db, o.username);
     const recovery = o.main
       ? "set a new <code>ADMIN_PASSWORD</code> and run <strong>Deploy server</strong> to set it up again"
-      : "ask the main admin to reset your two-step verification";
+      : "ask an admin to reset your two-step verification";
     const addPasskeyForm = (label: string, cls = "") => `<label for="passkey-name">Passkey name</label>
       <input id="passkey-name" maxlength="40" placeholder="iPhone, YubiKey, …">
       <button type="button"${cls ? ` class="${cls}"` : ""} data-passkey="create" data-options="/admin/account/passkeys/options" data-finish="/admin/account/passkeys">${label}</button>
@@ -456,17 +458,30 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     return c.redirect(`/admin/account?ok=${encodeURIComponent("Passkey removed.")}`, 303);
   });
 
-  // ---------- Officers (the main admin, and officers given Manage officers) ----------
+  // ---------- Officers (admins, and officers given Manage officers) ----------
 
   const managersOnly = async (c: Context<AdminEnv>, next: () => Promise<void>) =>
-    c.get("officer").canManageOfficers ? next() : c.text("Ask the main admin for permission to manage officers.", 403);
+    c.get("officer").canManageOfficers ? next() : c.text("Ask an admin for permission to manage officers.", 403);
   admin.use("/officers/*", managersOnly);
   admin.use("/officers", managersOnly);
 
-  /** The officer a button acts on: never the main admin, and never yourself (your own account is on the Account tab). */
+  /**
+   * The officer a button acts on: never the shared login and never yourself (your own account is on the Account tab).
+   * Only an admin can change an admin, so Manage officers can't be used to take over an admin's account.
+   */
   async function targetOf(c: Context<AdminEnv>) {
+    const o = c.get("officer");
     const target = await findOfficer(db, normalizeUsername(c.req.param("username")));
-    return target && !target.main && target.username !== c.get("officer").username ? target : undefined;
+    if (!target || target.main || target.username === o.username) return undefined;
+    return target.admin && !o.admin ? undefined : target;
+  }
+
+  /** Why removing or demoting an admin isn't allowed right now, if it isn't: the shared login is off and it would leave too few. */
+  async function tooFewAdminsLeft(target: Officer): Promise<string> {
+    if (!target.admin || (await sharedLoginOn(db))) return "";
+    return (await adminCount(db)) - 1 < MIN_ADMINS
+      ? `The shared officer login is off, so at least ${MIN_ADMINS} officers must stay admins. Make another officer an admin first.`
+      : "";
   }
 
   async function officersPage(o: Officer, message = "", error = "") {
@@ -475,15 +490,17 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
       `<label style="font-weight:400;margin:4px 0"><input type="checkbox" name="${name}" value="1"${on ? " checked" : ""} style="width:auto"> ${label}</label>`;
     const rows = (await listOfficers(db))
       .map((r) => {
-        const who = `<td><strong>${esc(r.name)}</strong><br><span class="muted">${esc(r.username)} · added ${esc(d(r.created_at))}</span><br>
+        const who = `<td><strong>${esc(r.name)}</strong>${r.is_admin ? ' <span class="ok">Admin</span>' : ""}<br><span class="muted">${esc(r.username)} · added ${esc(d(r.created_at))}</span><br>
           ${r.must_change_password ? '<span class="muted">Temporary password</span>' : "Password set"} · ${r.two_factor ? '<span class="ok">Two-step on</span>' : '<span class="bad">Two-step not set up</span>'}</td>`;
         if (r.username === o.username) {
-          const mine = [r.can_import && "Import roster", r.can_backups && "Backups", r.can_manage_officers && "Manage officers"].filter(Boolean).join(", ");
+          const mine = r.is_admin ? "Admin" : [r.can_import && "Import roster", r.can_backups && "Backups", r.can_manage_officers && "Manage officers"].filter(Boolean).join(", ");
           return `<tr>${who}<td colspan="2"><span class="muted">This is you${mine ? `: ${esc(mine)}` : ""}. Change your password on the Account tab.</span></td></tr>`;
         }
+        if (r.is_admin && !o.admin) return `<tr>${who}<td colspan="2"><span class="muted">Only an admin can change an admin.</span></td></tr>`;
         const u = encodeURIComponent(r.username);
         return `<tr>${who}
         <td><form method="post" action="/admin/officers/${u}/permissions">
+          ${o.admin ? box("admin", r.is_admin, "Admin (every permission)") : ""}
           ${box("import", r.can_import, "Import roster")}${box("backups", r.can_backups, "Backups")}${box("manage", r.can_manage_officers, "Manage officers")}
           <button class="btn secondary" style="margin:4px 0 0;padding:6px 10px;font-size:14px">Save</button></form></td>
         <td class="actions">
@@ -493,8 +510,8 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
         </td></tr>`;
       })
       .join("");
-    return officerPage(o, "officers", "Officers", `${ok(message)}
-      <div class="card"><h2>Add an officer</h2>${bad(error)}
+    return officerPage(o, "officers", "Officers", `${ok(message)}${bad(error) && `<div class="card">${bad(error)}</div>`}
+      <div class="card"><h2>Add an officer</h2>
       <form method="post" action="/admin/officers">
         <label for="n">Name</label><input id="n" name="name" required maxlength="80" placeholder="Grand Knight">
         <label for="u">User name</label><input id="u" name="username" required maxlength="32" autocapitalize="none" autocorrect="off" spellcheck="false" pattern="[A-Za-z0-9][A-Za-z0-9._\\-]{1,31}">
@@ -502,8 +519,33 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
         <button type="submit">Add officer</button>
       </form></div>
       <div class="card"><h2>Officers</h2><table>${rows || "<tr><td>No other officers yet.</td></tr>"}</table>
-      <p class="muted"><strong>Import roster</strong> lets an officer import a roster file on the Roster tab. <strong>Backups</strong> lets them see the nightly backups there, back up now, download a backup and restore one. <strong>Manage officers</strong> lets them use this tab: add officers, give new temporary passwords, reset two-step, remove officers and set these permissions. Every officer can see the roster and dues, edit members and post messages.</p>
-      <p class="muted">${o.main ? `You're signed in as the main admin (<code>${esc(o.username)}</code>), which has every permission and can't be removed.` : `The main admin (<code>${esc(mainUsername())}</code>) has every permission and can't be changed or removed here.`}</p></div>`);
+      <p class="muted"><strong>Admin</strong> gives every permission, including marking members inactive, the waiting list and making other admins. Only an admin can change an admin.
+      <strong>Import roster</strong> lets an officer import a roster file on the Roster tab. <strong>Backups</strong> lets them see the nightly backups there, back up now, download a backup and restore one.
+      <strong>Manage officers</strong> lets them use this tab for officers who aren't admins: add officers, give new temporary passwords, reset two-step, remove officers and set these permissions.
+      Every officer can see the roster and dues, edit members and post messages.</p></div>
+      ${await sharedLoginCard(o)}`);
+  }
+
+  /** The shared officer login (ADMIN_PASSWORD): admins can turn it off once enough admins can sign in on their own. */
+  async function sharedLoginCard(o: Officer): Promise<string> {
+    const user = `<code>${esc(mainUsername())}</code>`;
+    const on = await sharedLoginOn(db);
+    if (!o.admin) return `<div class="card"><h2>Shared officer login</h2><p class="muted">The shared login (${user}) is ${on ? "on" : "off"}. Only an admin can change it.</p></div>`;
+    if (!on && !config.admin.password) {
+      return `<div class="card"><h2>Shared officer login</h2><p>The shared login (${user}) is off, and the <code>ADMIN_PASSWORD</code> secret is removed.
+        If every admin is ever locked out, add <code>ADMIN_PASSWORD</code> again with a new password and run <strong>Deploy server</strong> to turn it back on.</p></div>`;
+    }
+    if (!on) {
+      return `<div class="card"><h2>Shared officer login</h2><p>The shared login (${user}) is off, so only officers with their own accounts can sign in.
+        You can now remove the <code>ADMIN_PASSWORD</code> secret in GitHub. If every admin is ever locked out, add it again with a new password and run <strong>Deploy server</strong> to turn it back on.</p>
+        <form method="post" action="/admin/officers/shared-login/on"><button class="btn secondary">Turn the shared login back on</button></form></div>`;
+    }
+    const ready = await readyAdminCount(db);
+    const button = ready >= MIN_ADMINS
+      ? `<form method="post" action="/admin/officers/shared-login/off"><button class="btn secondary danger" ${askFirst(`Turn off the shared ${mainUsername()} login? Anyone signed in with it is signed out, and from then on only officers with their own accounts can sign in.`)}>Turn off the shared login</button></form>`
+      : `<p class="muted">To turn it off, make at least ${MIN_ADMINS} officers admins. Each needs to have chosen their own password and set up two-step verification. ${ready} ${ready === 1 ? "is" : "are"} ready now.</p>`;
+    return `<div class="card"><h2>Shared officer login</h2><p>The shared login (${user}, with the <code>ADMIN_PASSWORD</code> secret) is on.
+      ${o.main ? "You're signed in with it. " : ""}It has every permission and can't be removed, only turned off. Once it's off, at least ${MIN_ADMINS} officers must stay admins.</p>${button}</div>`;
   }
 
   const tempPage = (o: Officer, name: string, username: string, temp: string, heading: string) =>
@@ -522,21 +564,51 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     const username = normalizeUsername(f.username);
     if (!name) return c.html(await officersPage(o, "", "Enter the officer's name."), 400);
     if (!validUsername(username)) return c.html(await officersPage(o, "", "Use 2 to 32 letters, numbers, dots, dashes or underscores for the user name."), 400);
-    if (username === mainUsername() || (await findOfficer(db, username))) return c.html(await officersPage(o, "", `The user name ${username} is already taken.`), 409);
+    if (username === mainUsername() || (await db.get("SELECT 1 AS yes FROM officers WHERE username = ?", username))) {
+      return c.html(await officersPage(o, "", `The user name ${username} is already taken.`), 409);
+    }
     const temp = await addOfficer(db, username, name);
     return c.html(tempPage(o, name, username, temp, `${name} is added`));
   });
 
+  admin.post("/officers/shared-login/:state{on|off}", async (c) => {
+    const o = c.get("officer");
+    if (!o.admin) return c.text("Only an admin can change the shared officer login.", 403);
+    if (c.req.param("state") === "on") {
+      if (!config.admin.password) return c.redirect("/admin/officers", 303);
+      await setSharedLogin(db, true);
+      return c.redirect(`/admin/officers?ok=${encodeURIComponent(`The shared ${mainUsername()} login is back on.`)}`, 303);
+    }
+    if ((await readyAdminCount(db)) < MIN_ADMINS) {
+      return c.html(await officersPage(o, "", `Make at least ${MIN_ADMINS} officers admins, each with their own password and two-step verification, before turning off the shared login.`), 400);
+    }
+    await setSharedLogin(db, false);
+    if (o.main) {
+      deleteCookie(c, SESSION_COOKIE, { path: "/admin", secure: isHttps(c) });
+      return c.redirect("/admin/sign-in?signed-out=1", 303);
+    }
+    return c.redirect(`/admin/officers?ok=${encodeURIComponent(`The shared ${mainUsername()} login is off. You can now remove the ADMIN_PASSWORD secret in GitHub.`)}`, 303);
+  });
+
   admin.post("/officers/:username/permissions", async (c) => {
+    const o = c.get("officer");
     const target = await targetOf(c);
     if (!target) return c.redirect("/admin/officers", 303);
     const f = await c.req.parseBody();
+    // Only an admin can make or unmake an admin.
+    const makeAdmin = o.admin ? f.admin === "1" : false;
+    if (target.admin && !makeAdmin) {
+      const why = await tooFewAdminsLeft(target);
+      if (why) return c.html(await officersPage(o, "", why), 409);
+    }
     const canImport = f.import === "1";
     const canBackups = f.backups === "1";
     const canManageOfficers = f.manage === "1";
-    await setPermissions(db, target.username, { canImport, canManageOfficers, canBackups });
+    await setPermissions(db, target.username, { admin: makeAdmin, canImport, canManageOfficers, canBackups });
     const list = [canImport && "import the roster", canBackups && "use backups", canManageOfficers && "manage officers"].filter(Boolean);
-    const said = list.length ? `${target.name} can now ${list.join(" and ")}.` : `${target.name} has no extra permissions now.`;
+    const said = makeAdmin
+      ? `${target.name} is an admin now, with every permission.`
+      : list.length ? `${target.name} can now ${list.join(" and ")}.` : `${target.name} has no extra permissions now.`;
     return c.redirect(`/admin/officers?ok=${encodeURIComponent(said)}`, 303);
   });
 
@@ -557,6 +629,8 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
   admin.post("/officers/:username/delete", async (c) => {
     const target = await targetOf(c);
     if (!target) return c.redirect("/admin/officers", 303);
+    const why = await tooFewAdminsLeft(target);
+    if (why) return c.html(await officersPage(c.get("officer"), "", why), 409);
     await removeOfficer(db, target.username);
     return c.redirect(`/admin/officers?ok=${encodeURIComponent(`${target.name} is removed and signed out.`)}`, 303);
   });

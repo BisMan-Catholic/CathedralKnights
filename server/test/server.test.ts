@@ -1142,6 +1142,94 @@ describe("API + Wallet", () => {
       expect((await history("1000001")).at(-1)!.action).toBe("restore");
     });
 
+    /** Adds an officer and signs them in with their own password and two-step verification done. */
+    const readyOfficer = async (by: string, username: string, ip: string) => {
+      const added = await post("/admin/officers", by, { name: `Officer ${username}`, username });
+      const temp = (await added.text()).match(/Temporary password: <code[^>]*>([a-z0-9-]+)<\/code>/)![1];
+      const res = await app.request("https://app.example.test/admin/sign-in", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": ip }, body: form({ user: username, password: temp }) });
+      const cookie = res.headers.get("set-cookie")!.split(";")[0];
+      await post("/admin/account/password", cookie, { password: `${username} own password`, again: `${username} own password` });
+      await post("/admin/account/two-factor/start", cookie);
+      const secret = (await db.get<{ secret: string }>("SELECT secret FROM officer_two_factor WHERE username = ?", username))!.secret;
+      expect((await post("/admin/account/two-factor/confirm", cookie, { code: totpCode(secret, totpStep()) })).status).toBe(200);
+      return cookie;
+    };
+
+    it("makes officers admins, and only an admin can make or change an admin", async () => {
+      const { cookie: shared } = await officer();
+      const ann = await readyOfficer(shared, "ann", "10.3.0.1");
+      const bob = await readyOfficer(shared, "bob", "10.3.0.2");
+      await post("/admin/officers/bob/permissions", shared, { manage: "1" });
+      expect(await (await app.request("/admin/officers", { headers: { cookie: bob } })).text()).not.toContain('name="admin"');
+      // A manager can't make an admin, even by sending the box.
+      await post("/admin/officers/ann/permissions", bob, { admin: "1" });
+      expect((await db.get<{ is_admin: number }>("SELECT is_admin FROM officers WHERE username = 'ann'"))!.is_admin).toBe(0);
+
+      const made = await post("/admin/officers/ann/permissions", shared, { admin: "1" });
+      expect(decodeURIComponent(made.headers.get("location")!)).toContain("is an admin now");
+      // An admin has every permission at once.
+      expect(await (await app.request("/admin/roster", { headers: { cookie: ann } })).text()).toContain('href="/admin/roster/import"');
+      expect((await app.request("/admin/roster/backups", { headers: { cookie: ann } })).status).toBe(200);
+      expect((await post("/admin/roster/1000001/inactive", ann)).status).toBe(303);
+      expect(await (await app.request("/admin/officers", { headers: { cookie: ann } })).text()).toContain('name="admin"');
+
+      // A manager can't reset, remove or change an admin.
+      expect(await (await app.request("/admin/officers", { headers: { cookie: bob } })).text()).toContain("Only an admin can change an admin.");
+      await post("/admin/officers/ann/reset", bob);
+      await post("/admin/officers/ann/delete", bob);
+      await post("/admin/officers/ann/permissions", bob, {});
+      expect(await db.get("SELECT is_admin, must_change_password FROM officers WHERE username = 'ann'")).toEqual({ is_admin: 1, must_change_password: 0 });
+      // An admin can make another admin, but not change their own row.
+      await post("/admin/officers/bob/permissions", ann, { admin: "1" });
+      await post("/admin/officers/ann/permissions", ann, {});
+      expect(await db.all("SELECT username, is_admin FROM officers ORDER BY username")).toEqual([{ username: "ann", is_admin: 1 }, { username: "bob", is_admin: 1 }]);
+    });
+
+    it("turns off the shared login once two admins are ready, and always keeps two admins", async () => {
+      const { cookie: shared } = await officer();
+      const ann = await readyOfficer(shared, "ann", "10.4.0.1");
+      await post("/admin/officers/ann/permissions", shared, { admin: "1" });
+      expect(await (await app.request("/admin/officers", { headers: { cookie: shared } })).text()).toContain("1 is ready now");
+      expect((await post("/admin/officers/shared-login/off", shared)).status).toBe(400);
+      // An admin who hasn't set up their own account yet doesn't count.
+      await post("/admin/officers", shared, { name: "Officer cal", username: "cal" });
+      await post("/admin/officers/cal/permissions", shared, { admin: "1" });
+      expect((await post("/admin/officers/shared-login/off", ann)).status).toBe(400);
+      const bob = await readyOfficer(shared, "bob", "10.4.0.2");
+      expect((await post("/admin/officers/shared-login/off", bob)).status).toBe(403);
+      await post("/admin/officers/bob/permissions", shared, { admin: "1" });
+
+      const off = await post("/admin/officers/shared-login/off", ann);
+      expect(decodeURIComponent(off.headers.get("location")!)).toContain("remove the ADMIN_PASSWORD secret");
+      expect((await app.request("/admin", { headers: { cookie: shared } })).headers.get("location")).toBe("/admin/sign-in");
+      expect((await officer("test-admin", false)).res.status).toBe(401);
+
+      // Three admins: one can go, but not a second.
+      expect((await post("/admin/officers/cal/delete", ann)).status).toBe(303);
+      expect((await post("/admin/officers/bob/delete", ann)).status).toBe(409);
+      expect((await post("/admin/officers/bob/permissions", ann, { import: "1" })).status).toBe(409);
+      expect(await db.get("SELECT COUNT(*) AS n FROM officers WHERE is_admin = 1")).toEqual({ n: 2 });
+      // A lost phone can still be reset; they keep being an admin and set it up again.
+      expect((await post("/admin/officers/bob/two-factor-off", ann)).status).toBe(303);
+
+      // With the secret removed, admins still sign in; a new ADMIN_PASSWORD turns the shared login back on.
+      try {
+        initConfig({ ...process.env, ADMIN_PASSWORD: "" });
+        expect((await app.request("/admin/officers", { headers: { cookie: ann } })).status).toBe(200);
+        expect(await (await app.request("/admin/officers", { headers: { cookie: ann } })).text()).toContain("secret is removed");
+        initConfig({ ...process.env, ADMIN_PASSWORD: "test-admin" });
+        expect((await officer("test-admin", false)).res.status).toBe(401);
+        initConfig({ ...process.env, ADMIN_PASSWORD: "a-new-admin-pass" });
+        expect((await officer("a-new-admin-pass", false)).res.status).toBe(303);
+      } finally {
+        initConfig(process.env);
+      }
+      // Back on the old ADMIN_PASSWORD it's off again, and an admin can turn it back on from the Officers tab.
+      expect((await officer("test-admin", false)).res.status).toBe(401);
+      expect((await post("/admin/officers/shared-login/on", ann)).status).toBe(303);
+      expect((await officer()).res.status).toBe(303);
+    });
+
     it("lets the main admin give officers Backups, which covers restoring but not importing a file", async () => {
       const files = new Map<string, string>();
       const store: BackupStore = {

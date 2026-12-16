@@ -1,6 +1,6 @@
 /**
  * The dashboard's Roster tab, where the roster is kept: every officer can add members, edit them, record dues and
- * keep the list of members waiting for a member number. Only the main admin imports a roster file, marks a member
+ * keep the list of members waiting for a member number. Only an admin imports a roster file, marks a member
  * inactive or reactivates him, removes someone from the waiting list, and restores a backup. Every change is saved
  * with who made it, and changed cards update in Apple and Google Wallet right away.
  */
@@ -168,14 +168,14 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
   const flash = (c: Context) => (c.req.query("ok") ? `<div class="card ok">${esc(c.req.query("ok"))}</div>` : "");
   const page = (c: Context<AdminEnv>, title: string, body: string, status: 200 | 400 | 403 | 404 = 200) =>
     c.html(officerPage(c.get("officer"), "roster", title, body), status);
-  const mainOnly = (c: Context<AdminEnv>) =>
-    c.get("officer").main ? undefined : page(c, "Roster", `<div class="card"><p>Only the main admin can do that.</p><p><a href="/admin/roster">Back to the roster</a></p></div>`, 403);
-  /** Importing a roster file: the main admin, and officers given Import roster on the Officers tab. */
+  const adminOnly = (c: Context<AdminEnv>) =>
+    c.get("officer").admin ? undefined : page(c, "Roster", `<div class="card"><p>Only an admin can do that.</p><p><a href="/admin/roster">Back to the roster</a></p></div>`, 403);
+  /** Importing a roster file: admins, and officers given Import roster on the Officers tab. */
   const importersOnly = (c: Context<AdminEnv>) =>
-    c.get("officer").canImport ? undefined : page(c, "Roster", `<div class="card"><p>Ask the main admin for permission to import the roster.</p><p><a href="/admin/roster">Back to the roster</a></p></div>`, 403);
-  /** Backups (see, back up now, download, restore): the main admin, and officers given Backups on the Officers tab. */
+    c.get("officer").canImport ? undefined : page(c, "Roster", `<div class="card"><p>Ask an admin for permission to import the roster.</p><p><a href="/admin/roster">Back to the roster</a></p></div>`, 403);
+  /** Backups (see, back up now, download, restore): admins, and officers given Backups on the Officers tab. */
   const backupsOnly = (c: Context<AdminEnv>) =>
-    c.get("officer").canBackups ? undefined : page(c, "Roster", `<div class="card"><p>Ask the main admin for permission to use roster backups.</p><p><a href="/admin/roster">Back to the roster</a></p></div>`, 403);
+    c.get("officer").canBackups ? undefined : page(c, "Roster", `<div class="card"><p>Ask an admin for permission to use roster backups.</p><p><a href="/admin/roster">Back to the roster</a></p></div>`, 403);
   /** A preview belongs to Import roster when it came from a file, and to Backups when it restores a backup. */
   const mayFinish = (c: Context<AdminEnv>, kind: "import" | "restore") => (kind === "restore" ? backupsOnly(c) : importersOnly(c));
 
@@ -423,7 +423,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
           <button type="submit">Move him onto the roster</button></form>
         <p class="muted">${p.duesPaidThrough ? `He'll be paid through ${p.duesPaidThrough}.` : "He isn't marked as paid, so he'll show as behind on dues until you record them."}</p></div>
       <div class="card"><h2>Details</h2>${pendingForm(p, `/admin/roster/pending/${p.id}`, "Save")}</div>
-      ${c.get("officer").main ? `<div class="card"><form method="post" action="/admin/roster/pending/${p.id}/remove"><button class="btn secondary danger" ${askFirst(`Take ${pendingName(p)} off the waiting list?`)}>Remove from the waiting list</button></form></div>` : ""}`,
+      ${c.get("officer").admin ? `<div class="card"><form method="post" action="/admin/roster/pending/${p.id}/remove"><button class="btn secondary danger" ${askFirst(`Take ${pendingName(p)} off the waiting list?`)}>Remove from the waiting list</button></form></div>` : ""}`,
       status,
     );
 
@@ -459,13 +459,13 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
   });
 
   admin.post("/roster/pending/:id{[0-9]+}/remove", async (c) => {
-    const refused = mainOnly(c);
+    const refused = adminOnly(c);
     if (refused) return refused;
     const ok = await removePending(db, Number(c.req.param("id")), byOfficer(c.get("officer")));
     return ok ? c.redirect("/admin/roster?ok=Taken+off+the+waiting+list.", 303) : c.notFound();
   });
 
-  // ---------- Import (the main admin, and officers given Import roster) ----------
+  // ---------- Import (admins, and officers given Import roster) ----------
 
   async function storeImport(c: Context<AdminEnv>, kind: "import" | "restore", fileName: string, file: ImportFile) {
     const id = randomBytes(12).toString("hex");
@@ -562,7 +562,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
     return c.redirect("/admin/roster?ok=Nothing+was+changed.", 303);
   });
 
-  // ---------- Backups (the main admin, and officers given Backups) ----------
+  // ---------- Backups (admins, and officers given Backups) ----------
 
   admin.get("/roster/backups", async (c) => {
     const refused = backupsOnly(c);
@@ -644,10 +644,10 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
         ${m.guest ? `<p class="muted">His card shows his own council and that he's a guest of Council ${esc(config.council.number)}. It stays valid until he's marked inactive.</p>` : ""}
         ${!m.guest && m.duesPaidThrough < year ? `<form method="post" action="/admin/roster/${esc(m.memberNumber)}/dues"><input type="hidden" name="year" value="${year}">
           <button>Record ${year} dues</button></form>` : ""}
-        ${!m.active && !o.main ? '<p class="muted">Ask the main admin to reactivate him.</p>' : ""}</div>
+        ${!m.active && !o.admin ? '<p class="muted">Ask an admin to reactivate him.</p>' : ""}</div>
       <div class="card"><h2>Details</h2>${memberForm(form, { action: `/admin/roster/${esc(m.memberNumber)}`, isNew: false, button: "Save" })}
         <p class="muted">Member numbers can't be changed here. Saving updates his card in Apple and Google Wallet.</p></div>
-      ${o.main ? `<div class="card"><form method="post" action="/admin/roster/${esc(m.memberNumber)}/${m.active ? "inactive" : "active"}">
+      ${o.admin ? `<div class="card"><form method="post" action="/admin/roster/${esc(m.memberNumber)}/${m.active ? "inactive" : "active"}">
         <button class="btn secondary${m.active ? " danger" : ""}" ${askFirst(m.active ? `Mark ${displayName(m)} inactive? His card will show as void.` : `Reactivate ${displayName(m)}?`)}>${m.active ? "Mark inactive" : "Reactivate"}</button></form></div>` : ""}
       ${walletCard(m, passes, signIns, phones)}
       <div class="card"><h2>History</h2><table>${history
@@ -685,7 +685,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
 
   for (const state of ["inactive", "active"] as const) {
     admin.post(`/roster/:num{[0-9]+}/${state}`, async (c) => {
-      const refused = mainOnly(c);
+      const refused = adminOnly(c);
       if (refused) return refused;
       const prev = await getMember(db, c.req.param("num"));
       if (!prev) return c.notFound();
