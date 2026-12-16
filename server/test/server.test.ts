@@ -1472,6 +1472,15 @@ describe("API + Wallet", () => {
       expect(page).toContain('id="card-preview" data-url="/admin/roster/1000002/preview"');
       expect(page).toMatch(/class="w-label"[^>]*>GRAND KNIGHT<\/div><div class="w-name">Peter Example Jr\.<\/div>/);
       expect(page).toContain(" checked> Council officer");
+      // Guest, Council officer and the offices come last in the form, and the form's markup closes evenly, so the
+      // preview keeps the right-hand column.
+      const form = page.slice(page.indexOf('<div class="split"><div><form'), page.indexOf('<aside id="card-preview"'));
+      expect(form.indexOf('for="years_of_service_assembly"')).toBeLessThan(form.indexOf('for="guest"'));
+      expect(form.indexOf('for="guest"')).toBeLessThan(form.indexOf("> Council officer"));
+      expect(form.indexOf("> Council officer")).toBeLessThan(form.indexOf('id="officer-title-field"'));
+      expect(form.indexOf('id="officer-title-field"')).toBeLessThan(form.indexOf('<button type="submit">'));
+      // Only div.split is still open where the preview starts.
+      expect(form.match(/<div\b/g)!.length).toBe(form.match(/<\/div>/g)!.length + 1);
       // The preview follows the form without saving it.
       const preview = await post("/admin/roster/1000002/preview", cookie, { ...memberToRow(gk), officer_title: "Deputy Grand Knight", first_name: "Pete" });
       expect(await preview.text()).toContain("DEPUTY GRAND KNIGHT</div><div class=\"w-name\">Pete Example Jr.");
