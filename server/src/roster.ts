@@ -289,7 +289,7 @@ export function cardName(m: Pick<Member, "clergyTitle" | "firstName" | "middleIn
 
 // ---------- DB ----------
 
-function rowToMember(r: Record<string, unknown>): Member {
+export function memberFromDbRow(r: Record<string, unknown>): Member {
   return {
     memberNumber: String(r.member_number),
     firstName: String(r.first_name),
@@ -318,11 +318,11 @@ function rowToMember(r: Record<string, unknown>): Member {
 
 export async function getMember(db: DB, memberNumber: string): Promise<Member | undefined> {
   const r = await db.get("SELECT * FROM members WHERE member_number = ?", memberNumber);
-  return r ? rowToMember(r) : undefined;
+  return r ? memberFromDbRow(r) : undefined;
 }
 
 export async function listMembers(db: DB): Promise<Member[]> {
-  return (await db.all("SELECT * FROM members ORDER BY last_name, first_name")).map(rowToMember);
+  return (await db.all("SELECT * FROM members ORDER BY last_name, first_name")).map(memberFromDbRow);
 }
 
 export interface SyncResult {

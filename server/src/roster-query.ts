@@ -1,0 +1,300 @@
+import { type DB, type SqlArg } from "./db.js";
+import { currentDuesYear, duesCurrent, memberFromDbRow, type Member } from "./roster.js";
+
+export interface RosterFilters {
+  q: string;
+  group: string;
+  number: string;
+  name: string;
+  degree: string;
+  type: string;
+  since: string;
+  paid: string;
+  recurring: string;
+  balance: string;
+  sort: number;
+  dir: "asc" | "desc";
+  page: number;
+  size: number;
+}
+
+const SORT_COLUMNS = [
+  "CAST(member_number AS INTEGER)",
+  "lower(last_name || ' ' || first_name || ' ' || middle_initial || ' ' || suffix)",
+  "degree",
+  `trim(
+    CASE
+      WHEN member_type IN ('A', 'D') THEN 'Associate'
+      WHEN member_type = 'I' THEN 'Insurance'
+      WHEN member_type IS NULL OR member_type = '' THEN ''
+      ELSE member_type
+    END ||
+    CASE
+      WHEN member_class IS NULL OR member_class = '' THEN ''
+      WHEN member_type IS NULL OR member_type = '' THEN
+        CASE
+          WHEN member_class = 'H' THEN 'Honorary'
+          WHEN member_class = 'L' THEN 'Honorary Life'
+          ELSE member_class
+        END
+      ELSE
+        CASE
+          WHEN member_class = 'H' THEN ', Honorary'
+          WHEN member_class = 'L' THEN ', Honorary Life'
+          ELSE ', ' || member_class
+        END
+    END
+  )`,
+  "NULLIF(substr(first_degree_date, 1, 4), '')",
+  "CASE WHEN guest = 1 THEN NULL ELSE dues_paid_through END",
+  "recurring_dues",
+  "dues_assessment_balance",
+] as const;
+
+const TYPE_CLASS = SORT_COLUMNS[3];
+
+export function rosterFilters(params: Record<string, string | undefined>): RosterFilters {
+  const integer = (value: string | undefined, fallback: number) => {
+    const n = Number(value);
+    return Number.isSafeInteger(n) && n > 0 ? n : fallback;
+  };
+
+  const sort = Number(params.sort);
+
+  return {
+    q: (params.q ?? "").trim().slice(0, 100),
+    group: params.group ?? "",
+    number: (params.number ?? "").trim().slice(0, 30),
+    name: (params.name ?? "").trim().slice(0, 100),
+    degree: params.degree ?? "",
+    type: params.type ?? "",
+    since: (params.since ?? "").trim().slice(0, 30),
+    paid: params.paid ?? "",
+    recurring: params.recurring ?? "",
+    balance: params.balance ?? "",
+    sort: Number.isInteger(sort) && sort >= 0 && sort < SORT_COLUMNS.length ? sort : 1,
+    dir: params.dir === "desc" ? "desc" : "asc",
+    page: integer(params.page, 1),
+    size: Number.isSafeInteger(Number(params.size)) && Number(params.size) >= 1 && Number(params.size) <= 100
+      ? Number(params.size)
+      : 50,
+  };
+}
+
+function duesBehindThrough(): number {
+  let firstCurrentYear = currentDuesYear();
+
+  while (
+    firstCurrentYear > 1800 &&
+    duesCurrent({ active: true, guest: false, duesPaidThrough: firstCurrentYear - 1 })
+  ) {
+    firstCurrentYear--;
+  }
+
+  return firstCurrentYear - 1;
+}
+
+export function rosterWhere(filters: RosterFilters): { sql: string; args: SqlArg[] } {
+  const conditions: string[] = [];
+  const args: SqlArg[] = [];
+
+  switch (filters.group) {
+    case "inactive":
+      conditions.push("active = 0");
+      break;
+    case "member":
+      conditions.push("active = 1 AND guest = 0");
+      break;
+    case "guest":
+      conditions.push("active = 1 AND guest = 1");
+      break;
+    case "officer":
+      conditions.push("active = 1 AND guest = 0 AND officer = 1");
+      break;
+    case "behind":
+      conditions.push("active = 1 AND guest = 0 AND dues_paid_through <= ?");
+      args.push(duesBehindThrough());
+      break;
+    case "owes":
+      conditions.push("active = 1 AND guest = 0 AND COALESCE(dues_assessment_balance, 0) > 0");
+      break;
+    case "fourth":
+      conditions.push("active = 1 AND degree = 4");
+      break;
+    case "recurring":
+      conditions.push("active = 1 AND guest = 0 AND recurring_dues = 1");
+      break;
+    default:
+      conditions.push("active = 1");
+      break;
+  }
+
+  if (filters.q) {
+    conditions.push(`instr(lower(
+      member_number || ' ' || first_name || ' ' || middle_initial || ' ' ||
+      last_name || ' ' || suffix || ' ' || clergy_status || ' ' ||
+      council_number || ' ' || degree || ' ' || ${TYPE_CLASS} || ' ' ||
+      first_degree_date || ' ' || dues_paid_through || ' ' ||
+      recurring_dues ||
+      CASE WHEN recurring_dues = 1 THEN ' Yes' ELSE '' END || ' ' ||
+      COALESCE(dues_assessment_balance, '') || ' ' ||
+      CASE
+        WHEN dues_assessment_balance IS NULL THEN ''
+        WHEN dues_assessment_balance > 0
+          THEN printf('$%.2f owed', abs(dues_assessment_balance))
+        WHEN dues_assessment_balance < 0
+          THEN printf('$%.2f credit', abs(dues_assessment_balance))
+        ELSE '$0.00'
+      END || ' ' ||
+      CASE WHEN guest = 1 THEN 'Guest, Council ' || council_number ELSE '' END ||
+      ' ' || officer_title
+    ), lower(?)) > 0`);
+    args.push(filters.q);
+  }
+
+  if (filters.number) {
+    const number = filters.number.replace(/\s/g, "");
+    conditions.push("substr(member_number, 1, length(?)) = ?");
+    args.push(number, number);
+  }
+
+  if (filters.name) {
+    conditions.push(`instr(lower(
+      last_name || ' ' || first_name || ' ' || middle_initial || ' ' || suffix
+    ), lower(?)) > 0`);
+    args.push(filters.name);
+  }
+
+  if (/^[1-4]$/.test(filters.degree)) {
+    conditions.push("degree = ?");
+    args.push(Number(filters.degree));
+  }
+
+  if (filters.type) {
+    conditions.push(`${TYPE_CLASS} = ?`);
+    args.push(filters.type === "(none)" ? "" : filters.type);
+  }
+
+  if (filters.since) {
+    const range = filters.since.match(/^(\d{4})\s*(?:-|to)\s*(\d{4})$/i);
+    if (range) {
+      conditions.push("substr(first_degree_date, 1, 4) BETWEEN ? AND ?");
+      args.push(range[1], range[2]);
+    } else {
+      conditions.push("substr(first_degree_date, 1, length(?)) = ?");
+      args.push(filters.since, filters.since);
+    }
+  }
+
+  if (/^\d{4}$/.test(filters.paid)) {
+    conditions.push("guest = 0 AND dues_paid_through = ?");
+    args.push(Number(filters.paid));
+  }
+
+  if (filters.recurring === "yes" || filters.recurring === "no") {
+    conditions.push("recurring_dues = ?");
+    args.push(filters.recurring === "yes" ? 1 : 0);
+  }
+
+  if (filters.balance === "owes") {
+    conditions.push("COALESCE(dues_assessment_balance, 0) > 0");
+  } else if (filters.balance === "zero") {
+    conditions.push("dues_assessment_balance <= 0");
+  } else if (filters.balance === "none") {
+    conditions.push("dues_assessment_balance IS NULL");
+  }
+
+  return { sql: conditions.join(" AND "), args };
+}
+
+export interface RosterOptions {
+  activeMembers: number;
+  guests: number;
+  typeClasses: string[];
+  paidYears: number[];
+}
+
+export async function queryRosterOptions(db: DB): Promise<RosterOptions> {
+  const [counts, types, years] = await Promise.all([
+    db.get<{ activeMembers: number; guests: number }>(
+      `SELECT
+         SUM(CASE WHEN active = 1 AND guest = 0 THEN 1 ELSE 0 END) AS activeMembers,
+         SUM(CASE WHEN active = 1 AND guest = 1 THEN 1 ELSE 0 END) AS guests
+       FROM members`,
+    ),
+    db.all<{ typeClass: string }>(
+      `SELECT DISTINCT ${TYPE_CLASS} AS typeClass
+       FROM members
+       ORDER BY typeClass`,
+    ),
+    db.all<{ year: number }>(
+      `SELECT DISTINCT dues_paid_through AS year
+       FROM members
+       WHERE guest = 0
+       ORDER BY year DESC`,
+    ),
+  ]);
+
+  return {
+    activeMembers: Number(counts?.activeMembers ?? 0),
+    guests: Number(counts?.guests ?? 0),
+    typeClasses: types.map((row) => row.typeClass ?? ""),
+    paidYears: years.map((row) => Number(row.year)),
+  };
+}
+
+export interface RosterPage {
+  members: Member[];
+  total: number;
+  page: number;
+  size: number;
+  pages: number;
+}
+
+function rosterOrderBy(filters: RosterFilters): string {
+  const expression = SORT_COLUMNS[filters.sort];
+  const direction = filters.dir.toUpperCase();
+
+  return `
+    CASE WHEN ${expression} IS NULL OR CAST(${expression} AS TEXT) = '' THEN 1 ELSE 0 END ASC,
+    ${expression} ${direction},
+    last_name ASC, first_name ASC, member_number ASC
+  `;
+}
+
+export async function queryRoster(db: DB, filters: RosterFilters): Promise<RosterPage> {
+  const where = rosterWhere(filters);
+  const count = await db.get<{ total: number }>(
+    `SELECT COUNT(*) AS total FROM members WHERE ${where.sql}`,
+    ...where.args,
+  );
+
+  const total = Number(count?.total ?? 0);
+  const pages = Math.max(1, Math.ceil(total / filters.size));
+  const page = Math.min(filters.page, pages);
+  const offset = (page - 1) * filters.size;
+  const orderBy = rosterOrderBy(filters);
+  const rows = await db.all(
+    `SELECT * FROM members
+     WHERE ${where.sql}
+     ORDER BY ${orderBy},
+       last_name ASC, first_name ASC, member_number ASC
+     LIMIT ? OFFSET ?`,
+    ...where.args,
+    filters.size,
+    offset,
+  );
+
+  return { members: rows.map(memberFromDbRow), total, page, size: filters.size, pages };
+}
+
+export async function listFilteredRoster(db: DB, filters: RosterFilters): Promise<Member[]> {
+  const where = rosterWhere(filters);
+  const rows = await db.all(
+    `SELECT * FROM members
+     WHERE ${where.sql}
+     ORDER BY ${rosterOrderBy(filters)}`,
+    ...where.args,
+  );
+  return rows.map(memberFromDbRow);
+}
