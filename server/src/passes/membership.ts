@@ -33,7 +33,7 @@ export const DESIGNS: Record<PassKind, { background: string; foreground: string;
 };
 
 export function passKindsFor(m: Member): PassKind[] {
-  return m.degree === 4 && m.assemblyNumber ? ["council", "assembly"] : ["council"];
+  return !m.guest && m.degree === 4 && m.assemblyNumber ? ["council", "assembly"] : ["council"];
 }
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -116,7 +116,18 @@ export function verificationUrl(serial: string): string {
   return `${config.publicUrl}/v/${serial}`;
 }
 
-/** Builds pass.json for a member. Pure apart from config, so it is easy to test. */
+/** The Status line on the card (Apple and Google). A guest's card goes only by whether he's active. */
+export function cardStatus(m: Member, current: boolean): string {
+  if (m.guest) return m.active ? "Active" : "Not active";
+  if (!m.active) return "Not an active member";
+  return current ? "Member in good standing" : "Dues not current";
+}
+
+/**
+ * Builds pass.json for a member. Pure apart from config, so it is easy to test.
+ * A guest from another council gets a plain card: his name, member number, his own council's number
+ * and his status, with nothing about this council's dues, and no expiry (an officer marks him inactive to void it).
+ */
 export function buildPassJson(m: Member, kind: PassKind, row: Pick<PassRow, "serial" | "auth_token">): Record<string, unknown> {
   const d = DESIGNS[kind];
   const validUntil = cardValidUntil(m);
@@ -127,20 +138,20 @@ export function buildPassJson(m: Member, kind: PassKind, row: Pick<PassRow, "ser
     passTypeIdentifier: config.wallet.passTypeIdentifier ?? "pass.example.placeholder",
     teamIdentifier: config.wallet.teamIdentifier ?? "TEAMID0000",
     serialNumber: row.serial,
-    organizationName: `Knights of Columbus Council ${council.number}`,
+    organizationName: `Knights of Columbus Council ${m.guest ? m.councilNumber : council.number}`,
     description: d.description,
     logoText: "Knights of Columbus",
     backgroundColor: d.background,
     foregroundColor: d.foreground,
     labelColor: d.label,
     sharingProhibited: true,
-    expirationDate: isoWithOffset(validUntil, council.timeZone),
+    ...(m.guest ? {} : { expirationDate: isoWithOffset(validUntil, council.timeZone) }),
     voided: !m.active,
     webServiceURL: `${config.publicUrl}/wallet`,
     authenticationToken: row.auth_token,
     generic: {
       // Up top, beside the logo, so it shows whether or not the card has a QR code.
-      headerFields: memberSinceYear(m) ? [{ key: "memberSince", label: "MEMBER SINCE", value: memberSinceYear(m), textAlignment: "PKTextAlignmentRight" }] : [],
+      headerFields: !m.guest && memberSinceYear(m) ? [{ key: "memberSince", label: "MEMBER SINCE", value: memberSinceYear(m), textAlignment: "PKTextAlignmentRight" }] : [],
       primaryFields: [{ key: "member", label: "MEMBER", value: cardName(m) }],
       secondaryFields: [
         { key: "memberNumber", label: "MEMBER NO", value: m.memberNumber },
@@ -151,36 +162,40 @@ export function buildPassJson(m: Member, kind: PassKind, row: Pick<PassRow, "ser
           textAlignment: "PKTextAlignmentRight",
         },
       ],
-      auxiliaryFields: [
-        {
-          key: "duesPaidTo",
-          label: "DUES PAID TO",
-          value: `December 31, ${m.duesPaidThrough}`,
-          changeMessage: "Dues paid to %@ — thank you, Brother!",
-        },
-        {
-          key: "supremeKnight",
-          label: "SUPREME KNIGHT",
-          value: council.supremeKnight,
-          textAlignment: "PKTextAlignmentRight",
-        },
-      ],
-      backFields: [
-        { key: "status", label: "Status", value: current ? "Member in good standing" : m.active ? "Dues not current" : "Not an active member" },
-        { key: "degree", label: "Degree", value: ["", "First", "Second", "Third", "Fourth"][m.degree] ?? String(m.degree) },
-        ...rosterDetails(m),
-        { key: "council", label: "Council", value: `${council.name} · Council ${m.councilNumber}\n${council.parish}\n${council.address}` },
-        ...(kind === "assembly" ? [{ key: "assembly", label: "Assembly", value: `Assembly ${m.assemblyNumber}` }] : []),
-        { key: "dues", label: "Pay dues", value: config.links.dues, attributedValue: `<a href="${config.links.dues}">Pay dues online</a>` },
-        { key: "website", label: "Website", value: council.website, attributedValue: `<a href="${council.website}">${council.website.replace(/^https?:\/\//, "")}</a>` },
-        { key: "verify", label: "Verify this card", value: verificationUrl(row.serial) },
-      ],
+      auxiliaryFields: m.guest
+        ? [{ key: "status", label: "STATUS", value: cardStatus(m, current) }]
+        : [
+            {
+              key: "duesPaidTo",
+              label: "DUES PAID TO",
+              value: `December 31, ${m.duesPaidThrough}`,
+              changeMessage: "Dues paid to %@ — thank you, Brother!",
+            },
+            {
+              key: "supremeKnight",
+              label: "SUPREME KNIGHT",
+              value: council.supremeKnight,
+              textAlignment: "PKTextAlignmentRight",
+            },
+          ],
+      backFields: m.guest
+        ? [{ key: "verify", label: "Verify this card", value: verificationUrl(row.serial) }]
+        : [
+            { key: "status", label: "Status", value: cardStatus(m, current) },
+            { key: "degree", label: "Degree", value: ["", "First", "Second", "Third", "Fourth"][m.degree] ?? String(m.degree) },
+            ...rosterDetails(m),
+            { key: "council", label: "Council", value: `${council.name} · Council ${m.councilNumber}\n${council.parish}\n${council.address}` },
+            ...(kind === "assembly" ? [{ key: "assembly", label: "Assembly", value: `Assembly ${m.assemblyNumber}` }] : []),
+            { key: "dues", label: "Pay dues", value: config.links.dues, attributedValue: `<a href="${config.links.dues}">Pay dues online</a>` },
+            { key: "website", label: "Website", value: council.website, attributedValue: `<a href="${council.website}">${council.website.replace(/^https?:\/\//, "")}</a>` },
+            { key: "verify", label: "Verify this card", value: verificationUrl(row.serial) },
+          ],
     },
   };
   if (config.wallet.includeVerificationBarcode) {
     pass.barcodes = [{ format: "PKBarcodeFormatQR", message: verificationUrl(row.serial), messageEncoding: "iso-8859-1", altText: `Member ${m.memberNumber}` }];
   }
-  if (council.latitude !== undefined && council.longitude !== undefined) {
+  if (!m.guest && council.latitude !== undefined && council.longitude !== undefined) {
     pass.locations = [{ latitude: council.latitude, longitude: council.longitude, relevantText: `Welcome to ${council.parish}` }];
   }
   if (config.app.appStoreId) {

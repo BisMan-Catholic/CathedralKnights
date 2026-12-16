@@ -63,6 +63,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch?: FetchFn, 
           ${stat(a.fourth, "4th degree")}
           ${stat(a.recurring, "recurring dues")}
           ${stat(a.clergy, "clergy")}
+          ${a.guests ? stat(a.guests, a.guests === 1 ? "guest from another council" : "guests from other councils") : ""}
         </div>
         <p class="muted">${a.lastSync ? `Last changed ${esc(when(a.lastSync))}. ` : ""}Officers add members and record dues on the Roster tab, and cards update right away. <a href="/admin/roster">See the roster</a></p></div>
 

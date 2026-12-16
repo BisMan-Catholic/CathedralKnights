@@ -77,10 +77,13 @@ export interface AppAlert {
   data?: Record<string, unknown>;
 }
 
-/** Sends an alert to every registered iPhone and iPad; removes tokens Apple reports as dead. Android: push/fcm.ts. */
+/** Guests (Knights of other councils) get no council message notifications. Devices nobody signed in on still do. */
+export const NOT_A_GUEST = "(member_number IS NULL OR member_number NOT IN (SELECT member_number FROM members WHERE guest = 1))";
+
+/** Sends an alert to every registered iPhone and iPad, guests' aside; removes tokens Apple reports as dead. Android: push/fcm.ts. */
 export async function pushToApp(db: DB, transport: ApnsTransport, alert: AppAlert): Promise<{ sent: number; failed: number }> {
   if (!appPushConfigured()) return { sent: 0, failed: 0 };
-  const rows = await db.all<{ token: string; environment: string }>("SELECT token, environment FROM app_devices WHERE platform = 'ios'");
+  const rows = await db.all<{ token: string; environment: string }>(`SELECT token, environment FROM app_devices WHERE platform = 'ios' AND ${NOT_A_GUEST}`);
   const body = JSON.stringify({
     aps: { alert: { title: alert.title, body: alert.body }, sound: "default", "thread-id": "council-messages" },
     ...alert.data,

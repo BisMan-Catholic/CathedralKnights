@@ -28,7 +28,7 @@ const LABELS: Record<string, string> = {
   degree: "Degree", council_number: "Council", assembly_number: "Assembly", dues_paid_through: "Paid through", status: "Status",
   recurring_dues: "Recurring dues", dues_assessment_balance: "Balance", member_type: "Member type", member_class: "Member class",
   years_of_service_council: "Years in the council", first_degree_date: "First Degree", fourth_degree_date: "Fourth Degree",
-  years_of_service_assembly: "Years in the assembly", clergy_status: "Clergy title", note: "Note",
+  years_of_service_assembly: "Years in the assembly", clergy_status: "Clergy title", note: "Note", guest: "Guest",
 };
 
 const ACTIONS: Record<string, string> = {
@@ -41,7 +41,7 @@ const ACTIONS: Record<string, string> = {
 const EDITABLE: RosterColumn[] = [
   "first_name", "middle_initial", "last_name", "suffix", "clergy_status", "degree", "council_number", "assembly_number", "dues_paid_through",
   "recurring_dues", "dues_assessment_balance", "member_type", "member_class", "first_degree_date", "fourth_degree_date",
-  "years_of_service_council", "years_of_service_assembly",
+  "years_of_service_council", "years_of_service_assembly", "guest",
 ];
 
 const IMPORT_SECONDS = 60 * 60;
@@ -82,6 +82,8 @@ function memberForm(row: Partial<RosterRow>, opts: { action: string; isNew: bool
     ${input("clergy_status", 'maxlength="30" placeholder="Father, Deacon…"')}
     <div class="row"><div><label for="degree">Degree</label>${select("degree", row.degree ?? "1", [["1", "1st"], ["2", "2nd"], ["3", "3rd"], ["4", "4th"]])}</div>
       <div>${input("council_number", 'inputmode="numeric" maxlength="8"')}</div><div>${input("assembly_number", 'inputmode="numeric" maxlength="8"')}</div></div>
+    <label for="guest">Guest from another council</label>${select("guest", row.guest || "no", [["no", `No, a member of Council ${config.council.number}`], ["yes", "Yes, a Knight of another council"]])}
+    <p class="muted" style="margin-top:4px">A guest keeps his Wallet card and app sign-in, with his own council's number above, but isn't counted as a member or in dues.</p>
     <div class="row"><div>${input("dues_paid_through", 'inputmode="numeric" required pattern="[0-9]{4}"')}</div>
       <div><label for="recurring_dues">Recurring dues</label>${select("recurring_dues", row.recurring_dues || "no", [["no", "No"], ["yes", "Yes"]])}</div>
       <div>${input("dues_assessment_balance", 'inputmode="decimal" placeholder="0.00"')}</div></div>
@@ -189,24 +191,27 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
   admin.get("/roster", async (c) => {
     const o = c.get("officer");
     const [members, pending] = await Promise.all([listMembers(db), listPending(db)]);
-    const active = members.filter((m) => m.active).length;
+    const activeMembers = members.filter((m) => m.active && !m.guest).length;
+    const guests = members.filter((m) => m.active && m.guest).length;
     const typeClasses = new Set<string>(), paidYears = new Set<number>();
     const rows = members
       .map((m) => {
-        const behind = !duesCurrent(m);
+        const behind = !m.guest && !duesCurrent(m);
         const typeClass = [m.memberType && memberTypeName(m.memberType), m.memberClass && memberClassName(m.memberClass)].filter(Boolean).join(", ");
         const since = m.firstDegreeDate.slice(0, 4);
-        const tags = m.active
-          ? [behind ? "behind" : "paid", m.degree === 4 ? "fourth" : "", m.recurringDues ? "recurring" : "", (m.duesAssessmentBalance ?? 0) > 0 ? "owes" : ""].filter(Boolean).join(" ")
-          : "inactive";
+        const tags = !m.active
+          ? "inactive"
+          : m.guest
+            ? ["guest", m.degree === 4 ? "fourth" : ""].filter(Boolean).join(" ")
+            : ["member", behind ? "behind" : "paid", m.degree === 4 ? "fourth" : "", m.recurringDues ? "recurring" : "", (m.duesAssessmentBalance ?? 0) > 0 ? "owes" : ""].filter(Boolean).join(" ");
         typeClasses.add(typeClass);
-        paidYears.add(m.duesPaidThrough);
+        if (!m.guest) paidYears.add(m.duesPaidThrough);
         const nameKey = [m.lastName, m.firstName, m.middleInitial, m.suffix].join(" ").toLowerCase();
         const balance = m.duesAssessmentBalance;
         return `<tr data-tags="${tags}"${m.active ? "" : " hidden"}><td data-v="${esc(m.memberNumber)}">${esc(m.memberNumber)}</td>
-          <td data-v="${esc(nameKey)}"><a href="/admin/roster/${esc(m.memberNumber)}"><strong>${esc(cardName(m))}</strong></a></td><td data-v="${m.degree}">${m.degree}</td>
+          <td data-v="${esc(nameKey)}"><a href="/admin/roster/${esc(m.memberNumber)}"><strong>${esc(cardName(m))}</strong></a>${m.guest ? ` <span class="badge">Guest, Council ${esc(m.councilNumber)}</span>` : ""}</td><td data-v="${m.degree}">${m.degree}</td>
           <td data-v="${esc(typeClass)}">${esc(typeClass)}</td><td data-v="${esc(since)}">${esc(since)}</td>
-          <td data-v="${m.duesPaidThrough}"${behind && m.active ? ' class="bad"' : ""}>${m.duesPaidThrough}</td><td data-v="${m.recurringDues ? "yes" : "no"}">${m.recurringDues ? "Yes" : ""}</td>
+          ${m.guest ? '<td data-v="" class="muted">Guest</td>' : `<td data-v="${m.duesPaidThrough}"${behind && m.active ? ' class="bad"' : ""}>${m.duesPaidThrough}</td>`}<td data-v="${m.recurringDues ? "yes" : "no"}">${m.recurringDues ? "Yes" : ""}</td>
           <td data-v="${balance == null ? "" : balance}">${balance == null ? "" : esc(money(balance))}</td></tr>`;
       })
       .join("");
@@ -224,10 +229,10 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
         ${o.canImport ? `<a class="btn secondary" href="/admin/roster/import">Import</a>` : ""} ${o.canBackups ? `<a class="btn secondary" href="/admin/roster/backups">Backups</a>` : ""}</div>
       <div class="card"><div class="row">
         <div><label for="q">Search</label><input id="q" type="search" placeholder="Name or member number" autocomplete="off"></div>
-        <div><label for="f">Show</label><select id="f"><option value="">Everyone</option><option value="behind">Behind on dues</option>
+        <div><label for="f">Show</label><select id="f"><option value="">Everyone</option>${guests ? '<option value="member">Members only</option><option value="guest">Guests from other councils</option>' : ""}<option value="behind">Behind on dues</option>
           <option value="owes">Owes a balance</option><option value="fourth">4th degree</option><option value="recurring">Recurring dues</option>
           <option value="inactive">Inactive</option></select></div>
-      </div><p class="muted"><span id="count">${active} active members</span> <button type="button" class="btn secondary" id="clear" hidden style="margin:0 0 0 8px;padding:4px 10px;font-size:13px">Clear filters</button>
+      </div><p class="muted"><span id="count">${activeMembers} active members${guests ? ` and ${plural(guests, "guest")}` : ""}</span> <button type="button" class="btn secondary" id="clear" hidden style="margin:0 0 0 8px;padding:4px 10px;font-size:13px">Clear filters</button>
         <a class="btn secondary" id="export" href="/admin/roster.csv" hidden style="margin:0 0 0 8px;padding:4px 10px;font-size:13px">Download what's shown</a></p>
       <div class="scroll"><table class="roster"><thead><tr>${COLUMNS.map((c, i) => `<th aria-sort="none"><button type="button" class="sort" data-col="${i}" data-type="${c.type}">${c.label}<span aria-hidden="true"></span></button></th>`).join("")}</tr>
         <tr class="filters">
@@ -280,7 +285,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
         };
         const update = () => {
           const text = q.value.trim().toLowerCase(), tag = f.value;
-          let shown = 0, of = 0;
+          let shown = 0, of = 0, guestsShown = 0;
           for (const r of rows) {
             const tags = r.dataset.tags.split(" ");
             const inGroup = tag === "inactive" ? tags.includes("inactive") : !tags.includes("inactive");
@@ -289,9 +294,12 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
               && filters.every((el) => matches(el, el.dataset.match === "text" ? r.cells[Number(el.dataset.col)].textContent : value(r, Number(el.dataset.col))));
             r.hidden = !show;
             if (show) shown++;
+            if (show && tags.includes("guest")) guestsShown++;
           }
-          const word = tag === "inactive" ? " inactive members" : " active members";
-          count.textContent = shown === of ? shown + word : shown + " of " + of + word;
+          const word = tag === "inactive" ? " inactive members" : tag === "guest" ? " guests" : tag === "member" || !guestsShown ? " active members" : " active members and guests";
+          count.textContent = tag === "" && shown === of && guestsShown
+            ? (shown - guestsShown) + " active members and " + guestsShown + (guestsShown === 1 ? " guest" : " guests")
+            : shown === of ? shown + word : shown + " of " + of + word;
           clear.hidden = !q.value && !f.value && filters.every((el) => !el.value);
           updateExport();
         };
@@ -482,7 +490,8 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
     <form method="post" action="/admin/roster/import" enctype="multipart/form-data">
       <label for="file">CSV file</label><input id="file" name="file" type="file" accept=".csv,text/csv" required>
       <button type="submit">Preview changes</button></form>
-    <p class="muted">A file changes only the columns it has, so recurring dues and anything else the export leaves out stay as they are.
+    <p class="muted">A file changes only the columns it has, so recurring dues, guest markings and anything else the export leaves out stay as they are.
+    Guests from other councils are never listed as missing from the file.
     Columns the roster doesn't keep, like addresses, phone numbers and email, are dropped and never stored.</p></div>`;
 
   admin.get("/roster/import", (c) => importersOnly(c) ?? page(c, "Import", importForm()));
@@ -623,14 +632,17 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
     const phones = await db.all<{ platform: string; n: number; last: number }>(
       "SELECT platform, COUNT(*) AS n, MAX(updated_at) AS last FROM app_devices WHERE member_number = ? GROUP BY platform ORDER BY platform DESC", m.memberNumber);
     const year = duesYearToRecord();
-    const behind = !duesCurrent(m);
+    const behind = !m.guest && !duesCurrent(m);
+    const standing = m.guest
+      ? `Guest from Council ${esc(m.councilNumber)}`
+      : `Paid through <span${behind && m.active ? ' class="bad"' : ""}>${m.duesPaidThrough}</span>`;
     return page(
       c,
       cardName(m),
       `${flash(c)}${errorCard(errors)}
-      <div class="card"><p><strong>Member ${esc(m.memberNumber)}</strong> · ${m.active ? "Active" : '<span class="bad">Inactive, card voided</span>'} ·
-        Paid through <span${behind && m.active ? ' class="bad"' : ""}>${m.duesPaidThrough}</span></p>
-        ${m.duesPaidThrough < year ? `<form method="post" action="/admin/roster/${esc(m.memberNumber)}/dues"><input type="hidden" name="year" value="${year}">
+      <div class="card"><p><strong>Member ${esc(m.memberNumber)}</strong> · ${m.active ? "Active" : '<span class="bad">Inactive, card voided</span>'} · ${standing}</p>
+        ${m.guest ? `<p class="muted">His card shows his own council and that he's a guest of Council ${esc(config.council.number)}. It stays valid until he's marked inactive.</p>` : ""}
+        ${!m.guest && m.duesPaidThrough < year ? `<form method="post" action="/admin/roster/${esc(m.memberNumber)}/dues"><input type="hidden" name="year" value="${year}">
           <button>Record ${year} dues</button></form>` : ""}
         ${!m.active && !o.main ? '<p class="muted">Ask the main admin to reactivate him.</p>' : ""}</div>
       <div class="card"><h2>Details</h2>${memberForm(form, { action: `/admin/roster/${esc(m.memberNumber)}`, isNew: false, button: "Save" })}

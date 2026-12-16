@@ -3,7 +3,7 @@ import type { DB } from "../db.js";
 import { type Member, cardName, cardValidUntil, duesCurrent, getMember } from "../roster.js";
 import { defaultFetch, googleAccessToken, parseServiceAccount, signJwt, type FetchFn, type ServiceAccount } from "../util/google-auth.js";
 import { isoWithOffset } from "../util/time.js";
-import { DESIGNS, ensurePassRow, memberSinceYear, type PassKind, rosterDetails, verificationUrl } from "./membership.js";
+import { cardStatus, DESIGNS, ensurePassRow, memberSinceYear, type PassKind, rosterDetails, verificationUrl } from "./membership.js";
 
 /**
  * Google Wallet cards for Android: the same Council and Assembly cards as Apple Wallet, as
@@ -64,32 +64,40 @@ export function buildGoogleObject(m: Member, kind: PassKind, serial: string): Re
     classId: googleClassId(),
     state: m.active ? "ACTIVE" : "INACTIVE",
     cardTitle: text("Knights of Columbus"),
-    subheader: text(!since ? title : kind === "assembly" ? `Sir Knight · Member since ${since}` : `Member since ${since}`),
+    subheader: text(m.guest || !since ? title : kind === "assembly" ? `Sir Knight · Member since ${since}` : `Member since ${since}`),
     header: text(cardName(m)),
     hexBackgroundColor: BACKGROUND[kind],
     logo: {
       sourceUri: { uri: `${config.publicUrl}/wallet/google/${kind}/logo.png` },
       contentDescription: text(kind === "assembly" ? "Fourth Degree emblem" : "Knights of Columbus emblem"),
     },
-    textModulesData: [
-      { id: "row2left", header: "MEMBER NO", body: m.memberNumber },
-      { id: "row2right", header: d.numberLabel, body: kind === "assembly" ? m.assemblyNumber : m.councilNumber },
-      { id: "row3left", header: "DUES PAID TO", body: `December 31, ${m.duesPaidThrough}` },
-      { id: "row3right", header: "SUPREME KNIGHT", body: council.supremeKnight },
-      { id: "status", header: "Status", body: current ? "Member in good standing" : m.active ? "Dues not current" : "Not an active member" },
-      { id: "degree", header: "Degree", body: ["", "First", "Second", "Third", "Fourth"][m.degree] ?? String(m.degree) },
-      ...rosterDetails(m).map((f) => ({ id: f.key, header: f.label, body: f.value })),
-      { id: "council", header: "Council", body: `${council.name} · Council ${m.councilNumber}\n${council.parish}\n${council.address}` },
-      ...(kind === "assembly" ? [{ id: "assembly", header: "Assembly", body: `Assembly ${m.assemblyNumber}` }] : []),
-    ],
+    textModulesData: m.guest
+      ? [
+          { id: "row2left", header: "MEMBER NO", body: m.memberNumber },
+          { id: "row2right", header: d.numberLabel, body: m.councilNumber },
+          { id: "row3left", header: "STATUS", body: cardStatus(m, current) },
+        ]
+      : [
+          { id: "row2left", header: "MEMBER NO", body: m.memberNumber },
+          { id: "row2right", header: d.numberLabel, body: kind === "assembly" ? m.assemblyNumber : m.councilNumber },
+          { id: "row3left", header: "DUES PAID TO", body: `December 31, ${m.duesPaidThrough}` },
+          { id: "row3right", header: "SUPREME KNIGHT", body: council.supremeKnight },
+          { id: "status", header: "Status", body: cardStatus(m, current) },
+          { id: "degree", header: "Degree", body: ["", "First", "Second", "Third", "Fourth"][m.degree] ?? String(m.degree) },
+          ...rosterDetails(m).map((f) => ({ id: f.key, header: f.label, body: f.value })),
+          { id: "council", header: "Council", body: `${council.name} · Council ${m.councilNumber}\n${council.parish}\n${council.address}` },
+          ...(kind === "assembly" ? [{ id: "assembly", header: "Assembly", body: `Assembly ${m.assemblyNumber}` }] : []),
+        ],
     linksModuleData: {
-      uris: [
-        { id: "dues", uri: config.links.dues, description: "Pay dues online" },
-        { id: "website", uri: council.website, description: council.website.replace(/^https?:\/\//, "") },
-        { id: "verify", uri: verify, description: "Verify this card" },
-      ],
+      uris: m.guest
+        ? [{ id: "verify", uri: verify, description: "Verify this card" }]
+        : [
+            { id: "dues", uri: config.links.dues, description: "Pay dues online" },
+            { id: "website", uri: council.website, description: council.website.replace(/^https?:\/\//, "") },
+            { id: "verify", uri: verify, description: "Verify this card" },
+          ],
     },
-    validTimeInterval: { end: { date: isoWithOffset(cardValidUntil(m), council.timeZone) } },
+    ...(m.guest ? {} : { validTimeInterval: { end: { date: isoWithOffset(cardValidUntil(m), council.timeZone) } } }),
     passConstraints: { screenshotEligibility: "INELIGIBLE" },
   };
   if (config.wallet.includeVerificationBarcode) {

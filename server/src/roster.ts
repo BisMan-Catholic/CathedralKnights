@@ -33,6 +33,12 @@ export interface Member {
   yearsOfServiceAssembly: number | null;
   /** Dues and assessments balance in dollars (dues_assessment_balance): owed above 0, credit below. Null when blank. */
   duesAssessmentBalance: number | null;
+  /**
+   * A Knight in another council, carried as a friend of this one (roster column guest). He keeps his Wallet card and
+   * app sign-in, with his own council number, but isn't counted as a member, owes no dues here and gets no council
+   * message notifications.
+   */
+  guest: boolean;
 }
 
 export const ROSTER_COLUMNS = [
@@ -55,6 +61,7 @@ export const ROSTER_COLUMNS = [
   "fourth_degree_date",
   "years_of_service_assembly",
   "clergy_status",
+  "guest",
 ] as const;
 
 const RECURRING_YES = ["yes", "y", "true", "1"];
@@ -146,6 +153,7 @@ export function parseRoster(text: string): RosterParseResult {
     const paid = Number(get(r, "dues_paid_through"));
     const status = (get(r, "status") || "active").toLowerCase();
     const recurring = get(r, "recurring_dues").toLowerCase();
+    const guest = get(r, "guest").toLowerCase();
     if (!/^\d{5,10}$/.test(memberNumber)) errors.push(`line ${line}: member_number must be 5-10 digits`);
     if (seen.has(memberNumber)) errors.push(`line ${line}: duplicate member_number ${memberNumber}`);
     seen.add(memberNumber);
@@ -154,6 +162,11 @@ export function parseRoster(text: string): RosterParseResult {
     if (!Number.isInteger(paid) || paid < 2000 || paid > 2100) errors.push(`line ${line}: dues_paid_through must be a year like 2026`);
     if (!["active", "inactive"].includes(status)) errors.push(`line ${line}: status must be active or inactive`);
     if (![...RECURRING_YES, ...RECURRING_NO].includes(recurring)) errors.push(`line ${line}: recurring_dues must be yes or no (or blank for no)`);
+    if (![...RECURRING_YES, ...RECURRING_NO].includes(guest)) errors.push(`line ${line}: guest must be yes or no (or blank for no)`);
+    const councilNumber = get(r, "council_number") || config.council.number;
+    if (RECURRING_YES.includes(guest) && councilNumber === config.council.number) {
+      errors.push(`line ${line}: a guest needs his own council's number, not ${config.council.number}`);
+    }
     const assembly = get(r, "assembly_number") || (degree === 4 ? config.council.defaultAssembly ?? "" : "");
     if (degree === 4 && !assembly) errors.push(`line ${line}: 4th degree member needs assembly_number (or set DEFAULT_ASSEMBLY_NUMBER)`);
     const date = (name: string) => {
@@ -173,7 +186,7 @@ export function parseRoster(text: string): RosterParseResult {
       lastName: get(r, "last_name"),
       suffix: get(r, "suffix"),
       degree,
-      councilNumber: get(r, "council_number") || config.council.number,
+      councilNumber,
       assemblyNumber: assembly,
       duesPaidThrough: paid,
       active: status === "active",
@@ -186,6 +199,7 @@ export function parseRoster(text: string): RosterParseResult {
       yearsOfServiceCouncil: number("years_of_service_council", true),
       yearsOfServiceAssembly: number("years_of_service_assembly", true),
       duesAssessmentBalance: number("dues_assessment_balance", false),
+      guest: RECURRING_YES.includes(guest),
     });
   });
   return { members, errors };
@@ -199,8 +213,9 @@ export function cardValidUntil(m: Pick<Member, "duesPaidThrough">): Date {
   return new Date(endOfYear.getTime() + config.dues.graceDays * 86_400_000 - 1000);
 }
 
+/** Dues are paid for the year. A guest pays his own council, not this one, so he's current while he's active. */
 export function duesCurrent(m: Member, at = new Date()): boolean {
-  return m.active && at.getTime() <= cardValidUntil(m).getTime();
+  return m.active && (m.guest || at.getTime() <= cardValidUntil(m).getTime());
 }
 
 export function currentDuesYear(at = new Date()): number {
@@ -239,6 +254,7 @@ function rowToMember(r: Record<string, unknown>): Member {
     yearsOfServiceCouncil: r.years_of_service_council == null ? null : Number(r.years_of_service_council),
     yearsOfServiceAssembly: r.years_of_service_assembly == null ? null : Number(r.years_of_service_assembly),
     duesAssessmentBalance: r.dues_assessment_balance == null ? null : Number(r.dues_assessment_balance),
+    guest: Number(r.guest ?? 0) === 1,
   };
 }
 
@@ -262,7 +278,7 @@ export interface SyncResult {
 const cardKey = (m: Member) =>
   JSON.stringify([m.firstName, m.middleInitial, m.lastName, m.suffix, m.degree, m.councilNumber, m.assemblyNumber, m.duesPaidThrough, m.active,
     m.clergyTitle, m.memberType, m.memberClass, m.firstDegreeDate, m.fourthDegreeDate,
-    m.yearsOfServiceCouncil, m.yearsOfServiceAssembly, m.duesAssessmentBalance]);
+    m.yearsOfServiceCouncil, m.yearsOfServiceAssembly, m.duesAssessmentBalance, m.guest]);
 
 /** Everything stored for a member. Recurring dues isn't on the card, so it changes no Wallet pass. */
 const rowKey = (m: Member) => JSON.stringify([cardKey(m), m.recurringDues]);
@@ -271,8 +287,8 @@ const UPSERT = `
   INSERT INTO members (member_number, first_name, middle_initial, last_name, suffix, degree,
                        council_number, assembly_number, dues_paid_through, active, recurring_dues, updated_at,
                        clergy_status, member_type, member_class, first_degree_date, fourth_degree_date,
-                       years_of_service_council, years_of_service_assembly, dues_assessment_balance)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       years_of_service_council, years_of_service_assembly, dues_assessment_balance, guest)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(member_number) DO UPDATE SET
     first_name=excluded.first_name, middle_initial=excluded.middle_initial, last_name=excluded.last_name,
     suffix=excluded.suffix, degree=excluded.degree, council_number=excluded.council_number,
@@ -281,14 +297,14 @@ const UPSERT = `
     clergy_status=excluded.clergy_status, member_type=excluded.member_type, member_class=excluded.member_class,
     first_degree_date=excluded.first_degree_date, fourth_degree_date=excluded.fourth_degree_date,
     years_of_service_council=excluded.years_of_service_council, years_of_service_assembly=excluded.years_of_service_assembly,
-    dues_assessment_balance=excluded.dues_assessment_balance`;
+    dues_assessment_balance=excluded.dues_assessment_balance, guest=excluded.guest`;
 
 type Statement = [string, (string | number | null)[]];
 
 const upsertArgs = (m: Member, ts: number): (string | number | null)[] => [m.memberNumber, m.firstName, m.middleInitial, m.lastName, m.suffix, m.degree,
   m.councilNumber, m.assemblyNumber, m.duesPaidThrough, m.active ? 1 : 0, m.recurringDues ? 1 : 0, ts,
   m.clergyTitle, m.memberType, m.memberClass, m.firstDegreeDate, m.fourthDegreeDate,
-  m.yearsOfServiceCouncil, m.yearsOfServiceAssembly, m.duesAssessmentBalance];
+  m.yearsOfServiceCouncil, m.yearsOfServiceAssembly, m.duesAssessmentBalance, m.guest ? 1 : 0];
 
 // ---------- Saving, with a change history ----------
 
@@ -321,6 +337,7 @@ export function memberToRow(m: Member): RosterRow {
     fourth_degree_date: usDate(m.fourthDegreeDate),
     years_of_service_assembly: optional(m.yearsOfServiceAssembly),
     clergy_status: m.clergyTitle,
+    guest: m.guest ? "yes" : "no",
   };
 }
 
@@ -352,7 +369,7 @@ export interface FieldChange {
 export function memberChanges(before: Member | undefined, after: Member): FieldChange[] {
   const a = before ? memberToRow(before) : undefined;
   const b = memberToRow(after);
-  return ROSTER_COLUMNS.filter((c) => c !== "member_number" && (a ? a[c] !== b[c] : b[c] !== "" && !(c === "recurring_dues" && b[c] === "no") && !(c === "status" && b[c] === "active")))
+  return ROSTER_COLUMNS.filter((c) => c !== "member_number" && (a ? a[c] !== b[c] : b[c] !== "" && !((c === "recurring_dues" || c === "guest") && b[c] === "no") && !(c === "status" && b[c] === "active")))
     .map((c) => ({ field: c, before: a?.[c] ?? "", after: b[c] }));
 }
 
