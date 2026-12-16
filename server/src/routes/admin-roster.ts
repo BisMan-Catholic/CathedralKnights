@@ -20,6 +20,7 @@ import {
   officerTitles, rosterCsv, saveMembers, splitOffices, type ChangedBy, type Member, type RosterColumn, type RosterRow,
 } from "../roster.js";
 import { planImport, readImportFile, type ImportFile, type ImportPlan } from "../roster-import.js";
+import { listFilteredRoster, queryRoster, queryRosterOptions, rosterFilters } from "../roster-query.js";
 import { esc } from "../util/html.js";
 import { CARD_PREVIEW_CSS, cardPreview } from "./card-preview.js";
 import { type AdminEnv, officerPage } from "./admin-auth.js";
@@ -180,10 +181,14 @@ const COLUMNS: { label: string; type: "num" | "text" }[] = [
 ];
 
 /** A filter menu for one roster column. */
-function filterSelect(col: number, what: string, options: string[][], hasNone = false): string {
+function filterSelect(col: number, what: string, options: string[][], hasNone = false, selected = ""): string {
   const kind = what === "balance" ? ' data-kind="balance"' : "";
-  return `<select data-col="${col}"${kind}${hasNone ? ' data-any="1"' : ""} aria-label="Filter by ${esc(what)}"><option value="">Any</option>${options
-    .map(([v, label]) => `<option value="${esc(hasNone && v === "" ? "(none)" : v)}">${esc(label)}</option>`)
+  const names = ["number", "name", "degree", "type", "since", "paid", "recurring", "balance"];
+  return `<select name="${names[col]}" data-col="${col}"${kind}${hasNone ? ' data-any="1"' : ""} aria-label="Filter by ${esc(what)}"><option value=""${selected === "" ? " selected" : ""}>Any</option>${options
+    .map(([v, label]) => {
+      const value = hasNone && v === "" ? "(none)" : v;
+      return `<option value="${esc(value)}"${selected === value ? " selected" : ""}>${esc(label)}</option>`;
+    })
     .join("")}</select>`;
 }
 
@@ -242,38 +247,122 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
   }
 
   // ---------- The list ----------
-
   admin.get("/roster", async (c) => {
     const o = c.get("officer");
-    const [members, pending] = await Promise.all([listMembers(db), listPending(db)]);
-    const activeMembers = members.filter((m) => m.active && !m.guest).length;
-    const guests = members.filter((m) => m.active && m.guest).length;
-    const typeClasses = new Set<string>(), paidYears = new Set<number>();
-    const rows = members
-      .map((m) => {
-        const behind = !m.guest && !duesCurrent(m);
-        const typeClass = [m.memberType && memberTypeName(m.memberType), m.memberClass && memberClassName(m.memberClass)].filter(Boolean).join(", ");
-        const since = m.firstDegreeDate.slice(0, 4);
-        const tags = !m.active
-          ? "inactive"
-          : m.guest
-            ? ["guest", m.degree === 4 ? "fourth" : ""].filter(Boolean).join(" ")
-            : ["member", m.officer ? "officer" : "", behind ? "behind" : "paid", m.degree === 4 ? "fourth" : "", m.recurringDues ? "recurring" : "", (m.duesAssessmentBalance ?? 0) > 0 ? "owes" : ""].filter(Boolean).join(" ");
-        typeClasses.add(typeClass);
-        if (!m.guest) paidYears.add(m.duesPaidThrough);
-        const nameKey = [m.lastName, m.firstName, m.middleInitial, m.suffix].join(" ").toLowerCase();
-        const balance = m.duesAssessmentBalance;
-        return `<tr data-tags="${tags}"${m.active ? "" : " hidden"}><td data-v="${esc(m.memberNumber)}">${esc(m.memberNumber)}</td>
-          <td data-v="${esc(nameKey)}"><a href="/admin/roster/${esc(m.memberNumber)}"><strong>${esc(cardName(m))}</strong></a>${m.guest ? ` <span class="badge">Guest, Council ${esc(m.councilNumber)}</span>` : ""}${officerTitles(m).map((t) => ` <span class="badge">${esc(t)}</span>`).join("")}</td><td data-v="${m.degree}">${m.degree}</td>
-          <td data-v="${esc(typeClass)}">${esc(typeClass)}</td><td data-v="${esc(since)}">${esc(since)}</td>
-          ${m.guest ? '<td data-v="" class="muted">Guest</td>' : `<td data-v="${m.duesPaidThrough}"${behind && m.active ? ' class="bad"' : ""}>${m.duesPaidThrough}</td>`}<td data-v="${m.recurringDues ? "yes" : "no"}">${m.recurringDues ? "Yes" : ""}</td>
-          <td data-v="${balance == null ? "" : balance}">${balance == null ? "" : esc(money(balance))}</td></tr>`;
-      })
-      .join("");
+    const filters = rosterFilters(c.req.query());
+
+    const [result, options, pending] = await Promise.all([
+      queryRoster(db, filters),
+      queryRosterOptions(db),
+      listPending(db),
+    ]);
+
+    const { members, total, page: currentPage, pages, size } = result;
+    const { activeMembers, guests, typeClasses, paidYears } = options;
+
+    const rosterUrl = (overrides: Partial<typeof filters> = {}, path = "/admin/roster") => {
+      const values = { ...filters, ...overrides };
+      const params = new URLSearchParams();
+
+      for (const [key, value] of Object.entries(values)) {
+        if (value !== "" && value !== undefined && value !== null) {
+          params.set(key, String(value));
+        }
+      }
+
+      const query = params.toString();
+      return `${path}${query ? `?${query}` : ""}`;
+    };
+
+    const hasFilters = Boolean(
+      filters.q || filters.group || filters.number || filters.name ||
+      filters.degree || filters.type || filters.since || filters.paid ||
+      filters.recurring || filters.balance
+    );
+
+    const sorted = filters.sort !== 1 || filters.dir !== "asc";
+
+    const exportUrl = rosterUrl({ page: 1 }, "/admin/roster.csv").replace(
+      "/admin/roster.csv?",
+      "/admin/roster.csv?filtered=1&",
+    );
+
+    const rows = members.map((m) => {
+      const behind = !m.guest && !duesCurrent(m);
+      const tags = !m.active
+        ? "inactive"
+        : m.guest
+          ? ["guest", m.degree === 4 ? "fourth" : ""].filter(Boolean).join(" ")
+          : ["member", m.officer ? "officer" : "", behind ? "behind" : "paid", m.degree === 4 ? "fourth" : "", m.recurringDues ? "recurring" : "", (m.duesAssessmentBalance ?? 0) > 0 ? "owes" : ""].filter(Boolean).join(" ");
+
+      const typeClass = [
+        m.memberType && memberTypeName(m.memberType),
+        m.memberClass && memberClassName(m.memberClass),
+      ].filter(Boolean).join(", ");
+
+      const since = m.firstDegreeDate.slice(0, 4);
+      const balance = m.duesAssessmentBalance;
+
+      return `<tr data-tags="${tags}">
+        <td>${esc(m.memberNumber)}</td>
+        <td><a href="/admin/roster/${esc(m.memberNumber)}"><strong>${esc(cardName(m))}</strong></a>${m.guest ? ` <span class="badge">Guest, Council ${esc(m.councilNumber)}</span>` : ""}${officerTitles(m).map((t) => ` <span class="badge">${esc(t)}</span>`).join("")}</td>
+        <td>${m.degree}</td>
+        <td>${esc(typeClass)}</td>
+        <td>${esc(since)}</td>
+        ${m.guest ? '<td class="muted">Guest</td>' : `<td${behind && m.active ? ' class="bad"' : ""}>${m.duesPaidThrough}</td>`}
+        <td>${m.recurringDues ? "Yes" : ""}</td>
+        <td>${balance == null ? "" : esc(money(balance))}</td>
+      </tr>`;
+    }).join("");
+
     const waiting = pending
       .map((p) => `<tr><td><a href="/admin/roster/pending/${p.id}"><strong>${esc(pendingName(p))}</strong></a></td><td>${p.degree}</td>
         <td>${p.duesPaidThrough ?? '<span class="muted">Not paid</span>'}</td><td class="muted">${esc(p.note)}</td></tr>`)
       .join("");
+
+    const sortHeader = (column: typeof COLUMNS[number], i: number) => {
+      const direction = filters.sort === i && filters.dir === "asc" ? "desc" : "asc";
+      const active = filters.sort === i;
+      const aria = active ? (filters.dir === "asc" ? "ascending" : "descending") : "none";
+      const arrow = active ? (filters.dir === "asc" ? " ▲" : " ▼") : "";
+
+      return `<th aria-sort="${aria}"><a class="sort" href="${esc(rosterUrl({ sort: i, dir: direction, page: 1 }))}">${column.label}${arrow}</a></th>`;
+    };
+
+    const groupOptions = [
+      ["", "Everyone"],
+      ...(guests ? [["member", "Members only"], ["guest", "Guests from other councils"]] : []),
+      ["officer", "Officers"],
+      ["behind", "Behind on dues"],
+      ["owes", "Owes a balance"],
+      ["fourth", "4th degree"],
+      ["recurring", "Recurring dues"],
+      ["inactive", "Inactive"],
+    ];
+
+    const groupSelect = `<select id="f" name="group">${groupOptions.map(([value, label]) =>
+      `<option value="${value}"${filters.group === value ? " selected" : ""}>${label}</option>`
+    ).join("")}</select>`;
+
+    const filterRow = `<tr class="filters">
+      <th><input name="number" data-col="0" data-match="starts" inputmode="numeric" placeholder="Starts with" aria-label="Filter by member number" value="${esc(filters.number)}" autocomplete="off"></th>
+      <th><input name="name" data-col="1" data-match="text" placeholder="Contains" aria-label="Filter by name" value="${esc(filters.name)}" autocomplete="off"></th>
+      <th>${filterSelect(2, "degree", [["1", "1st"], ["2", "2nd"], ["3", "3rd"], ["4", "4th"]], false, filters.degree)}</th>
+      <th>${filterSelect(3, "type and class", typeClasses.filter(Boolean).sort().map((t) => [t, t]).concat(typeClasses.includes("") ? [["", "None"]] : []), true, filters.type)}</th>
+      <th><input name="since" data-col="4" data-match="range" placeholder="2000 or 1990-2010" aria-label="Filter by year joined" value="${esc(filters.since)}" autocomplete="off"></th>
+      <th>${filterSelect(5, "paid through year", paidYears.map(String).map((y) => [y, y]), false, filters.paid)}</th>
+      <th>${filterSelect(6, "recurring dues", [["yes", "Yes"], ["no", "No"]], false, filters.recurring)}</th>
+      <th>${filterSelect(7, "balance", [["owes", "Owes"], ["zero", "$0.00"], ["none", "Blank"]], false, filters.balance)}</th>
+    </tr>`;
+
+    const pageLinks = `<nav class="row" aria-label="Roster pages" style="align-items:center;justify-content:space-between">
+      <span class="muted">Page ${currentPage} of ${pages} · ${total} matching ${total === 1 ? "member" : "members"}</span>
+      <span>
+        ${currentPage > 1 ? `<a class="btn secondary" href="${esc(rosterUrl({ page: currentPage - 1 }))}">Previous</a>` : ""}
+        ${currentPage < pages ? `<a class="btn secondary" href="${esc(rosterUrl({ page: currentPage + 1 }))}">Next</a>` : ""}
+      </span>
+    </nav>`;
+
     return page(
       c,
       "Roster",
@@ -282,126 +371,61 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
         <a class="btn secondary" href="/admin/roster.csv">Download CSV</a>
         <a class="btn secondary" href="/admin/roster/changes">Changes</a>
         ${o.canImport ? `<a class="btn secondary" href="/admin/roster/import">Import</a>` : ""} ${o.canBackups ? `<a class="btn secondary" href="/admin/roster/backups">Backups</a>` : ""}</div>
-      <div class="card"><div class="row">
-        <div><label for="q">Search</label><input id="q" type="search" placeholder="Name or member number" autocomplete="off"></div>
-        <div><label for="f">Show</label><select id="f"><option value="">Everyone</option>${guests ? '<option value="member">Members only</option><option value="guest">Guests from other councils</option>' : ""}<option value="officer">Officers</option><option value="behind">Behind on dues</option>
-          <option value="owes">Owes a balance</option><option value="fourth">4th degree</option><option value="recurring">Recurring dues</option>
-          <option value="inactive">Inactive</option></select></div>
-      </div><p class="muted"><span id="count">${activeMembers} active members${guests ? ` and ${plural(guests, "guest")}` : ""}</span> <button type="button" class="btn secondary" id="clear" hidden style="margin:0 0 0 8px;padding:4px 10px;font-size:13px">Clear filters</button>
-        <a class="btn secondary" id="export" href="/admin/roster.csv" hidden style="margin:0 0 0 8px;padding:4px 10px;font-size:13px">Download what's shown</a></p>
-      <div class="scroll"><table class="roster"><thead><tr>${COLUMNS.map((c, i) => `<th aria-sort="none"><button type="button" class="sort" data-col="${i}" data-type="${c.type}">${c.label}<span aria-hidden="true"></span></button></th>`).join("")}</tr>
-        <tr class="filters">
-          <th><input data-col="0" data-match="starts" inputmode="numeric" placeholder="Starts with" aria-label="Filter by member number" autocomplete="off"></th>
-          <th><input data-col="1" data-match="text" placeholder="Contains" aria-label="Filter by name" autocomplete="off"></th>
-          <th>${filterSelect(2, "degree", [["1", "1st"], ["2", "2nd"], ["3", "3rd"], ["4", "4th"]])}</th>
-          <th>${filterSelect(3, "type and class", [...typeClasses].filter(Boolean).sort().map((t) => [t, t]).concat(typeClasses.has("") ? [["", "None"]] : []), true)}</th>
-          <th><input data-col="4" data-match="range" placeholder="2000 or 1990-2010" aria-label="Filter by year joined" autocomplete="off"></th>
-          <th>${filterSelect(5, "paid through year", [...paidYears].sort((a, b) => b - a).map((y) => [String(y), String(y)]))}</th>
-          <th>${filterSelect(6, "recurring dues", [["yes", "Yes"], ["no", "No"]])}</th>
-          <th>${filterSelect(7, "balance", [["owes", "Owes"], ["zero", "$0.00"], ["none", "Blank"]])}</th>
-        </tr></thead>
-      <tbody>${rows || '<tr><td colspan="8">No members yet. Add one above.</td></tr>'}</tbody></table></div>
-      <p class="muted">Member details are for council business only. Tap a name to edit it or record dues. Tap a column heading to sort by it, and again to reverse.</p></div>
-
+      <div class="card">
+        <form method="get" action="/admin/roster">
+          <input type="hidden" name="sort" value="${filters.sort}">
+          <input type="hidden" name="dir" value="${filters.dir}">
+          <div class="row">
+            <div><label for="q">Search</label><input id="q" name="q" type="search" placeholder="Name or member number" value="${esc(filters.q)}" autocomplete="off"></div>
+            <div><label for="f">Show</label>${groupSelect}</div>
+          </div>
+          <div class="scroll"><table class="roster"><thead><tr>${COLUMNS.map(sortHeader).join("")}</tr>
+            ${filterRow}</thead>
+          <tbody>${rows || '<tr><td colspan="8">No matching members. Adjust your filters or add a member.</td></tr>'}</tbody></table></div>
+          <div class="row" style="align-items:end">
+            <button type="submit" class="btn">Apply filters</button>
+            <a class="btn secondary" id="clear" href="/admin/roster">Clear filters</a>
+            <a class="btn secondary" id="export" href="${esc(exportUrl)}"${hasFilters || sorted ? "" : " hidden"}>Download what's shown (${total})</a>
+            <label>Rows per page <select name="size">
+              ${[25, 50, 100].map((n) => `<option value="${n}"${size === n ? " selected" : ""}>${n}</option>`).join("")}
+            </select></label>
+          </div>
+        </form>
+        <p class="muted"><span id="count">${total} matching ${total === 1 ? "member" : "members"} · ${activeMembers} active members${guests ? ` and ${plural(guests, "guest")}` : ""}</span></p>
+        ${pageLinks}
+        <p class="muted">Member details are for council business only. Tap a name to edit it or record dues. Tap a column heading to sort.</p>
+      </div>
       <div class="card"><h2>Waiting for a member number</h2>
       ${waiting ? `<table><tr><th>Name</th><th>Degree</th><th>Paid through</th><th>Note</th></tr>${waiting}</table>` : '<p class="muted">Nobody is waiting.</p>'}
       <p><a class="btn secondary" href="/admin/roster/pending/new">Add someone waiting</a></p>
-      <p class="muted">When his member number comes, open his name and enter it. He moves onto the roster and can add his card.</p></div>
-      <script>
-      (() => {
-        const q = document.getElementById("q"), f = document.getElementById("f"), count = document.getElementById("count"), clear = document.getElementById("clear");
-        const exportLink = document.getElementById("export");
-        let sorted = false;
-        const updateExport = () => {
-          const shown = [...body.querySelectorAll("tr[data-tags]")].filter((r) => !r.hidden);
-          const filtered = !clear.hidden;
-          exportLink.hidden = !(filtered || sorted) || shown.length === 0;
-          exportLink.href = "/admin/roster.csv?only=" + shown.map((r) => value(r, 0)).join(",");
-          exportLink.textContent = "Download what's shown (" + shown.length + ")";
-        };
-        const body = document.querySelector(".roster tbody");
-        const rows = [...body.querySelectorAll("tr[data-tags]")];
-        const filters = [...document.querySelectorAll(".roster .filters [data-col]")];
-        const value = (r, col) => r.cells[col].dataset.v ?? "";
-        const matches = (el, v) => {
-          const want = el.value.trim().toLowerCase();
-          if (!want) return true;
-          if (el.tagName === "SELECT") {
-            if (el.dataset.kind === "balance") return want === "owes" ? Number(v) > 0 : want === "zero" ? v !== "" && Number(v) <= 0 : v === "";
-            return el.dataset.any === "1" && want === "(none)" ? v === "" : v.toLowerCase() === want;
-          }
-          if (el.dataset.match === "starts") return v.toLowerCase().startsWith(want.replace(/\\s/g, ""));
-          if (el.dataset.match === "range") {
-            const m = want.match(/^(\\d{4})\\s*(?:-|to)\\s*(\\d{4})$/);
-            if (m) return v !== "" && Number(v) >= Number(m[1]) && Number(v) <= Number(m[2]);
-            return v.startsWith(want);
-          }
-          return v.toLowerCase().includes(want);
-        };
-        const update = () => {
-          const text = q.value.trim().toLowerCase(), tag = f.value;
-          let shown = 0, of = 0, guestsShown = 0;
-          for (const r of rows) {
-            const tags = r.dataset.tags.split(" ");
-            const inGroup = tag === "inactive" ? tags.includes("inactive") : !tags.includes("inactive");
-            if (inGroup) of++;
-            const show = inGroup && (!text || r.textContent.toLowerCase().includes(text)) && (!tag || tag === "inactive" || tags.includes(tag))
-              && filters.every((el) => matches(el, el.dataset.match === "text" ? r.cells[Number(el.dataset.col)].textContent : value(r, Number(el.dataset.col))));
-            r.hidden = !show;
-            if (show) shown++;
-            if (show && tags.includes("guest")) guestsShown++;
-          }
-          const word = tag === "inactive" ? " inactive members" : tag === "guest" ? " guests" : tag === "member" || !guestsShown ? " active members" : " active members and guests";
-          count.textContent = tag === "" && shown === of && guestsShown
-            ? (shown - guestsShown) + " active members and " + guestsShown + (guestsShown === 1 ? " guest" : " guests")
-            : shown === of ? shown + word : shown + " of " + of + word;
-          clear.hidden = !q.value && !f.value && filters.every((el) => !el.value);
-          updateExport();
-        };
-        q.addEventListener("input", update);
-        f.addEventListener("change", update);
-        for (const el of filters) el.addEventListener(el.tagName === "SELECT" ? "change" : "input", update);
-        clear.addEventListener("click", () => { q.value = ""; f.value = ""; for (const el of filters) el.value = ""; update(); });
-
-        let sortCol = -1, dir = 1;
-        const buttons = [...document.querySelectorAll(".roster button.sort")];
-        const sortBy = (col, type) => {
-          dir = col === sortCol ? -dir : 1;
-          sortCol = col;
-          const key = (r) => value(r, col);
-          const order = [...rows].sort((a, b) => {
-            const x = key(a), y = key(b);
-            if (x === "" || y === "") return x === y ? 0 : x === "" ? 1 : -1;
-            const d = type === "num" ? Number(x) - Number(y) : x.localeCompare(y);
-            return d * dir || value(a, 1).localeCompare(value(b, 1));
-          });
-          for (const r of order) body.appendChild(r);
-          sorted = true;
-          updateExport();
-          for (const b of buttons) {
-            const on = Number(b.dataset.col) === col;
-            b.parentElement.setAttribute("aria-sort", on ? (dir > 0 ? "ascending" : "descending") : "none");
-            b.lastElementChild.textContent = on ? (dir > 0 ? " \u25B2" : " \u25BC") : "";
-          }
-        };
-        for (const b of buttons) b.addEventListener("click", () => sortBy(Number(b.dataset.col), b.dataset.type));
-      })();
-      </script>`,
+      <p class="muted">When his member number comes, open his name and enter it. He moves onto the roster and can add his card.</p></div>`,
     );
   });
 
-  /** The whole roster, or with ?only=1,2,3 just those members in that order (the Roster tab's "Download what's shown"). */
+  /** The whole roster, a filtered roster, or legacy ?only=1,2,3 member-number export. */
   admin.get("/roster.csv", async (c) => {
-    const members = await listMembers(db);
     const only = c.req.query("only");
-    let list = members, name = `roster-${councilDate()}.csv`;
+    const filtered = c.req.query("filtered") === "1";
+    let list: Member[];
+    let name = `roster-${councilDate()}.csv`;
+
     if (only !== undefined) {
+      const members = await listMembers(db);
       const byNumber = new Map(members.map((m) => [m.memberNumber, m]));
-      list = [...new Set(only.split(",").map((n) => n.trim()).filter(Boolean))].flatMap((n) => byNumber.get(n) ?? []);
+      list = [...new Set(only.split(",").map((n) => n.trim()).filter(Boolean))]
+        .flatMap((n) => byNumber.get(n) ?? []);
       name = `roster-shown-${councilDate()}.csv`;
+    } else if (filtered) {
+      list = await listFilteredRoster(db, rosterFilters(c.req.query()));
+      name = `roster-shown-${councilDate()}.csv`;
+    } else {
+      list = await listMembers(db);
     }
+
     return c.body(rosterCsv(list), 200, {
-      "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store",
+      "content-type": "text/csv; charset=utf-8",
+      "content-disposition": `attachment; filename="${name}"`,
+      "cache-control": "no-store",
     });
   });
 
