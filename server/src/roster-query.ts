@@ -77,7 +77,7 @@ export function rosterFilters(params: Record<string, string | undefined>): Roste
     page: integer(params.page, 1),
     size: Number.isSafeInteger(Number(params.size)) && Number(params.size) >= 1 && Number(params.size) <= 100
       ? Number(params.size)
-      : 50,
+      : 25,
   };
 }
 

@@ -73,7 +73,7 @@ describe("roster query", () => {
     });
 
     expect(filters.page).toBe(1);
-    expect(filters.size).toBe(50);
+    expect(filters.size).toBe(25);
     expect(filters.sort).toBe(1);
     expect(filters.dir).toBe("asc");
   });

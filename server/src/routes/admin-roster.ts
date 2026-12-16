@@ -142,6 +142,31 @@ const FORM_SCRIPT = `<script>
 })();
 </script>`;
 
+const ROSTER_FILTER_SCRIPT = `<script>
+(() => {
+  const form = document.getElementById("roster-filters");
+  if (!form) return;
+
+  let timer;
+  const submit = () => form.requestSubmit();
+
+  form.addEventListener("input", (event) => {
+    const target = event.target;
+    if (!target.matches("#q, input[data-match]")) return;
+
+    clearTimeout(timer);
+    timer = setTimeout(submit, 350);
+  });
+
+  form.addEventListener("change", (event) => {
+    if (event.target.matches("select")) {
+      clearTimeout(timer);
+      submit();
+    }
+  });
+})();
+</script>`;
+
 /** The Details form beside a preview of his card. */
 const formWithPreview = (form: string, preview: string, url: string) =>
   `<style>${CARD_PREVIEW_CSS}</style><div class="split"><div>${form}</div><aside id="card-preview" data-url="${url}">${preview}</aside></div>${FORM_SCRIPT}`;
@@ -355,7 +380,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
       <th>${filterSelect(7, "balance", [["owes", "Owes"], ["zero", "$0.00"], ["none", "Blank"]], false, filters.balance)}</th>
     </tr>`;
 
-    const pageLinks = `<nav class="row" aria-label="Roster pages" style="align-items:center;justify-content:space-between">
+    const pageLinks = `<nav class="row roster-pagination" aria-label="Roster pages" style="align-items:center;justify-content:space-between">
       <span class="muted">Page ${currentPage} of ${pages} · ${total} matching ${total === 1 ? "member" : "members"}</span>
       <span>
         ${currentPage > 1 ? `<a class="btn secondary" href="${esc(rosterUrl({ page: currentPage - 1 }))}">Previous</a>` : ""}
@@ -372,25 +397,26 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
         <a class="btn secondary" href="/admin/roster/changes">Changes</a>
         ${o.canImport ? `<a class="btn secondary" href="/admin/roster/import">Import</a>` : ""} ${o.canBackups ? `<a class="btn secondary" href="/admin/roster/backups">Backups</a>` : ""}</div>
       <div class="card">
-        <form method="get" action="/admin/roster">
+        <form id="roster-filters" method="get" action="/admin/roster">
           <input type="hidden" name="sort" value="${filters.sort}">
           <input type="hidden" name="dir" value="${filters.dir}">
           <div class="row">
             <div><label for="q">Search</label><input id="q" name="q" type="search" placeholder="Name or member number" value="${esc(filters.q)}" autocomplete="off"></div>
             <div><label for="f">Show</label>${groupSelect}</div>
           </div>
-          <div class="scroll"><table class="roster"><thead><tr>${COLUMNS.map(sortHeader).join("")}</tr>
-            ${filterRow}</thead>
-          <tbody>${rows || '<tr><td colspan="8">No matching members. Adjust your filters or add a member.</td></tr>'}</tbody></table></div>
           <div class="row" style="align-items:end">
-            <button type="submit" class="btn">Apply filters</button>
+
             <a class="btn secondary" id="clear" href="/admin/roster">Clear filters</a>
             <a class="btn secondary" id="export" href="${esc(exportUrl)}"${hasFilters || sorted ? "" : " hidden"}>Download what's shown (${total})</a>
             <label>Rows per page <select name="size">
               ${[25, 50, 100].map((n) => `<option value="${n}"${size === n ? " selected" : ""}>${n}</option>`).join("")}
             </select></label>
           </div>
+          <div class="scroll"><table class="roster"><thead><tr>${COLUMNS.map(sortHeader).join("")}</tr>
+            ${filterRow}</thead>
+          <tbody>${rows || '<tr><td colspan="8">No matching members. Adjust your filters or add a member.</td></tr>'}</tbody></table></div>
         </form>
+        ${ROSTER_FILTER_SCRIPT}
         <p class="muted"><span id="count">${total} matching ${total === 1 ? "member" : "members"} · ${activeMembers} active members${guests ? ` and ${plural(guests, "guest")}` : ""}</span></p>
         ${pageLinks}
         <p class="muted">Member details are for council business only. Tap a name to edit it or record dues. Tap a column heading to sort.</p>
