@@ -117,6 +117,11 @@ export function verificationUrl(serial: string): string {
 }
 
 /** The Status line on the card (Apple and Google). A guest's card goes only by whether he's active. */
+/** The office shown above an officer's name: on the council card only, since the offices are the council's. */
+export function officeOnCard(m: Member, kind: PassKind): string | undefined {
+  return kind === "council" && m.officer && m.officerTitle && !m.guest ? m.officerTitle : undefined;
+}
+
 export function cardStatus(m: Member, current: boolean): string {
   if (m.guest) return m.active ? "Active" : "Not active";
   if (!m.active) return "Not an active member";
@@ -152,7 +157,8 @@ export function buildPassJson(m: Member, kind: PassKind, row: Pick<PassRow, "ser
     generic: {
       // Up top, beside the logo, so it shows whether or not the card has a QR code.
       headerFields: !m.guest && memberSinceYear(m) ? [{ key: "memberSince", label: "MEMBER SINCE", value: memberSinceYear(m), textAlignment: "PKTextAlignmentRight" }] : [],
-      primaryFields: [{ key: "member", label: "MEMBER", value: cardName(m) }],
+      // An officer's office takes the place of MEMBER above his name on the council card, like GRAND KNIGHT.
+      primaryFields: [{ key: "member", label: officeOnCard(m, kind)?.toUpperCase() ?? "MEMBER", value: cardName(m) }],
       secondaryFields: [
         { key: "memberNumber", label: "MEMBER NO", value: m.memberNumber },
         {
@@ -182,6 +188,7 @@ export function buildPassJson(m: Member, kind: PassKind, row: Pick<PassRow, "ser
         ? [{ key: "verify", label: "Verify this card", value: verificationUrl(row.serial) }]
         : [
             { key: "status", label: "Status", value: cardStatus(m, current) },
+            ...(m.officer && m.officerTitle ? [{ key: "office", label: "Council office", value: m.officerTitle }] : []),
             { key: "degree", label: "Degree", value: ["", "First", "Second", "Third", "Fourth"][m.degree] ?? String(m.degree) },
             ...rosterDetails(m),
             { key: "council", label: "Council", value: `${council.name} · Council ${m.councilNumber}\n${council.parish}\n${council.address}` },

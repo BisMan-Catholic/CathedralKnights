@@ -3,7 +3,7 @@ import type { DB } from "../db.js";
 import { type Member, cardName, cardValidUntil, duesCurrent, getMember } from "../roster.js";
 import { defaultFetch, googleAccessToken, parseServiceAccount, signJwt, type FetchFn, type ServiceAccount } from "../util/google-auth.js";
 import { isoWithOffset } from "../util/time.js";
-import { cardStatus, DESIGNS, ensurePassRow, memberSinceYear, type PassKind, rosterDetails, verificationUrl } from "./membership.js";
+import { cardStatus, DESIGNS, officeOnCard, ensurePassRow, memberSinceYear, type PassKind, rosterDetails, verificationUrl } from "./membership.js";
 
 /**
  * Google Wallet cards for Android: the same Council and Assembly cards as Apple Wallet, as
@@ -58,13 +58,13 @@ export function buildGoogleObject(m: Member, kind: PassKind, serial: string): Re
   const current = duesCurrent(m);
   const verify = verificationUrl(serial);
   const since = memberSinceYear(m);
-  const title = kind === "assembly" ? "Sir Knight" : "Member";
+  const title = kind === "assembly" ? "Sir Knight" : officeOnCard(m, kind) ?? "Member";
   const obj: Record<string, unknown> = {
     id: googleObjectId(serial),
     classId: googleClassId(),
     state: m.active ? "ACTIVE" : "INACTIVE",
     cardTitle: text("Knights of Columbus"),
-    subheader: text(m.guest || !since ? title : kind === "assembly" ? `Sir Knight · Member since ${since}` : `Member since ${since}`),
+    subheader: text(m.guest || !since ? title : kind === "assembly" ? `Sir Knight · Member since ${since}` : officeOnCard(m, kind) ? `${title} · Member since ${since}` : `Member since ${since}`),
     header: text(cardName(m)),
     hexBackgroundColor: BACKGROUND[kind],
     logo: {
@@ -83,6 +83,7 @@ export function buildGoogleObject(m: Member, kind: PassKind, serial: string): Re
           { id: "row3left", header: "DUES PAID TO", body: `December 31, ${m.duesPaidThrough}` },
           { id: "row3right", header: "SUPREME KNIGHT", body: council.supremeKnight },
           { id: "status", header: "Status", body: cardStatus(m, current) },
+          ...(m.officer && m.officerTitle ? [{ id: "office", header: "Council office", body: m.officerTitle }] : []),
           { id: "degree", header: "Degree", body: ["", "First", "Second", "Third", "Fourth"][m.degree] ?? String(m.degree) },
           ...rosterDetails(m).map((f) => ({ id: f.key, header: f.label, body: f.value })),
           { id: "council", header: "Council", body: `${council.name} · Council ${m.councilNumber}\n${council.parish}\n${council.address}` },

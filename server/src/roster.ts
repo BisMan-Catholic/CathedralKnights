@@ -39,6 +39,10 @@ export interface Member {
    * message notifications.
    */
   guest: boolean;
+  /** A council officer (roster column officer). His office goes on his Wallet card, and the app shows him the Officers tab. */
+  officer: boolean;
+  /** His office, like Grand Knight (roster column officer_title). Required for an officer, blank otherwise. */
+  officerTitle: string;
 }
 
 export const ROSTER_COLUMNS = [
@@ -62,6 +66,8 @@ export const ROSTER_COLUMNS = [
   "years_of_service_assembly",
   "clergy_status",
   "guest",
+  "officer",
+  "officer_title",
 ] as const;
 
 const RECURRING_YES = ["yes", "y", "true", "1"];
@@ -154,6 +160,8 @@ export function parseRoster(text: string): RosterParseResult {
     const status = (get(r, "status") || "active").toLowerCase();
     const recurring = get(r, "recurring_dues").toLowerCase();
     const guest = get(r, "guest").toLowerCase();
+    const officer = get(r, "officer").toLowerCase();
+    const officerTitle = get(r, "officer_title");
     if (!/^\d{5,10}$/.test(memberNumber)) errors.push(`line ${line}: member_number must be 5-10 digits`);
     if (seen.has(memberNumber)) errors.push(`line ${line}: duplicate member_number ${memberNumber}`);
     seen.add(memberNumber);
@@ -167,6 +175,10 @@ export function parseRoster(text: string): RosterParseResult {
     if (RECURRING_YES.includes(guest) && councilNumber === config.council.number) {
       errors.push(`line ${line}: a guest needs his own council's number, not ${config.council.number}`);
     }
+    if (![...RECURRING_YES, ...RECURRING_NO].includes(officer)) errors.push(`line ${line}: officer must be yes or no (or blank for no)`);
+    if (RECURRING_YES.includes(officer) && !officerTitle) errors.push(`line ${line}: an officer needs his title, like Grand Knight`);
+    if (RECURRING_YES.includes(officer) && RECURRING_YES.includes(guest)) errors.push(`line ${line}: a guest from another council can't be an officer here`);
+    if (officerTitle.length > 40) errors.push(`line ${line}: officer_title must be 40 characters or fewer`);
     const assembly = get(r, "assembly_number") || (degree === 4 ? config.council.defaultAssembly ?? "" : "");
     if (degree === 4 && !assembly) errors.push(`line ${line}: 4th degree member needs assembly_number (or set DEFAULT_ASSEMBLY_NUMBER)`);
     const date = (name: string) => {
@@ -200,6 +212,9 @@ export function parseRoster(text: string): RosterParseResult {
       yearsOfServiceAssembly: number("years_of_service_assembly", true),
       duesAssessmentBalance: number("dues_assessment_balance", false),
       guest: RECURRING_YES.includes(guest),
+      officer: RECURRING_YES.includes(officer),
+      // A title only counts for an officer, so unticking the box takes it off the card.
+      officerTitle: RECURRING_YES.includes(officer) ? officerTitle : "",
     });
   });
   return { members, errors };
@@ -255,6 +270,8 @@ function rowToMember(r: Record<string, unknown>): Member {
     yearsOfServiceAssembly: r.years_of_service_assembly == null ? null : Number(r.years_of_service_assembly),
     duesAssessmentBalance: r.dues_assessment_balance == null ? null : Number(r.dues_assessment_balance),
     guest: Number(r.guest ?? 0) === 1,
+    officer: Number(r.officer ?? 0) === 1,
+    officerTitle: String(r.officer_title ?? ""),
   };
 }
 
@@ -278,7 +295,7 @@ export interface SyncResult {
 const cardKey = (m: Member) =>
   JSON.stringify([m.firstName, m.middleInitial, m.lastName, m.suffix, m.degree, m.councilNumber, m.assemblyNumber, m.duesPaidThrough, m.active,
     m.clergyTitle, m.memberType, m.memberClass, m.firstDegreeDate, m.fourthDegreeDate,
-    m.yearsOfServiceCouncil, m.yearsOfServiceAssembly, m.duesAssessmentBalance, m.guest]);
+    m.yearsOfServiceCouncil, m.yearsOfServiceAssembly, m.duesAssessmentBalance, m.guest, m.officer, m.officerTitle]);
 
 /** Everything stored for a member. Recurring dues isn't on the card, so it changes no Wallet pass. */
 const rowKey = (m: Member) => JSON.stringify([cardKey(m), m.recurringDues]);
@@ -287,8 +304,8 @@ const UPSERT = `
   INSERT INTO members (member_number, first_name, middle_initial, last_name, suffix, degree,
                        council_number, assembly_number, dues_paid_through, active, recurring_dues, updated_at,
                        clergy_status, member_type, member_class, first_degree_date, fourth_degree_date,
-                       years_of_service_council, years_of_service_assembly, dues_assessment_balance, guest)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       years_of_service_council, years_of_service_assembly, dues_assessment_balance, guest, officer, officer_title)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(member_number) DO UPDATE SET
     first_name=excluded.first_name, middle_initial=excluded.middle_initial, last_name=excluded.last_name,
     suffix=excluded.suffix, degree=excluded.degree, council_number=excluded.council_number,
@@ -297,14 +314,15 @@ const UPSERT = `
     clergy_status=excluded.clergy_status, member_type=excluded.member_type, member_class=excluded.member_class,
     first_degree_date=excluded.first_degree_date, fourth_degree_date=excluded.fourth_degree_date,
     years_of_service_council=excluded.years_of_service_council, years_of_service_assembly=excluded.years_of_service_assembly,
-    dues_assessment_balance=excluded.dues_assessment_balance, guest=excluded.guest`;
+    dues_assessment_balance=excluded.dues_assessment_balance, guest=excluded.guest,
+    officer=excluded.officer, officer_title=excluded.officer_title`;
 
 type Statement = [string, (string | number | null)[]];
 
 const upsertArgs = (m: Member, ts: number): (string | number | null)[] => [m.memberNumber, m.firstName, m.middleInitial, m.lastName, m.suffix, m.degree,
   m.councilNumber, m.assemblyNumber, m.duesPaidThrough, m.active ? 1 : 0, m.recurringDues ? 1 : 0, ts,
   m.clergyTitle, m.memberType, m.memberClass, m.firstDegreeDate, m.fourthDegreeDate,
-  m.yearsOfServiceCouncil, m.yearsOfServiceAssembly, m.duesAssessmentBalance, m.guest ? 1 : 0];
+  m.yearsOfServiceCouncil, m.yearsOfServiceAssembly, m.duesAssessmentBalance, m.guest ? 1 : 0, m.officer ? 1 : 0, m.officerTitle];
 
 // ---------- Saving, with a change history ----------
 
@@ -338,6 +356,8 @@ export function memberToRow(m: Member): RosterRow {
     years_of_service_assembly: optional(m.yearsOfServiceAssembly),
     clergy_status: m.clergyTitle,
     guest: m.guest ? "yes" : "no",
+    officer: m.officer ? "yes" : "no",
+    officer_title: m.officerTitle,
   };
 }
 
@@ -369,7 +389,7 @@ export interface FieldChange {
 export function memberChanges(before: Member | undefined, after: Member): FieldChange[] {
   const a = before ? memberToRow(before) : undefined;
   const b = memberToRow(after);
-  return ROSTER_COLUMNS.filter((c) => c !== "member_number" && (a ? a[c] !== b[c] : b[c] !== "" && !((c === "recurring_dues" || c === "guest") && b[c] === "no") && !(c === "status" && b[c] === "active")))
+  return ROSTER_COLUMNS.filter((c) => c !== "member_number" && (a ? a[c] !== b[c] : b[c] !== "" && !((c === "recurring_dues" || c === "guest" || c === "officer") && b[c] === "no") && !(c === "status" && b[c] === "active")))
     .map((c) => ({ field: c, before: a?.[c] ?? "", after: b[c] }));
 }
 

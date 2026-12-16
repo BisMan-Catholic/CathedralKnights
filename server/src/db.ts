@@ -47,7 +47,10 @@ CREATE TABLE IF NOT EXISTS members (
   years_of_service_assembly  INTEGER,
   dues_assessment_balance    REAL,
   -- 1 = a Knight in another council, carried as a friend of the council (roster column guest).
-  guest                      INTEGER NOT NULL DEFAULT 0
+  guest                      INTEGER NOT NULL DEFAULT 0,
+  -- 1 = a council officer (roster column officer); officer_title is his office, like Grand Knight.
+  officer                    INTEGER NOT NULL DEFAULT 0,
+  officer_title              TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -240,6 +243,8 @@ export const MIGRATIONS: [table: string, column: string, definition: string][] =
   ["officers", "can_backups", "INTEGER NOT NULL DEFAULT 0"],
   ["members", "guest", "INTEGER NOT NULL DEFAULT 0"],
   ["officers", "is_admin", "INTEGER NOT NULL DEFAULT 0"],
+  ["members", "officer", "INTEGER NOT NULL DEFAULT 0"],
+  ["members", "officer_title", "TEXT NOT NULL DEFAULT ''"],
 ];
 
 

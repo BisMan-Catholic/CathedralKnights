@@ -24,6 +24,8 @@ const ALIASES: Record<string, RosterColumn> = {
   status: "status",
   recurring_dues: "recurring_dues",
   guest: "guest",
+  officer: "officer",
+  officer_title: "officer_title", title: "officer_title", office: "officer_title",
   dues_assessment_balance: "dues_assessment_balance", dues_balance: "dues_assessment_balance", balance: "dues_assessment_balance",
   member_type: "member_type", membership_type: "member_type",
   member_class: "member_class", membership_class: "member_class",
