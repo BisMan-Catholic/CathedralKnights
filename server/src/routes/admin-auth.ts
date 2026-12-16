@@ -22,8 +22,12 @@ import { clientIp } from "./api.js";
 export type AdminEnv = { Variables: { officer: Officer; sessionHash: string } };
 
 const SESSION_COOKIE = "ck_officer";
-/** How long an officer stays signed in without signing out. */
+/** The longest an officer stays signed in, however busy, before signing in again. */
 export const SESSION_SECONDS = 12 * 60 * 60;
+/** An officer is signed out after this long with no page loads or clicks on the dashboard. */
+export const IDLE_SECONDS = 30 * 60;
+/** last_seen_at is written at most this often, so every click isn't a database write. */
+const SEEN_EVERY_SECONDS = 60;
 /** The pages an officer can reach before two-step verification is set up. */
 const SETUP_PATHS = [
   "/admin/account", "/admin/account/password", "/admin/account/two-factor/start", "/admin/account/two-factor/confirm",
@@ -85,13 +89,29 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
   const codeLimit = rateLimiter(10, 15 * 60);
 
   async function session(c: Context) {
+    return (await lookUpSession(c)).session;
+  }
+
+  /** The signed-in officer's session, or why there isn't one (idle means it just ran out for lack of activity). */
+  async function lookUpSession(c: Context) {
+    const s = await findSession(c);
+    return s === "idle" ? { idle: true as const } : { session: s, idle: false as const };
+  }
+
+  async function findSession(c: Context) {
     const token = getCookie(c, SESSION_COOKIE);
     if (!token) return undefined;
     const hash = sha256(token);
-    const row = await db.get<{ username: string; pending_two_factor: number; created_at: number; challenge: string }>(
-      "SELECT username, pending_two_factor, created_at, challenge FROM admin_sessions WHERE token_hash = ? AND created_at > ?", hash, now() - SESSION_SECONDS);
+    const row = await db.get<{ username: string; pending_two_factor: number; created_at: number; last_seen_at: number; challenge: string }>(
+      "SELECT username, pending_two_factor, created_at, last_seen_at, challenge FROM admin_sessions WHERE token_hash = ? AND created_at > ?", hash, now() - SESSION_SECONDS);
     if (!row) return undefined;
     if (row.pending_two_factor && row.created_at <= now() - PENDING_SECONDS) return undefined;
+    const seen = Math.max(row.created_at, row.last_seen_at);
+    if (seen <= now() - IDLE_SECONDS) {
+      await db.run("DELETE FROM admin_sessions WHERE token_hash = ?", hash);
+      return "idle" as const;
+    }
+    if (seen <= now() - SEEN_EVERY_SECONDS) await db.run("UPDATE admin_sessions SET last_seen_at = ? WHERE token_hash = ?", now(), hash);
     const officer = row.username ? await findOfficer(db, row.username) : undefined;
     return officer && { officer, hash, pending: !!row.pending_two_factor, challenge: row.challenge };
   }
@@ -111,8 +131,8 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
   async function startSession(c: Context, username: string, pending: boolean) {
     const token = randomBytes(32).toString("base64url");
     await db.batch([
-      ["DELETE FROM admin_sessions WHERE created_at <= ?", [now() - SESSION_SECONDS]],
-      ["INSERT INTO admin_sessions (token_hash, created_at, username, pending_two_factor) VALUES (?, ?, ?, ?)", [sha256(token), now(), username, pending ? 1 : 0]],
+      ["DELETE FROM admin_sessions WHERE created_at <= ? OR max(created_at, last_seen_at) <= ?", [now() - SESSION_SECONDS, now() - IDLE_SECONDS]],
+      ["INSERT INTO admin_sessions (token_hash, created_at, last_seen_at, username, pending_two_factor) VALUES (?, ?, ?, ?, ?)", [sha256(token), now(), now(), username, pending ? 1 : 0]],
     ]);
     setCookie(c, SESSION_COOKIE, token, { path: "/admin", httpOnly: true, secure: isHttps(c), sameSite: "Lax", maxAge: SESSION_SECONDS });
   }
@@ -160,7 +180,8 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
   admin.get("/sign-in", async (c) => {
     const s = await session(c);
     if (s) return c.redirect(s.pending ? "/admin/two-factor" : "/admin");
-    return c.html(signInForm(c.req.query("signed-out") ? "You've signed out." : ""));
+    const note = c.req.query("signed-out") ? "You've signed out." : c.req.query("expired") ? "You were signed out after a while without activity. Please sign in again." : "";
+    return c.html(signInForm(note));
   });
 
   admin.post("/sign-in", async (c) => {
@@ -234,7 +255,11 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
 
   // Everything below needs a full sign-in. An officer with a temporary password sets their own first.
   admin.use("/*", async (c, next) => {
-    const s = await session(c);
+    const { session: s, idle } = await lookUpSession(c);
+    if (idle) {
+      deleteCookie(c, SESSION_COOKIE, { path: "/admin", secure: isHttps(c) });
+      return c.redirect("/admin/sign-in?expired=1", 303);
+    }
     if (!s) return c.redirect("/admin/sign-in", 303);
     if (s.pending) return c.redirect("/admin/two-factor", 303);
     if (s.officer.mustChangePassword && !["/admin/account", "/admin/account/password"].includes(c.req.path)) return c.redirect("/admin/account", 303);
