@@ -83,12 +83,6 @@ function memberForm(row: Partial<RosterRow>, opts: { action: string; isNew: bool
     ${input("clergy_status", 'maxlength="30" placeholder="Father, Deacon…"')}
     <div class="row"><div><label for="degree">Degree</label>${select("degree", row.degree ?? "1", [["1", "1st"], ["2", "2nd"], ["3", "3rd"], ["4", "4th"]])}</div>
       <div>${input("council_number", 'inputmode="numeric" maxlength="8"')}</div><div>${input("assembly_number", 'inputmode="numeric" maxlength="8"')}</div></div>
-    <label for="guest">Guest from another council</label>${select("guest", row.guest || "no", [["no", `No, a member of Council ${config.council.number}`], ["yes", "Yes, a Knight of another council"]])}
-    <p class="muted" style="margin-top:4px">A guest keeps his Wallet card and app sign-in, with his own council's number above, but isn't counted as a member or in dues.</p>
-    <div class="row"><div><label class="check"><input type="hidden" name="officer" value="no"><input type="checkbox" id="officer" name="officer" value="yes"${row.officer === "yes" ? " checked" : ""}> Council officer</label></div>
-</div></div>
-    ${officesField(row.officer === "yes", splitOffices(row.officer_title ?? ""))}
-    <p class="muted" style="margin-top:4px">An officer's offices go on his council card above his name (his highest office when they don't all fit) and all of them on the back. The app shows him an Officers tab that opens this dashboard. He still signs in here with his own officer account.</p>
     <div class="row"><div>${input("dues_paid_through", 'inputmode="numeric" required pattern="[0-9]{4}"')}</div>
       <div><label for="recurring_dues">Recurring dues</label>${select("recurring_dues", row.recurring_dues || "no", [["no", "No"], ["yes", "Yes"]])}</div>
       <div>${input("dues_assessment_balance", 'inputmode="decimal" placeholder="0.00"')}</div></div>
@@ -97,6 +91,11 @@ function memberForm(row: Partial<RosterRow>, opts: { action: string; isNew: bool
     <div class="row"><div><label for="first_degree_date">First Degree</label><input id="first_degree_date" name="first_degree_date" type="date" value="${esc(isoFromUs(row.first_degree_date ?? ""))}"></div>
       <div><label for="fourth_degree_date">Fourth Degree</label><input id="fourth_degree_date" name="fourth_degree_date" type="date" value="${esc(isoFromUs(row.fourth_degree_date ?? ""))}"></div></div>
     <div class="row"><div>${input("years_of_service_council", 'inputmode="numeric"')}</div><div>${input("years_of_service_assembly", 'inputmode="numeric"')}</div></div>
+    <label for="guest">Guest from another council</label>${select("guest", row.guest || "no", [["no", `No, a member of Council ${config.council.number}`], ["yes", "Yes, a Knight of another council"]])}
+    <p class="muted" style="margin-top:4px">A guest keeps his Wallet card and app sign-in, with his own council's number above, but isn't counted as a member or in dues.</p>
+    <label class="check" style="margin-top:16px"><input type="hidden" name="officer" value="no"><input type="checkbox" id="officer" name="officer" value="yes"${row.officer === "yes" ? " checked" : ""}> Council officer</label>
+    ${officesField(row.officer === "yes", splitOffices(row.officer_title ?? ""))}
+    <p class="muted" style="margin-top:4px">An officer's offices go on his council card above his name (his highest office when they don't all fit) and all of them on the back. The app shows him an Officers tab that opens this dashboard. He still signs in here with his own officer account.</p>
     <button type="submit">${esc(opts.button)}</button>
   </form>`;
 }
