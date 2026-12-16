@@ -1,3 +1,5 @@
+import { ICON_TAGS } from "../routes/icons.js";
+
 export const esc = (s: unknown) =>
   String(s ?? "")
     .replace(/&/g, "&amp;")
@@ -11,7 +13,7 @@ export function page(title: string, body: string, head = ""): string {
   return `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(title)}</title>${head}
+<title>${esc(title)}</title>${ICON_TAGS}${head}
 <style>
 :root{--navy:#0b2a55;--red:#c84234;--gold:#e2b33c;--bg:#f6f6f8;--card:#fff;--text:#111;--muted:#5b6170}
 @media (prefers-color-scheme:dark){:root{--bg:#0e1117;--card:#171b23;--text:#eef0f4;--muted:#9aa3b2}}

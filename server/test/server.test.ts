@@ -476,6 +476,25 @@ describe("API + Wallet", () => {
     expect(cfg.links.privacy).toBe("https://app.example.test/privacy");
   });
 
+  it("serves the favicon and the icons for saving the dashboard as a web app", async () => {
+    for (const [path, type] of [["/favicon.ico", "image/x-icon"], ["/favicon.svg", "image/svg+xml"], ["/apple-touch-icon.png", "image/png"], ["/icon-192.png", "image/png"], ["/icon-512.png", "image/png"]]) {
+      const res = await app.request(path);
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("content-type")).toBe(type);
+      expect((await res.arrayBuffer()).byteLength).toBeGreaterThan(500);
+    }
+    const manifest = await app.request("/manifest.webmanifest");
+    expect(manifest.headers.get("content-type")).toBe("application/manifest+json");
+    const m = await manifest.json();
+    expect(m).toMatchObject({ short_name: "Officers", start_url: "/admin", display: "standalone" });
+    expect(m.icons.map((i: { src: string }) => i.src)).toEqual(["/icon-192.png", "/icon-512.png"]);
+    // Every page points at the icons; the dashboard's sign-in page also links the manifest.
+    const signIn = await (await app.request("/admin/sign-in")).text();
+    expect(signIn).toContain('rel="apple-touch-icon" href="/apple-touch-icon.png"');
+    expect(signIn).toContain('rel="manifest" href="/manifest.webmanifest"');
+    expect(signIn).toContain('name="apple-mobile-web-app-title" content="Officers"');
+  });
+
   it("officer dashboard needs a password and can post messages", async () => {
     const out = await app.request("/admin");
     expect(out.status).toBe(303);
