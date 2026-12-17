@@ -130,7 +130,9 @@ export function planImport(current: Member[], file: ImportFile): ImportPlan {
   // A row that repeats what's on the roster word for word is left out of the parse altogether.
   const newYear = String(currentDuesYear() - 1);
   const same = new Set<number>();
-  const merged = file.rows.map((row, i) => {
+  // Only the file's own columns can differ from the roster, so only they are compared, and a full row is built
+  // just for the rows that change something.
+  const merged: (RosterRow | undefined)[] = file.rows.map((row, i) => {
     const n = row.member_number!;
     inFile.add(n);
     const prev = byNumber.get(n);
@@ -138,12 +140,21 @@ export function planImport(current: Member[], file: ImportFile): ImportPlan {
       ? memberToRow(prev)
       : { status: "active", recurring_dues: "no", council_number: config.council.number, degree: "1", dues_paid_through: newYear };
     const out: Partial<RosterRow> = { ...base };
-    for (const c of file.columns) if (row[c] !== undefined && !(prev === undefined && row[c] === "" && base[c])) out[c] = row[c];
-    if (prev && ROSTER_COLUMNS.every((c) => (out[c] ?? "") === (base[c] ?? ""))) same.add(i);
-    return Object.fromEntries(ROSTER_COLUMNS.map((c) => [c, out[c] ?? ""])) as RosterRow;
+    let differs = !prev;
+    for (const c of file.columns) {
+      if (row[c] !== undefined && !(prev === undefined && row[c] === "" && base[c])) out[c] = row[c];
+      if ((out[c] ?? "") !== (base[c] ?? "")) differs = true;
+    }
+    if (!differs) {
+      same.add(i);
+      return undefined;
+    }
+    const full = {} as RosterRow;
+    for (const c of ROSTER_COLUMNS) full[c] = out[c] ?? "";
+    return full;
   });
   const toParse = merged.map((_, i) => i).filter((i) => !same.has(i));
-  const parsedRows = parseRoster(rowsToCsv(toParse.map((i) => merged[i])));
+  const parsedRows = parseRoster(rowsToCsv(toParse.map((i) => merged[i]!)));
   // Back to the file's own row numbers.
   const parsed = { members: [] as (Member | undefined)[], errors: parsedRows.errors.map((e) => e.replace(/^line (\d+):/, (_, l) => `line ${toParse[Number(l) - 2] + 2}:`)) };
   toParse.forEach((i, k) => { parsed.members[i] = parsedRows.members[k]; });
