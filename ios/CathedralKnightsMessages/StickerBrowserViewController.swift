@@ -1,8 +1,8 @@
 import Messages
 import UIKit
 
-/// Grid of Cathedral Knights stickers: council art from the asset catalog, plus generated
-/// symbol badges in navy, gold, and red for faith, events, and fellowship.
+/// Grid of Cathedral Knights stickers: council art from the asset catalog, a Knight of Wine
+/// logo, and generated symbol badges in navy, gold, and red for faith, events, and fellowship.
 final class StickerBrowserViewController: MSStickerBrowserViewController {
     private lazy var stickers: [MSSticker] = Self.buildStickers()
 
@@ -63,6 +63,8 @@ final class StickerBrowserViewController: MSStickerBrowserViewController {
             SymbolItem(symbol: "hand.raised.fill", description: "Volunteer", background: navy, foreground: gold),
             SymbolItem(symbol: "figure.2.and.child.holdinghands", description: "Family", background: red, foreground: white),
             SymbolItem(symbol: "heart.text.square.fill", description: "Rosary", background: navy, foreground: gold),
+            // Knight of Wine (wine glass — companion to the logo sticker)
+            SymbolItem(symbol: "wineglass.fill", description: "Knight of Wine", background: red, foreground: gold),
         ]
     }()
 
@@ -74,6 +76,10 @@ final class StickerBrowserViewController: MSStickerBrowserViewController {
             if let sticker = stickerFromAsset(item.assetName, description: item.description) {
                 result.append(sticker)
             }
+        }
+        if let data = BundledStickerImage.knightOfWinePNG,
+           let sticker = writeSticker(data: data, fileName: "KnightOfWine.png", description: "Knight of Wine") {
+            result.append(sticker)
         }
         for item in symbolItems {
             if let sticker = stickerFromSymbol(item) {
