@@ -394,7 +394,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
       c,
       "Roster",
       `${flash(c)}
-      <div class="card actions"><a class="btn" href="/admin/roster/new">Add a member</a>
+      <div class="card actions">${o.readOnly ? "" : `<a class="btn" href="/admin/roster/new">Add a member</a>`}
         <a class="btn secondary" href="/admin/roster.csv">Download CSV</a>
         <a class="btn secondary" href="/admin/roster/changes">Changes</a>
         ${o.canImport ? `<a class="btn secondary" href="/admin/roster/import">Import</a>` : ""} ${o.canBackups ? `<a class="btn secondary" href="/admin/roster/backups">Backups</a>` : ""}</div>
@@ -425,7 +425,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
       </div>
       <div class="card"><h2>Waiting for a member number</h2>
       ${waiting ? `<table><tr><th>Name</th><th>Degree</th><th>Paid through</th><th>Note</th></tr>${waiting}</table>` : '<p class="muted">Nobody is waiting.</p>'}
-      <p><a class="btn secondary" href="/admin/roster/pending/new">Add someone waiting</a></p>
+      ${o.readOnly ? "" : `<p><a class="btn secondary" href="/admin/roster/pending/new">Add someone waiting</a></p>`}
       <p class="muted">When his member number comes, open his name and enter it. He moves onto the roster and can add his card.</p></div>`,
     );
   });

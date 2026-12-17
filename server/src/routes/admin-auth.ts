@@ -78,9 +78,16 @@ export function officerPage(o: Officer, tab: Tab, title: string, body: string): 
     title,
     `<header class="bar"><div class="brand">${LOGO}<div><small>Council ${esc(config.council.number)} · Officers</small><h1>${esc(title)}</h1></div></div>
     <div class="who"><span>${esc(displayName(o))}</span><form method="post" action="/admin/sign-out"><button type="submit" class="signout">Sign out</button></form></div></header>
-    <nav class="tabs wide">${tabs}</nav><main class="wide">${body}</main>`,
+    <nav class="tabs wide">${tabs}</nav><main class="wide">${o.readOnly && tab !== "account" ? READ_ONLY_NOTE + viewOnly(body) : body}</main>`,
     NOINDEX,
   );
+}
+
+const READ_ONLY_NOTE = `<div class="card read-only-note"><p>Your account is read only: you can see everything, but you can't make changes. Ask an admin if you need to.</p></div>`;
+
+/** For a read-only officer: every form that would change something shows its fields greyed out and loses its buttons. */
+export function viewOnly(body: string): string {
+  return body.replace(/<form method="post"([^>]*)>([\s\S]*?)<\/form>/g, '<form method="post"$1><fieldset disabled class="view-only">$2</fieldset></form>');
 }
 
 const copyButton = (text: string) =>
@@ -275,6 +282,10 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     if (!SETUP_PATHS.includes(c.req.path) && !(await hasSecondStep(db, s.officer.username))) return c.redirect("/admin/account", 303);
     c.set("officer", s.officer);
     c.set("sessionHash", s.hash);
+    // A read-only officer can look at everything but change nothing, except their own password and sign-in steps.
+    if (s.officer.readOnly && !["GET", "HEAD"].includes(c.req.method) && !c.req.path.startsWith("/admin/account/")) {
+      return c.html(officerPage(s.officer, "overview", "Read only", `<div class="card"><p>Ask an admin if you need a change made.</p><p><a href="/admin">Back to the dashboard</a></p></div>`), 403);
+    }
     return next();
   });
 
@@ -494,7 +505,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
         const who = `<td><strong>${esc(r.name)}</strong>${r.is_admin ? ' <span class="ok">Admin</span>' : ""}<br><span class="muted">${esc(r.username)} · added ${esc(d(r.created_at))}</span><br>
           ${r.must_change_password ? '<span class="muted">Temporary password</span>' : "Password set"} · ${r.two_factor ? '<span class="ok">Two-step on</span>' : '<span class="bad">Two-step not set up</span>'}</td>`;
         if (r.username === o.username) {
-          const mine = r.is_admin ? "Admin" : [r.can_import && "Import roster", r.can_backups && "Backups", r.can_manage_officers && "Manage officers"].filter(Boolean).join(", ");
+          const mine = r.is_admin ? "Admin" : r.read_only ? "Read only" : [r.can_import && "Import roster", r.can_backups && "Backups", r.can_manage_officers && "Manage officers"].filter(Boolean).join(", ");
           return `<tr>${who}<td colspan="2"><span class="muted">This is you${mine ? `: ${esc(mine)}` : ""}. Change your password on the Account tab.</span></td></tr>`;
         }
         if (r.is_admin && !o.admin) return `<tr>${who}<td colspan="2"><span class="muted">Only an admin can change an admin.</span></td></tr>`;
@@ -502,7 +513,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
         return `<tr>${who}
         <td><form method="post" action="/admin/officers/${u}/permissions">
           ${o.admin ? box("admin", r.is_admin, "Admin (every permission)") : ""}
-          ${box("import", r.can_import, "Import roster")}${box("backups", r.can_backups, "Backups")}${box("manage", r.can_manage_officers, "Manage officers")}
+          ${box("readonly", r.read_only, "Read only")}${box("import", r.can_import, "Import roster")}${box("backups", r.can_backups, "Backups")}${box("manage", r.can_manage_officers, "Manage officers")}
           <button class="btn secondary" style="margin:4px 0 0;padding:6px 10px;font-size:14px">Save</button></form></td>
         <td class="actions">
           <form method="post" action="/admin/officers/${u}/reset"><button class="btn secondary" ${askFirst(`Give ${r.name} a new temporary password? They'll be signed out.`)}>New password</button></form>
@@ -523,7 +534,8 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
       <p class="muted"><strong>Admin</strong> gives every permission, including marking members inactive, the waiting list and making other admins. Only an admin can change an admin.
       <strong>Import roster</strong> lets an officer import a roster file on the Roster tab. <strong>Backups</strong> lets them see the nightly backups there, back up now, download a backup and restore one.
       <strong>Manage officers</strong> lets them use this tab for officers who aren't admins: add officers, give new temporary passwords, reset two-step, remove officers and set these permissions.
-      Every officer can see the roster and dues, edit members and post messages.</p></div>
+      <strong>Read only</strong> lets them see everything but change nothing: no edits, dues, messages or other permissions. It takes the place of the others.
+      Every other officer can see the roster and dues, edit members and post messages.</p></div>
       ${await sharedLoginCard(o)}`);
   }
 
@@ -605,10 +617,12 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     const canImport = f.import === "1";
     const canBackups = f.backups === "1";
     const canManageOfficers = f.manage === "1";
-    await setPermissions(db, target.username, { admin: makeAdmin, canImport, canManageOfficers, canBackups });
+    const readOnly = !makeAdmin && f.readonly === "1";
+    await setPermissions(db, target.username, { admin: makeAdmin, canImport, canManageOfficers, canBackups, readOnly });
     const list = [canImport && "import the roster", canBackups && "use backups", canManageOfficers && "manage officers"].filter(Boolean);
     const said = makeAdmin
       ? `${target.name} is an admin now, with every permission.`
+      : readOnly ? `${target.name} is read only now: they can see everything but can't make changes.`
       : list.length ? `${target.name} can now ${list.join(" and ")}.` : `${target.name} has no extra permissions now.`;
     return c.redirect(`/admin/officers?ok=${encodeURIComponent(said)}`, 303);
   });

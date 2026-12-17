@@ -1162,6 +1162,47 @@ describe("API + Wallet", () => {
       expect(await (await app.request("/admin", { headers: { cookie } })).text()).not.toContain("Honorary Life member");
     });
 
+    it("lets an admin make an officer read only: they see everything but can change nothing", async () => {
+      const { cookie: admin } = await officer();
+      const sam = await secondOfficer(admin);
+      const said = await post("/admin/officers/sam/permissions", admin, { readonly: "1", import: "1" });
+      expect(decodeURIComponent(said.headers.get("location")!)).toContain("Sam Treasurer is read only now");
+      expect(await db.get("SELECT read_only, can_import FROM officers WHERE username = 'sam'")).toEqual({ read_only: 1, can_import: 0 });
+
+      // Every tab and member page is there to read, with the editing controls gone or greyed out.
+      const list = await (await app.request("/admin/roster", { headers: { cookie: sam } })).text();
+      expect(list).toContain("Your account is read only");
+      expect(list).toContain("Sample");
+      expect(list).not.toContain('href="/admin/roster/new"');
+      expect(list).not.toContain('href="/admin/roster/import"');
+      const memberPage = await (await app.request("/admin/roster/1000001", { headers: { cookie: sam } })).text();
+      expect(memberPage).toMatch(/<form method="post" action="\/admin\/roster\/1000001"><fieldset disabled class="view-only">/);
+      expect(memberPage).toContain('value="Sample"');
+      expect(await (await app.request("/admin/messages", { headers: { cookie: sam } })).text()).not.toContain("Send a council message");
+      expect((await app.request("/admin", { headers: { cookie: sam } })).status).toBe(200);
+      expect((await app.request("/admin/roster.csv", { headers: { cookie: sam } })).status).toBe(200);
+      expect((await app.request("/admin/officers", { headers: { cookie: sam } })).status).not.toBe(200);
+
+      // Nothing they send changes anything.
+      const before = await getMember(db, "1000001");
+      expect((await post("/admin/roster/1000001", sam, { ...memberToRow(before!), first_name: "Changed" })).status).toBe(403);
+      expect((await post("/admin/roster/1000001/dues", sam, { year: "2027" })).status).toBe(403);
+      expect((await post("/admin/messages", sam, { title: "Hi", body: "There" })).status).toBe(403);
+      expect((await post("/admin/roster/new", sam, { member_number: "1000099", first_name: "New", last_name: "Knight", degree: "1", dues_paid_through: "2026" })).status).toBe(403);
+      expect(await getMember(db, "1000001")).toEqual(before);
+      expect(await getMember(db, "1000099")).toBeUndefined();
+      expect(await db.get("SELECT COUNT(*) AS n FROM messages")).toEqual({ n: 0 });
+
+      // Their own account still works.
+      const account = await (await app.request("/admin/account", { headers: { cookie: sam } })).text();
+      expect(account).not.toContain("fieldset disabled");
+      expect((await post("/admin/account/password", sam, { current: "sams own password", password: "sams newer password", again: "sams newer password" })).status).not.toBe(403);
+
+      // Unticked, they can edit again.
+      await post("/admin/officers/sam/permissions", admin, {});
+      expect((await post("/admin/roster/1000001", sam, { ...memberToRow(before!), first_name: "Changed" })).status).toBe(303);
+    });
+
     it("saves nightly backups, keeps 90 days and restores one through the preview", async () => {
       const files = new Map<string, string>();
       const store: BackupStore = {

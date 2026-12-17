@@ -230,6 +230,9 @@ On the Officers tab each officer can be given:
   Like an import, a restore can mark members missing from the backup inactive.
 - **Manage officers:** the officer sees the Officers tab and can add officers, give new temporary passwords, reset
   two-step, remove officers and set the other permissions, for officers who aren't admins.
+- **Read only:** the officer can see every tab, member, dues balance and change history, and download the roster, but
+  can't change anything: forms are greyed out and anything sent is refused. They can still change their own password
+  and sign-in steps on the Account tab. Read only takes the place of the other permissions.
 
 Nobody can change their own account on the Officers tab. A change applies on the officer's next page, with no need to
 sign in again.
