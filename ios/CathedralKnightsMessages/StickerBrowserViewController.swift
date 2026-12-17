@@ -51,6 +51,8 @@ final class StickerBrowserViewController: MSStickerBrowserViewController {
             BundledItem(data: BundledStickerImage.DadsInPrayer, fileName: "DadsInPrayer.png", description: "Dads in Prayer"),
             BundledItem(data: BundledStickerImage.KnightOfWine, fileName: "KnightOfWine.png", description: "Knight of Wine"),
             BundledItem(data: BundledStickerImage.KnightOfWineLight, fileName: "KnightOfWineLight.png", description: "Knight of Wine (light)"),
+            BundledItem(data: BundledStickerImage.CaramelRollsForLife, fileName: "CaramelRollsForLife.png", description: "Caramel Rolls for Life"),
+            BundledItem(data: BundledStickerImage.PalmSundayBreakfast, fileName: "PalmSundayBreakfast.png", description: "Palm Sunday Breakfast")
         ]
     }
 

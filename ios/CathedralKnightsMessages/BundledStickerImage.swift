@@ -41,6 +41,12 @@ enum BundledStickerImage {
     /// Knight of Wine (light)
     static var KnightOfWineLight: Data? { load("KnightOfWineLight") }
 
+    /// Caramel Rolls for Life
+    static var CaramelRollsForLife: Data? { load("CaramelRollsForLife") }
+
+    /// Palm Sunday Breakfast
+    static var PalmSundayBreakfast: Data? { load("PalmSundayBreakfast") }
+
     private static func load(_ resource: String) -> Data? {
         guard let url = Bundle.main.url(forResource: resource, withExtension: "b64"),
               let b64 = try? String(contentsOf: url, encoding: .utf8)
