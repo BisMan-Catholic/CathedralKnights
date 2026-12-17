@@ -56,7 +56,8 @@
       "filename": "MessagesAppIcon-1024x768.png",
       "idiom": "ios-marketing",
       "scale": "1x",
-      "size": "1024x768"
+      "size": "1024x768",
+      "platform": "ios"
     }
   ],
   "info": {
