@@ -35,8 +35,13 @@ final class CathedralKnightsTests: XCTestCase {
         // A saved order from an older version, with a duplicate, keeps the member's choices first.
         let order = AppTab.normalized([.card, .messages, .card])
         XCTAssertEqual(Array(order.prefix(2)), [.card, .messages])
-        XCTAssertEqual(Set(order), Set(AppTab.allCases))
-        XCTAssertEqual(order.count, AppTab.allCases.count)
+        XCTAssertEqual(Set(order), Set(AppTab.defaultOrder))
+        XCTAssertEqual(order.count, AppTab.defaultOrder.count)
+    }
+
+    func testArrangeTabsIsNeverPartOfASavedOrder() {
+        XCTAssertFalse(AppTab.defaultOrder.contains(.arrange))
+        XCTAssertFalse(AppTab.normalized([.arrange, .card]).contains(.arrange))
     }
 
     func testResourcesTabKeepsCouncilLinksAndOpensOthersInSafari() {

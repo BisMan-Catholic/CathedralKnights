@@ -9,7 +9,7 @@ struct MessagesView: View {
     enum Tab: String, CaseIterable { case council = "Council", news = "News" }
 
     var body: some View {
-        NavigationStack {
+        TabStack {
             ScrollViewReader { proxy in
                 List {
                     Picker("Show", selection: $tab) {

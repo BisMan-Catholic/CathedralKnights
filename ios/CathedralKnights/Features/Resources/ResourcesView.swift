@@ -70,7 +70,7 @@ private struct ResourcesPage: View {
 
     var body: some View {
         @Bindable var browser = browser
-        NavigationStack {
+        TabStack {
             ZStack {
                 WebViewContainer(webView: browser.webView)
                 if let error = browser.loadError {

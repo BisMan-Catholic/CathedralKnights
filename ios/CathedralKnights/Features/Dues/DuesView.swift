@@ -7,7 +7,7 @@ struct DuesView: View {
     @State private var safariURL: URL?
 
     var body: some View {
-        NavigationStack {
+        TabStack {
             List {
                 if let member = model.member, model.isSignedIn {
                     memberSections(member)

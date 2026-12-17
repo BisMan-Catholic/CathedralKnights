@@ -40,7 +40,7 @@ struct McGivneyView: View {
     ]
 
     var body: some View {
-        NavigationStack {
+        TabStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     CouncilBanner(title: "Blessed Michael McGivney", subtitle: "Founder of the Knights of Columbus")
