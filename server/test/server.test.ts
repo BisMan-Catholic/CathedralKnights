@@ -556,8 +556,10 @@ describe("API + Wallet", () => {
     expect(roster).toContain('<a class="sort" href="/admin/roster?sort=0&amp;dir=asc&amp;page=1&amp;size=25">Number</a>');
     expect(roster).toContain('aria-label="Filter by degree"');
     expect(roster).toContain('<option value="Insurance">Insurance</option>');
-    expect(roster).toContain('<main class="wide">');
+    // The roster uses the whole width of the screen; the other tabs stay at a readable width.
+    expect(roster).toContain('<main class="wide full">');
     expect(overview).toContain('<main class="wide">');
+    expect(roster).toContain("@media (max-width:700px)");
 
     const messages = await (await app.request("/admin/messages", { headers: { cookie } })).text();
     expect(messages).toContain('action="/admin/messages"');

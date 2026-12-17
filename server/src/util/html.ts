@@ -47,6 +47,19 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;p
 .roster-pagination .btn{font-size:13px;padding:7px 10px;margin:0;border-radius:8px}
 
 main.wide,.tabs.wide{max-width:1200px}main.wide input,main.wide textarea,main.wide select{max-width:640px}h3{font-size:16px;margin:18px 0 6px}
+main.full,.tabs.full{max-width:none}
+@media (max-width:700px){
+header{padding:14px 14px 12px}header.bar{flex-wrap:wrap}header h1{font-size:20px}header .logo{height:38px}header .who{font-size:14px;gap:8px}header .signout{padding:7px 11px;font-size:14px}
+.tabs{flex-wrap:wrap;padding:10px 12px 0}.tabs a{padding:7px 10px;font-size:14px}
+main{padding:12px}.card{padding:14px;border-radius:12px;margin-bottom:12px}
+.row{flex-direction:column;gap:0}#roster-filters .row:nth-of-type(2){flex-direction:row;flex-wrap:wrap;gap:8px}
+label.check{margin-top:16px}
+main table:not(.roster){display:block;overflow-x:auto}td,th{padding:6px}
+.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.chart td:first-child{width:45%}
+button,.btn{padding:11px 15px;font-size:16px}
+input,textarea,select,#roster-filters input,#roster-filters select,.roster .filters input,.roster .filters select{font-size:16px}
+.roster tbody td:nth-child(2),.roster thead th:nth-child(2){position:sticky;left:0;background:var(--card);z-index:1}
+}
 </style></head><body>${body}</body></html>`;
 }
 
