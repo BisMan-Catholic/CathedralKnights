@@ -1,20 +1,51 @@
 import Foundation
 
-/// Embedded sticker images that are not in the asset catalog.
+/// Embedded sticker images (base64 resources in the Messages extension bundle).
 enum BundledStickerImage {
-    /// Original Knight of Wine logo (transparent PNG).
-    static let knightOfWinePNG: Data? = load(parts: ["KnightOfWine_a", "KnightOfWine_b"])
+    /// Quarterly Knights Mass
+    static var QuarterlyKnightsMass: Data? { load("QuarterlyKnightsMass") }
 
-    /// Knight of Wine logo retuned to the app's light navy / gold surfaces.
-    static let knightOfWineLightPNG: Data? = load(parts: ["KnightOfWineLight_a", "KnightOfWineLight_b"])
+    /// The Foxhole
+    static var TheFoxhole: Data? { load("TheFoxhole") }
 
-    private static func load(parts: [String]) -> Data? {
-        var b64 = ""
-        for part in parts {
-            guard let url = Bundle.main.url(forResource: part, withExtension: "b64"),
-                  let chunk = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-            b64 += chunk.filter { !$0.isWhitespace }
-        }
-        return Data(base64Encoded: b64)
+    /// Mary's Men
+    static var MarysMen: Data? { load("MarysMen") }
+
+    /// The Breach
+    static var TheBreach: Data? { load("TheBreach") }
+
+    /// 1st Wed. Votive Mass for St. Joseph
+    static var StJosephMass: Data? { load("StJosephMass") }
+
+    /// Reasonable Faith
+    static var ReasonableFaith: Data? { load("ReasonableFaith") }
+
+    /// The Forge
+    static var TheForge: Data? { load("TheForge") }
+
+    /// Path to Magnanimity
+    static var PathToMagnanimity: Data? { load("PathToMagnanimity") }
+
+    /// Men's Movie Night
+    static var MensMovieNight: Data? { load("MensMovieNight") }
+
+    /// 4th Sunday of Advent Breakfast
+    static var AdventBreakfast: Data? { load("AdventBreakfast") }
+
+    /// Dads in Prayer
+    static var DadsInPrayer: Data? { load("DadsInPrayer") }
+
+    /// Knight of Wine
+    static var KnightOfWine: Data? { load("KnightOfWine") }
+
+    /// Knight of Wine (light)
+    static var KnightOfWineLight: Data? { load("KnightOfWineLight") }
+
+    private static func load(_ resource: String) -> Data? {
+        guard let url = Bundle.main.url(forResource: resource, withExtension: "b64"),
+              let b64 = try? String(contentsOf: url, encoding: .utf8)
+                .filter({ !$0.isWhitespace }),
+              let data = Data(base64Encoded: b64) else { return nil }
+        return data
     }
 }

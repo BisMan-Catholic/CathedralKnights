@@ -1,8 +1,7 @@
 import Messages
 import UIKit
 
-/// Grid of Cathedral Knights stickers: council art from the asset catalog, Knight of Wine
-/// logos (original and light), and generated symbol badges in navy, gold, and red.
+/// Cathedral Knights stickers: council emblems, ministry logos, and symbol badges.
 final class StickerBrowserViewController: MSStickerBrowserViewController {
     private lazy var stickers: [MSSticker] = Self.buildStickers()
 
@@ -12,8 +11,6 @@ final class StickerBrowserViewController: MSStickerBrowserViewController {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
-
-    // MARK: - Catalog
 
     private struct ImageItem {
         let assetName: String
@@ -27,20 +24,41 @@ final class StickerBrowserViewController: MSStickerBrowserViewController {
         let foreground: UIColor
     }
 
-    /// Emblems already in the app's asset catalog.
+    private struct BundledItem {
+        let data: Data?
+        let fileName: String
+        let description: String
+    }
+
     private static let imageItems: [ImageItem] = [
         ImageItem(assetName: "EmblemCouncil", description: "Knights of Columbus council emblem"),
         ImageItem(assetName: "EmblemAssembly", description: "Fourth Degree assembly emblem"),
         ImageItem(assetName: "McGivneyGuild", description: "Father McGivney Guild"),
     ]
 
-    /// Symbol badges. Colors match the app (navy, gold, knight red).
-    private static let symbolItems: [SymbolItem] = {
-        let navy = UIColor(red: 0.043, green: 0.165, blue: 0.333, alpha: 1)   // #0B2A55
-        let gold = UIColor(red: 0.886, green: 0.702, blue: 0.235, alpha: 1)   // #E2B33C
-        let red = UIColor(red: 0.784, green: 0.259, blue: 0.204, alpha: 1)    // #C84234
-        let white = UIColor.white
+    private static var bundledItems: [BundledItem] {
+        [
+            BundledItem(data: BundledStickerImage.QuarterlyKnightsMass, fileName: "QuarterlyKnightsMass.png", description: "Quarterly Knights Mass"),
+            BundledItem(data: BundledStickerImage.TheFoxhole, fileName: "TheFoxhole.png", description: "The Foxhole"),
+            BundledItem(data: BundledStickerImage.MarysMen, fileName: "MarysMen.png", description: "Mary's Men"),
+            BundledItem(data: BundledStickerImage.TheBreach, fileName: "TheBreach.png", description: "The Breach"),
+            BundledItem(data: BundledStickerImage.StJosephMass, fileName: "StJosephMass.png", description: "1st Wed. Votive Mass for St. Joseph"),
+            BundledItem(data: BundledStickerImage.ReasonableFaith, fileName: "ReasonableFaith.png", description: "Reasonable Faith"),
+            BundledItem(data: BundledStickerImage.TheForge, fileName: "TheForge.png", description: "The Forge"),
+            BundledItem(data: BundledStickerImage.PathToMagnanimity, fileName: "PathToMagnanimity.png", description: "Path to Magnanimity"),
+            BundledItem(data: BundledStickerImage.MensMovieNight, fileName: "MensMovieNight.png", description: "Men's Movie Night"),
+            BundledItem(data: BundledStickerImage.AdventBreakfast, fileName: "AdventBreakfast.png", description: "4th Sunday of Advent Breakfast"),
+            BundledItem(data: BundledStickerImage.DadsInPrayer, fileName: "DadsInPrayer.png", description: "Dads in Prayer"),
+            BundledItem(data: BundledStickerImage.KnightOfWine, fileName: "KnightOfWine.png", description: "Knight of Wine"),
+            BundledItem(data: BundledStickerImage.KnightOfWineLight, fileName: "KnightOfWineLight.png", description: "Knight of Wine (light)"),
+        ]
+    }
 
+    private static let symbolItems: [SymbolItem] = {
+        let navy = UIColor(red: 0.043, green: 0.165, blue: 0.333, alpha: 1)
+        let gold = UIColor(red: 0.886, green: 0.702, blue: 0.235, alpha: 1)
+        let red = UIColor(red: 0.784, green: 0.259, blue: 0.204, alpha: 1)
+        let white = UIColor.white
         return [
             SymbolItem(symbol: "cross.fill", description: "Cross", background: navy, foreground: gold),
             SymbolItem(symbol: "hands.sparkles.fill", description: "Prayer", background: navy, foreground: white),
@@ -64,8 +82,6 @@ final class StickerBrowserViewController: MSStickerBrowserViewController {
         ]
     }()
 
-    // MARK: - Build
-
     private static func buildStickers() -> [MSSticker] {
         var result: [MSSticker] = []
         for item in imageItems {
@@ -73,13 +89,10 @@ final class StickerBrowserViewController: MSStickerBrowserViewController {
                 result.append(sticker)
             }
         }
-        if let data = BundledStickerImage.knightOfWinePNG,
-           let sticker = writeSticker(data: data, fileName: "KnightOfWine.png", description: "Knight of Wine") {
-            result.append(sticker)
-        }
-        if let data = BundledStickerImage.knightOfWineLightPNG,
-           let sticker = writeSticker(data: data, fileName: "KnightOfWineLight.png",
-                                       description: "Knight of Wine (light)") {
+        for item in bundledItems {
+            guard let data = item.data,
+                  let sticker = writeSticker(data: data, fileName: item.fileName, description: item.description)
+            else { continue }
             result.append(sticker)
         }
         for item in symbolItems {
@@ -104,13 +117,11 @@ final class StickerBrowserViewController: MSStickerBrowserViewController {
             let path = UIBezierPath(roundedRect: rect, cornerRadius: size * 0.22)
             item.background.setFill()
             path.fill()
-
             let config = UIImage.SymbolConfiguration(pointSize: size * 0.42, weight: .semibold)
             guard let symbol = UIImage(systemName: item.symbol, withConfiguration: config)?
                 .withTintColor(item.foreground, renderingMode: .alwaysOriginal) else { return }
             let symbolSize = symbol.size
-            let origin = CGPoint(x: (size - symbolSize.width) / 2, y: (size - symbolSize.height) / 2)
-            symbol.draw(at: origin)
+            symbol.draw(at: CGPoint(x: (size - symbolSize.width) / 2, y: (size - symbolSize.height) / 2))
         }
         guard let data = image.pngData() else { return nil }
         let safe = item.symbol.replacingOccurrences(of: ".", with: "_")
@@ -126,8 +137,6 @@ final class StickerBrowserViewController: MSStickerBrowserViewController {
             return nil
         }
     }
-
-    // MARK: - MSStickerBrowserViewDataSource
 
     override func numberOfStickers(in stickerBrowserView: MSStickerBrowserView) -> Int {
         stickers.count
