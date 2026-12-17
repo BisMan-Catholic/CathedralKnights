@@ -42,18 +42,25 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;p
 #roster-filters input,#roster-filters select{font-size:14px;padding:6px 8px;border-radius:7px}
 #roster-filters select{padding-right:26px;background-position:right 8px center}
 #roster-filters .btn{font-size:13px;padding:7px 10px;margin:0;border-radius:8px}
-#roster-filters .row:nth-of-type(2)>label{display:flex;align-items:center;gap:8px;flex:0 0 auto;white-space:nowrap;margin:0}
-#roster-filters .row:nth-of-type(2)>label select{width:auto;min-width:65px}
+#roster-filters .toolbar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 10px;margin-bottom:8px}
+#roster-filters .toolbar>*{flex:0 0 auto}#roster-filters .toolbar .search{flex:1 1 260px;max-width:420px}#roster-filters .toolbar .show{flex:0 1 240px}
+#roster-filters .toolbar .btn{white-space:nowrap}
+#roster-filters .toolbar>label.size{display:flex;align-items:center;gap:8px;white-space:nowrap;margin:0 0 0 auto}
+#roster-filters .toolbar>label.size select{width:auto;min-width:65px}
 .roster-pagination .btn{font-size:13px;padding:7px 10px;margin:0;border-radius:8px}
 
 main.wide,.tabs.wide{max-width:1200px}main.wide input,main.wide textarea,main.wide select{max-width:640px}h3{font-size:16px;margin:18px 0 6px}
 main.full,.tabs.full{max-width:none}
+[hidden]{display:none!important}
+.top{position:sticky;top:0;z-index:20;background:var(--bg);box-shadow:0 1px 0 rgba(127,127,127,.18)}.top .tabs{padding-bottom:10px}html:has(.top){scroll-padding-top:150px}
+main.grid.masonry{grid-auto-rows:1px;row-gap:0}
+.officers td{vertical-align:top}.officers td:first-child{width:100%}.officers td:not(:first-child){text-align:right;white-space:nowrap}.officers td[colspan]{white-space:normal}.officers .actions form{display:block}.officers .actions .btn{margin:0 0 6px}
 main.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:16px;align-items:start}main.grid>.card{margin:0;min-width:0}main.grid>:not(.card),main.grid>.card.ok,main.grid>.card.span,main.grid>.read-only-note{grid-column:1/-1}main.grid>.card{overflow-x:auto}
 @media (max-width:700px){
 header{padding:14px 14px 12px}header.bar{flex-wrap:wrap}header h1{font-size:20px}header .logo{height:38px}header .who{font-size:14px;gap:8px}header .signout{padding:7px 11px;font-size:14px}
-.tabs{flex-wrap:wrap;padding:10px 12px 0}.tabs a{padding:7px 10px;font-size:14px}
+.tabs{flex-wrap:wrap;padding:8px 12px 0}.top .tabs{padding-bottom:8px}.tabs a{padding:7px 10px;font-size:14px}
 main{padding:12px}.card{padding:14px;border-radius:12px;margin-bottom:12px}main.grid{gap:12px}
-.row{flex-direction:column;gap:0}#roster-filters .row:nth-of-type(2){flex-direction:row;flex-wrap:wrap;gap:8px}
+.row{flex-direction:column;gap:0}#roster-filters .toolbar .search,#roster-filters .toolbar .show{flex:1 1 100%;max-width:none}#roster-filters .toolbar>label.size{margin-left:0}
 label.check{margin-top:16px}
 main table:not(.roster){display:block;overflow-x:auto}td,th{padding:6px}
 .stats{grid-template-columns:repeat(2,minmax(0,1fr))}.chart td:first-child{width:45%}

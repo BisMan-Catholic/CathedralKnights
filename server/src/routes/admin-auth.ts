@@ -79,12 +79,26 @@ export function officerPage(o: Officer, tab: Tab, title: string, body: string): 
   const width = tab === "roster" ? "wide full" : "wide full grid";
   return page(
     title,
-    `<header class="bar"><div class="brand">${LOGO}<div><small>Council ${esc(config.council.number)} · Officers</small><h1>${esc(title)}</h1></div></div>
+    `<div class="top"><header class="bar"><div class="brand">${LOGO}<div><small>Council ${esc(config.council.number)} · Officers</small><h1>${esc(title)}</h1></div></div>
     <div class="who"><span>${esc(displayName(o))}</span><form method="post" action="/admin/sign-out"><button type="submit" class="signout">Sign out</button></form></div></header>
-    <nav class="tabs ${width}">${tabs}</nav><main class="${width}">${o.readOnly && tab !== "account" ? READ_ONLY_NOTE + viewOnly(body) : body}</main>`,
+    <nav class="tabs ${width}">${tabs}</nav></div><main class="${width}">${o.readOnly && tab !== "account" ? READ_ONLY_NOTE + viewOnly(body) : body}</main>${tab === "roster" ? "" : MASONRY_SCRIPT}`,
     NOINDEX,
   );
 }
+
+/**
+ * Packs the cards of a grid tab like bricks, so a short card doesn't leave a gap under it: each card spans as many
+ * 1px rows as it is tall. Without JavaScript the tab keeps the plain grid. Runs in the browser, not the Worker.
+ */
+const MASONRY_SCRIPT = `<script>(() => {
+  const main = document.querySelector("main.grid");
+  if (!main || !window.ResizeObserver) return;
+  const gap = parseFloat(getComputedStyle(main).columnGap) || 16;
+  main.classList.add("masonry");
+  const fit = (el) => { el.style.gridRowEnd = "span " + Math.ceil(el.getBoundingClientRect().height + gap); };
+  const watch = new ResizeObserver((entries) => entries.forEach((e) => fit(e.target)));
+  for (const el of main.children) { fit(el); watch.observe(el); }
+})();</script>`;
 
 const READ_ONLY_NOTE = `<div class="card read-only-note"><p>Your account is read only: you can see everything, but you can't make changes. Ask an admin if you need to.</p></div>`;
 
@@ -533,13 +547,13 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
         <p class="muted">Letters, numbers, dots, dashes or underscores. You'll get a temporary password to pass along. At their first sign-in they choose their own password and set up two-step verification.</p>
         <button type="submit">Add officer</button>
       </form></div>
-      <div class="card span"><h2>Officers</h2><table>${rows || "<tr><td>No other officers yet.</td></tr>"}</table>
+      ${await sharedLoginCard(o)}
+      <div class="card span"><h2>Officers</h2><table class="officers">${rows || "<tr><td>No other officers yet.</td></tr>"}</table>
       <p class="muted"><strong>Admin</strong> gives every permission, including marking members inactive, the waiting list and making other admins. Only an admin can change an admin.
       <strong>Import roster</strong> lets an officer import a roster file on the Roster tab. <strong>Backups</strong> lets them see the nightly backups there, back up now, download a backup and restore one.
       <strong>Manage officers</strong> lets them use this tab for officers who aren't admins: add officers, give new temporary passwords, reset two-step, remove officers and set these permissions.
       <strong>Read only</strong> lets them see everything but change nothing: no edits, dues, messages or other permissions. It takes the place of the others.
-      Every other officer can see the roster and dues, edit members and post messages.</p></div>
-      ${await sharedLoginCard(o)}`);
+      Every other officer can see the roster and dues, edit members and post messages.</p></div>`);
   }
 
   /** The shared officer login (ADMIN_PASSWORD): admins can turn it off once enough admins can sign in on their own. */
