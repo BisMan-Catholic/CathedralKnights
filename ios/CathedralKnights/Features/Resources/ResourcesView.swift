@@ -234,7 +234,7 @@ private final class ResourcesWebDelegate: NSObject, WKNavigationDelegate, WKUIDe
 }
 
 /// Shows the browser's own web view, so it survives SwiftUI redrawing the tab.
-private struct WebViewContainer: UIViewRepresentable {
+struct WebViewContainer: UIViewRepresentable {
     let webView: WKWebView
     func makeUIView(context: Context) -> WKWebView { webView }
     func updateUIView(_ uiView: WKWebView, context: Context) {}

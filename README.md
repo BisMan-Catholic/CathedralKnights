@@ -25,6 +25,7 @@ Members get:
 - **Blessed Michael McGivney**: a tab on the Order's founder, with links to prayers, the Father McGivney Guild and reporting answered prayers
 - **Catholic Resources**: the council website's [Catholic Resources](https://cathedralknights.church/resources) page, with the day's readings, Catholic news, Bishop Barron's reflections, videos and Catholic radio. Links to other sites open in Safari
 - **Tap to Join**: an App Clip that opens from an NFC tag or QR code and takes a prospect straight to the council's registration form, and a *Tap to Join* button that opens the online council meeting while it's on
+- **Officers**: for members the roster marks as council officers, a tab that opens the officers' dashboard. Officers sign in there with their own dashboard account and passkey or code, as in a browser, and *Download CSV* saves to Files
 - **Widgets**: *Next Event* (the next event, the next three, or the week), *Council Message*, *Membership Card* (tap to open it in Apple Wallet) and *Council at a Glance* (upcoming events, the newest message and your dues) on the Home Screen, including the tall extra-large size on iOS 27; on the Lock Screen, *Next Meeting* counts the days to the next council meeting and *Next Event* shows what's next
 
 The website stays the source for events and news. The app reads its calendar feed (`/icalendar1.ics`) and news RSS,
