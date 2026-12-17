@@ -7,7 +7,7 @@ follow [Semantic Versioning](https://semver.org/).
 ## [1.4.0] - Unreleased
 
 ### Added
-- Cathedral Knights stickers in iMessage: the council and assembly emblems, Father McGivney Guild, and the app icon. Open Cathedral Knights from the app drawer in any chat to send them
+- Cathedral Knights stickers in iMessage: the council and assembly emblems, Father McGivney Guild, and a set of faith and council-life badges (prayer, charity, meetings, fellowship, and more). Open Cathedral Knights from the app drawer in any chat to send them
 
 ## [1.3.1] - Unreleased
 
