@@ -4,6 +4,11 @@ All notable changes to Cathedral Knights are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-17
+
+### Added
+- Officers tab, only for members the roster marks as council officers: the officers' dashboard, signed in with your own officer account and passkey or code, with Download CSV saving to Files
+
 ## [1.2.0] - 2026-12-14
 
 ### Added
@@ -34,6 +39,7 @@ First release.
 - Arrange the tabs from Home
 - iPhone and iPad
 
+[1.3.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.3.0
 [1.2.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.2.0
 [1.1.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.1.0
 [1.0.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.0.0
