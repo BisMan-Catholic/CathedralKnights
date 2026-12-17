@@ -89,7 +89,7 @@ targets:
         PRODUCT_NAME: CathedralKnightsMessages
         INFOPLIST_FILE: CathedralKnightsMessages/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_APPICON_NAME: MessagesAppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
   # The Mac app: a native macOS app with the same bundle ID as the iPhone app (one purchase, one App Store
   # record). Same screens and services as the iPhone app; App/ and Features/ keep iPhone-only parts behind
