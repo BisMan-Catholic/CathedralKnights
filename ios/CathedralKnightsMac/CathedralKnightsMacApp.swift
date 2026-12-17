@@ -11,6 +11,8 @@ struct CathedralKnightsMacApp: App {
     @State private var model = AppModel()
     @Environment(\.scenePhase) private var scenePhase
 
+    private static let screenshots = ProcessInfo.processInfo.arguments.contains("-screenshots")
+
     var body: some Scene {
         let model = model
         Window("Cathedral Knights", id: "main") {
@@ -19,7 +21,8 @@ struct CathedralKnightsMacApp: App {
                 .frame(minWidth: 760, minHeight: 520)
                 .task {
                     MacAppDelegate.model = model
-                    await requestNotifications()
+                    // Screenshot mode (UI tests): skip the permission prompt so it doesn't cover the window.
+                    if !Self.screenshots { await requestNotifications() }
                     await model.refreshAll()
                 }
                 // Widget taps and cathedralknights.app links open the section they're about.
@@ -28,7 +31,8 @@ struct CathedralKnightsMacApp: App {
                     if let url = activity.webpageURL { model.handleIncoming(url) }
                 }
         }
-        .defaultSize(width: 1100, height: 760)
+        // Larger for the App Store screenshots, so the window fills more of the Mac App Store's 2880 by 1800 frame.
+        .defaultSize(width: Self.screenshots ? 1440 : 1100, height: Self.screenshots ? 900 : 760)
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.refreshAll() } }
         }

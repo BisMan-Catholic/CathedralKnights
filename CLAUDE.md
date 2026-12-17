@@ -8,9 +8,9 @@ before changing anything.
 
 - `ios/`: the app, built with XcodeGen from `ios/project.yml` (schemes
   `CathedralKnights`, with the App Clip and unit tests, `CathedralKnightsMac`,
-  the Mac app and its widgets with the same bundle ID, and `Screenshots`,
-  with the App Store screenshot UI tests, kept apart so Build doesn't need the
-  live server). Every shared workflow runs with `working-directory: ios`;
+  the Mac app and its widgets with the same bundle ID, and `Screenshots` and
+  `MacScreenshots`, with the App Store screenshot UI tests, kept apart so Build
+  doesn't need the live server). Every shared workflow runs with `working-directory: ios`;
   `fastlane/` and the docs stay at the top of the repo.
 - `server/`: TypeScript (Hono) API on Cloudflare Workers + D1, in the
   council's Cloudflare account (or Docker with SQLite). Feeds to JSON,

@@ -91,7 +91,10 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
         PRODUCT_NAME: Cathedral Knights
-        CODE_SIGN_ENTITLEMENTS: CathedralKnightsMac/CathedralKnightsMac.entitlements
+        # The Screenshots workflow sets MAC_APP_ENTITLEMENTS to CathedralKnightsMac/Screenshots.entitlements, which
+        # an ad hoc signed build can launch with. Only this target uses it, so the widgets and tests keep their own.
+        MAC_APP_ENTITLEMENTS: CathedralKnightsMac/CathedralKnightsMac.entitlements
+        CODE_SIGN_ENTITLEMENTS: $(MAC_APP_ENTITLEMENTS)
         INFOPLIST_FILE: CathedralKnightsMac/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -134,6 +137,18 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: CathedralKnights
+  # Mac App Store screenshots (MacScreenshots scheme, run by the Screenshots workflow).
+  CathedralKnightsMacUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources: [CathedralKnightsMacUITests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).macuitests
+        TEST_TARGET_NAME: CathedralKnightsMac
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: CathedralKnightsMac
   CathedralKnightsTests:
     type: bundle.unit-test
     platform: iOS
@@ -167,3 +182,11 @@ schemes:
         CathedralKnightsMac: all
     archive:
       config: Release
+  # Mac App Store screenshots, like Screenshots for iPhone and iPad.
+  MacScreenshots:
+    build:
+      targets:
+        CathedralKnightsMac: all
+        CathedralKnightsMacUITests: [test]
+    test:
+      targets: [CathedralKnightsMacUITests]
