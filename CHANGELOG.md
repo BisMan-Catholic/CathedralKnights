@@ -4,6 +4,13 @@ All notable changes to Cathedral Knights are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.1] - Unreleased
+
+### Fixed
+- Links in an event’s details (Sign Up Here, website pages, and other links from the calendar) are tappable again
+- Email (`mailto:`) and phone (`tel:`) links in event details open Mail and Phone
+- **View on website** opens that event’s page on the council site (for example `/events/…`) instead of the generic calendar page
+
 ## [1.3.0] - 2026-12-17
 
 ### Added
@@ -46,6 +53,7 @@ First release.
 - Arrange the tabs from Home
 - iPhone and iPad
 
+[1.3.1]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.3.1
 [1.3.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.3.0
 [1.2.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.2.0
 [1.1.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.1.0
