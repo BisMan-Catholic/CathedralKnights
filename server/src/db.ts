@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS officers (
   can_manage_officers   INTEGER NOT NULL DEFAULT 0, -- 1 if they may add, reset and remove officers and set permissions
   can_backups           INTEGER NOT NULL DEFAULT 0, -- 1 if they may see, download and restore roster backups
   is_admin              INTEGER NOT NULL DEFAULT 0, -- 1 if they have every permission, like the shared login
+  read_only             INTEGER NOT NULL DEFAULT 0, -- 1 if they may see everything but change nothing
   created_at            INTEGER NOT NULL,
   updated_at            INTEGER NOT NULL
 );
@@ -249,6 +250,7 @@ export const MIGRATIONS: [table: string, column: string, definition: string][] =
   ["officers", "can_backups", "INTEGER NOT NULL DEFAULT 0"],
   ["members", "guest", "INTEGER NOT NULL DEFAULT 0"],
   ["officers", "is_admin", "INTEGER NOT NULL DEFAULT 0"],
+  ["officers", "read_only", "INTEGER NOT NULL DEFAULT 0"],
   ["members", "officer", "INTEGER NOT NULL DEFAULT 0"],
   ["members", "officer_title", "TEXT NOT NULL DEFAULT ''"],
 ];
