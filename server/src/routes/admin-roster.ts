@@ -428,15 +428,12 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
         <form id="roster-filters" method="get" action="/admin/roster">
           <input type="hidden" name="sort" value="${filters.sort}">
           <input type="hidden" name="dir" value="${filters.dir}">
-          <div class="row">
-            <div><label for="q">Search</label><input id="q" name="q" type="search" placeholder="Name or member number" value="${esc(filters.q)}" autocomplete="off"></div>
-            <div><label for="f">Show</label>${groupSelect}</div>
-          </div>
-          <div class="row" style="align-items:end">
-
+          <div class="toolbar">
+            <div class="search"><label for="q">Search</label><input id="q" name="q" type="search" placeholder="Name or member number" value="${esc(filters.q)}" autocomplete="off"></div>
+            <div class="show"><label for="f">Show</label>${groupSelect}</div>
             <a class="btn secondary" id="clear" href="/admin/roster">Clear filters</a>
             <a class="btn secondary" id="export" href="${esc(exportUrl)}"${hasFilters || sorted ? "" : " hidden"}>Download what's shown (${total})</a>
-            <label>Rows per page <select name="size">
+            <label class="size">Rows per page <select name="size">
               ${[25, 50, 100].map((n) => `<option value="${n}"${size === n ? " selected" : ""}>${n}</option>`).join("")}
             </select></label>
           </div>
