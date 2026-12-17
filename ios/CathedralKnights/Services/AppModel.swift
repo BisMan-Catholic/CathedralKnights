@@ -4,7 +4,7 @@ import PassKit
 import SwiftUI
 
 enum AppTab: String, CaseIterable, Hashable, Identifiable {
-    case home, calendar, messages, card, dues, mcgivney, resources, join
+    case home, calendar, messages, card, dues, mcgivney, resources, join, officers
 
     var id: String { rawValue }
 
@@ -18,6 +18,7 @@ enum AppTab: String, CaseIterable, Hashable, Identifiable {
         case .mcgivney: "McGivney"
         case .resources: "Resources"
         case .join: "Join"
+        case .officers: "Officers"
         }
     }
 
@@ -31,7 +32,13 @@ enum AppTab: String, CaseIterable, Hashable, Identifiable {
         case .mcgivney: "cross.fill"
         case .resources: "books.vertical.fill"
         case .join: "hand.wave.fill"
+        case .officers: "shield.lefthalf.filled"
         }
+    }
+
+    /// Officers is only for a signed-in member the roster marks as an officer.
+    func isShown(to member: MemberProfile?) -> Bool {
+        self != .officers || member?.isOfficer == true
     }
 
     /// The order a member can rearrange in Arrange Tabs. On iPhone the first four sit in the
@@ -77,6 +84,12 @@ final class AppModel {
         return AppTab.normalized(saved)
     }
     var focusedMessageID: Int?
+
+    /// The tabs this member sees, in his order. Officers shows only for officers, and goes away when he signs out.
+    var visibleTabs: [AppTab] {
+        let shownTo = isSignedIn ? self.member : nil
+        return AppTab.normalized(tabOrder).filter { $0.isShown(to: shownTo) }
+    }
 
     var reminderPrefs = ReminderPreferences.load() {
         didSet {
@@ -186,6 +199,8 @@ final class AppModel {
         Keychain.set(token.map { Data($0.utf8) }, for: "session")
         Keychain.set(member.flatMap { try? APIClient.encoder.encode($0) }, for: "member")
         WidgetSync.publish(member: member)
+        // Signing out, or no longer being marked an officer, takes the Officers tab away.
+        if !selectedTab.isShown(to: token != nil ? member : nil) { selectedTab = .home }
     }
 
     // MARK: Wallet

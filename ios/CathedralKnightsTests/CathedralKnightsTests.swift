@@ -129,6 +129,43 @@ final class CathedralKnightsTests: XCTestCase {
         XCTAssertTrue(cached.paysRecurringDues)
     }
 
+    func testOfficersTabOnlyForOfficers() throws {
+        let base = """
+        "memberNumber":"1000001","name":"John Q Sample","firstName":"John","lastName":"Sample","degree":3,
+        "councilNumber":"6540","assemblyNumber":null,"duesPaidThrough":2026,"validUntil":"2027-01-01T05:59:59.000Z",
+        "duesCurrent":true,"passes":["council"]
+        """
+        let member = try APIClient.decoder.decode(MemberProfile.self, from: Data("{\(base)}".utf8))
+        let officer = try APIClient.decoder.decode(
+            MemberProfile.self, from: Data("{\(base),\"officer\":true,\"officerTitle\":\"Grand Knight, Trustee\"}".utf8))
+        // Older servers send no officer field: no Officers tab.
+        XCTAssertFalse(member.isOfficer)
+        XCTAssertFalse(AppTab.officers.isShown(to: member))
+        XCTAssertFalse(AppTab.officers.isShown(to: nil))
+        XCTAssertTrue(officer.isOfficer)
+        XCTAssertTrue(AppTab.officers.isShown(to: officer))
+        XCTAssertEqual(officer.officerTitle, "Grand Knight, Trustee")
+        // Every other tab shows to everyone.
+        XCTAssertTrue(AppTab.allCases.filter { $0 != .officers }.allSatisfy { $0.isShown(to: nil) })
+    }
+
+    func testOfficersTabKeepsDashboardPagesAndDownloadsFiles() throws {
+        let home = URL(string: "https://cathedralknights.app/admin")!
+        XCTAssertTrue(OfficersLinkPolicy.staysInTab(URL(string: "https://cathedralknights.app/admin/roster?q=smith"), home: home))
+        XCTAssertTrue(OfficersLinkPolicy.staysInTab(URL(string: "about:blank"), home: home))
+        XCTAssertFalse(OfficersLinkPolicy.staysInTab(URL(string: "http://cathedralknights.app/admin"), home: home))
+        XCTAssertFalse(OfficersLinkPolicy.staysInTab(URL(string: "https://cathedralknights.church/calendar"), home: home))
+        XCTAssertFalse(OfficersLinkPolicy.staysInTab(nil, home: home))
+
+        let csvURL = URL(string: "https://cathedralknights.app/admin/roster.csv")!
+        let csv = try XCTUnwrap(HTTPURLResponse(url: csvURL, statusCode: 200, httpVersion: nil,
+                                                headerFields: ["Content-Disposition": "attachment; filename=\"roster.csv\""]))
+        XCTAssertTrue(OfficersLinkPolicy.isDownload(csv, canShow: true))
+        let page = try XCTUnwrap(HTTPURLResponse(url: home, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "text/html"]))
+        XCTAssertFalse(OfficersLinkPolicy.isDownload(page, canShow: true))
+        XCTAssertTrue(OfficersLinkPolicy.isDownload(page, canShow: false))
+    }
+
     // MARK: Widgets
 
     private func date(_ iso: String) -> Date { ISO8601DateFormatter().date(from: iso)! }

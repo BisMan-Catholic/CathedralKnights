@@ -7,6 +7,9 @@ struct TabOrderEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var order: [AppTab] = []
 
+    /// The standard order of the tabs he can see (Officers only for officers).
+    private var defaults: [AppTab] { AppTab.defaultOrder.filter { model.visibleTabs.contains($0) } }
+
     private var barCount: Int { UIDevice.current.userInterfaceIdiom == .pad ? order.count : 4 }
 
     var body: some View {
@@ -27,8 +30,8 @@ struct TabOrderEditor: View {
                 }
 
                 Section {
-                    Button("Reset to Default") { withAnimation { order = AppTab.defaultOrder } }
-                        .disabled(order == AppTab.defaultOrder)
+                    Button("Reset to Default") { withAnimation { order = defaults } }
+                        .disabled(order == defaults)
                 }
             }
             .environment(\.editMode, .constant(.active))
@@ -38,13 +41,14 @@ struct TabOrderEditor: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
-                        model.tabOrder = order
+                        // Tabs he can't see keep their place at the end.
+                        model.tabOrder = AppTab.normalized(order)
                         dismiss()
                     }
                     .fontWeight(.semibold)
                 }
             }
-            .onAppear { order = model.tabOrder }
+            .onAppear { order = model.visibleTabs }
         }
     }
 }

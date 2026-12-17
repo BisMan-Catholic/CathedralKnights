@@ -365,6 +365,21 @@ describe("API + Wallet", () => {
     }
   });
 
+  it("lets the app use the dashboard's passkeys, so officers can sign in on the Officers tab", async () => {
+    const before = process.env.APP_BUNDLE_ID;
+    process.env.APP_BUNDLE_ID = "org.example.cathedralknights";
+    initConfig(process.env);
+    try {
+      const aasa = await (await app.request("/.well-known/apple-app-site-association")).json();
+      expect(aasa.webcredentials).toEqual({ apps: ["TEAMID0000.org.example.cathedralknights"] });
+      expect(aasa.applinks.details[0].appIDs).toEqual(["TEAMID0000.org.example.cathedralknights"]);
+    } finally {
+      if (before === undefined) delete process.env.APP_BUNDLE_ID;
+      else process.env.APP_BUNDLE_ID = before;
+      initConfig(process.env);
+    }
+  });
+
   it("issues a council card for 3rd degree and both cards for 4th degree", async () => {
     const { token } = await (await verify("1000001", "Sample")).json();
     const one = await app.request("/api/members/passes/all", { headers: { authorization: `Bearer ${token}` } });

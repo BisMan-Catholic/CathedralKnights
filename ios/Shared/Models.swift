@@ -205,8 +205,13 @@ struct MemberProfile: Codable, Hashable, Sendable {
     let passes: [PassKind]
     /// Pays dues automatically. Missing from older servers and from profiles cached before this field existed.
     let recurringDues: Bool?
+    /// A council officer, marked on the roster: the app shows him the Officers tab. Missing from older servers.
+    let officer: Bool?
+    /// His offices, like "Grand Knight, Trustee". Missing from older servers and for members who aren't officers.
+    let officerTitle: String?
 
     var paysRecurringDues: Bool { recurringDues ?? false }
+    var isOfficer: Bool { officer ?? false }
     var isFourthDegree: Bool { degree == 4 && assemblyNumber != nil }
     var degreeTitle: String { ["", "First", "Second", "Third", "Fourth"][safe: degree] ?? "" }
 }

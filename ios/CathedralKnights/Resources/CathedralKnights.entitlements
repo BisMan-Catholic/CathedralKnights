@@ -9,6 +9,8 @@
 		<string>appclips:$(API_HOST)</string>
 		<string>applinks:$(API_LEGACY_HOST)</string>
 		<string>appclips:$(API_LEGACY_HOST)</string>
+		<string>webcredentials:$(API_HOST)</string>
+		<string>webcredentials:$(API_LEGACY_HOST)</string>
 	</array>
 	<key>com.apple.security.application-groups</key>
 	<array><string>$(APP_GROUP_ID)</string></array>
