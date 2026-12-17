@@ -75,6 +75,7 @@ export const ROSTER_COLUMNS = [
 
 const RECURRING_YES = ["yes", "y", "true", "1"];
 const RECURRING_NO = ["no", "n", "false", "0", ""];
+const YES_OR_NO = new Set([...RECURRING_YES, ...RECURRING_NO]);
 
 /** "09-24-2023" (the extract's MM-DD-YYYY), "9/24/2023" or "2023-09-24" → "2023-09-24". Blank → "". Anything else → undefined. */
 export function parseRosterDate(text: string): string | undefined {
@@ -152,7 +153,12 @@ export function parseRoster(text: string): RosterParseResult {
   }
   if (errors.length) return { members: [], errors };
 
-  const get = (r: string[], name: string) => (idx(name) >= 0 ? (r[idx(name)] ?? "").trim() : "");
+  // Column positions are looked up once, not for every field of every row.
+  const at = new Map(header.map((h, i) => [h, i] as const).reverse());
+  const get = (r: string[], name: string) => {
+    const i = at.get(name);
+    return i === undefined ? "" : (r[i] ?? "").trim();
+  };
   const seen = new Set<string>();
   const members: Member[] = [];
   rows.slice(1).forEach((r, i) => {
@@ -172,13 +178,13 @@ export function parseRoster(text: string): RosterParseResult {
     if (![1, 2, 3, 4].includes(degree)) errors.push(`line ${line}: degree must be 1, 2, 3 or 4`);
     if (!Number.isInteger(paid) || paid < 2000 || paid > 2100) errors.push(`line ${line}: dues_paid_through must be a year like 2026`);
     if (!["active", "inactive"].includes(status)) errors.push(`line ${line}: status must be active or inactive`);
-    if (![...RECURRING_YES, ...RECURRING_NO].includes(recurring)) errors.push(`line ${line}: recurring_dues must be yes or no (or blank for no)`);
-    if (![...RECURRING_YES, ...RECURRING_NO].includes(guest)) errors.push(`line ${line}: guest must be yes or no (or blank for no)`);
+    if (!YES_OR_NO.has(recurring)) errors.push(`line ${line}: recurring_dues must be yes or no (or blank for no)`);
+    if (!YES_OR_NO.has(guest)) errors.push(`line ${line}: guest must be yes or no (or blank for no)`);
     const councilNumber = get(r, "council_number") || config.council.number;
     if (RECURRING_YES.includes(guest) && councilNumber === config.council.number) {
       errors.push(`line ${line}: a guest needs his own council's number, not ${config.council.number}`);
     }
-    if (![...RECURRING_YES, ...RECURRING_NO].includes(officer)) errors.push(`line ${line}: officer must be yes or no (or blank for no)`);
+    if (!YES_OR_NO.has(officer)) errors.push(`line ${line}: officer must be yes or no (or blank for no)`);
     if (RECURRING_YES.includes(officer) && !officerTitle) errors.push(`line ${line}: an officer needs at least one office in officer_title, like Grand Knight`);
     if (RECURRING_YES.includes(officer) && RECURRING_YES.includes(guest)) errors.push(`line ${line}: a guest from another council can't be an officer here`);
     const titles = splitOffices(officerTitle);
@@ -477,6 +483,8 @@ export interface SaveOptions {
   deactivateMissing?: boolean;
   /** Extra statements to run in the same transaction, like removing a pending member. */
   also?: Statement[];
+  /** The roster as the caller just read it in this request, so it isn't read and built again. */
+  current?: Member[];
 }
 
 /**
@@ -485,7 +493,7 @@ export interface SaveOptions {
  * inactive, which voids his cards.
  */
 export async function saveMembers(db: DB, members: Member[], opts: SaveOptions): Promise<SyncResult> {
-  const existing = new Map((await listMembers(db)).map((m) => [m.memberNumber, m]));
+  const existing = new Map((opts.current ?? (await listMembers(db))).map((m) => [m.memberNumber, m]));
   const result: SyncResult = { added: 0, updated: 0, removed: 0, changed: [] };
   const ts = now();
   const stmts: Statement[] = [];
