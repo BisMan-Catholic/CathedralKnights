@@ -62,6 +62,10 @@ export function webRoutes(db: DB, googleFetch?: FetchFn) {
       (cathedralknights.church/resources). That page includes videos, radio and news from other sites, such as YouTube, which see your
       device's internet address as any website does. The app sends them nothing about you, and keeps none of their cookies or site data
       after it quits. Links to other sites open in Safari.</p>
+      <p><strong>Officers tab.</strong> Members the roster marks as Council officers see an Officers tab in the app, which opens
+      the officers' dashboard on our server. Signing in there needs the officer's own dashboard account, with its password and passkey
+      or code; signing in to the app doesn't open it. Like a browser, the app keeps the dashboard's sign-in on the device until the
+      dashboard signs the officer out after being left idle.</p>
       <h2>What we don't do</h2>
       <p>No advertising, no tracking across apps or websites, no analytics, and we never sell or rent your information.</p>
       <h2>Who sees it and where it's kept</h2>
@@ -109,6 +113,8 @@ export function webRoutes(db: DB, googleFetch?: FetchFn) {
     return c.json({
       applinks: { details: app ? [{ appIDs: [app], components: [{ "/": "/card*" }, { "/": "/messages*" }, { "/": "/events*" }] }] : [] },
       appclips: { apps: clip ? [clip] : [] },
+      // Lets officers use their dashboard passkey in the app's Officers tab.
+      webcredentials: { apps: app ? [app] : [] },
     });
   });
 
