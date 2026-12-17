@@ -1,8 +1,8 @@
 import Messages
 import UIKit
 
-/// Grid of Cathedral Knights stickers: council art from the asset catalog, a Knight of Wine
-/// logo, and generated symbol badges in navy, gold, and red for faith, events, and fellowship.
+/// Grid of Cathedral Knights stickers: council art from the asset catalog, Knight of Wine
+/// logos (original and light), and generated symbol badges in navy, gold, and red.
 final class StickerBrowserViewController: MSStickerBrowserViewController {
     private lazy var stickers: [MSSticker] = Self.buildStickers()
 
@@ -42,19 +42,16 @@ final class StickerBrowserViewController: MSStickerBrowserViewController {
         let white = UIColor.white
 
         return [
-            // Faith
             SymbolItem(symbol: "cross.fill", description: "Cross", background: navy, foreground: gold),
             SymbolItem(symbol: "hands.sparkles.fill", description: "Prayer", background: navy, foreground: white),
             SymbolItem(symbol: "heart.fill", description: "Charity", background: red, foreground: white),
             SymbolItem(symbol: "book.closed.fill", description: "Scripture", background: navy, foreground: gold),
             SymbolItem(symbol: "flame.fill", description: "Holy Spirit", background: red, foreground: gold),
-            // Council life
             SymbolItem(symbol: "calendar", description: "Meeting", background: navy, foreground: white),
             SymbolItem(symbol: "bell.fill", description: "Reminder", background: gold, foreground: navy),
             SymbolItem(symbol: "megaphone.fill", description: "Announcement", background: red, foreground: white),
             SymbolItem(symbol: "person.3.fill", description: "Brotherhood", background: navy, foreground: gold),
             SymbolItem(symbol: "hands.clap.fill", description: "Well done", background: gold, foreground: navy),
-            // Service & unity
             SymbolItem(symbol: "shield.fill", description: "Unity", background: navy, foreground: gold),
             SymbolItem(symbol: "flag.fill", description: "Patriotism", background: red, foreground: white),
             SymbolItem(symbol: "star.fill", description: "Star", background: gold, foreground: navy),
@@ -63,7 +60,6 @@ final class StickerBrowserViewController: MSStickerBrowserViewController {
             SymbolItem(symbol: "hand.raised.fill", description: "Volunteer", background: navy, foreground: gold),
             SymbolItem(symbol: "figure.2.and.child.holdinghands", description: "Family", background: red, foreground: white),
             SymbolItem(symbol: "heart.text.square.fill", description: "Rosary", background: navy, foreground: gold),
-            // Knight of Wine (wine glass — companion to the logo sticker)
             SymbolItem(symbol: "wineglass.fill", description: "Knight of Wine", background: red, foreground: gold),
         ]
     }()
@@ -79,6 +75,11 @@ final class StickerBrowserViewController: MSStickerBrowserViewController {
         }
         if let data = BundledStickerImage.knightOfWinePNG,
            let sticker = writeSticker(data: data, fileName: "KnightOfWine.png", description: "Knight of Wine") {
+            result.append(sticker)
+        }
+        if let data = BundledStickerImage.knightOfWineLightPNG,
+           let sticker = writeSticker(data: data, fileName: "KnightOfWineLight.png",
+                                       description: "Knight of Wine (light)") {
             result.append(sticker)
         }
         for item in symbolItems {
@@ -98,7 +99,7 @@ final class StickerBrowserViewController: MSStickerBrowserViewController {
     private static func stickerFromSymbol(_ item: SymbolItem) -> MSSticker? {
         let size: CGFloat = 300
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
-        let image = renderer.image { ctx in
+        let image = renderer.image { _ in
             let rect = CGRect(x: 0, y: 0, width: size, height: size)
             let path = UIBezierPath(roundedRect: rect, cornerRadius: size * 0.22)
             item.background.setFill()
