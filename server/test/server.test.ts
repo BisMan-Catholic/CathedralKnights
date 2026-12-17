@@ -1112,6 +1112,56 @@ describe("API + Wallet", () => {
       expect(badPage).not.toContain("/apply");
     });
 
+    it("reads the billing extract, where Dues Paid Through is a full date", async () => {
+      const { cookie: admin } = await officer();
+      const billing = [
+        "Membership Number,Prefix,First Name,Middle Name,Last Name,Suffix,Billing Status,Member Class,Assembly Number,Dues Paid Through,Dues Assessment Balance",
+        "1000001,Mr.,John,Q,Sample,,Active,R,0000,12-31-2027,0.00",
+        "1000003,Mr.,Pat,,O'Testing,,Active,L,,12/31/2026,0.00",
+      ].join("\n");
+      const up = await upload(admin, billing, "billing.csv");
+      const preview = await (await app.request(up.headers.get("location")!, { headers: { cookie: admin } })).text();
+      expect(preview).not.toContain("must be a year");
+      expect(preview).not.toContain("Mr. John");
+      expect((await post(`${up.headers.get("location")!}/apply`, admin)).status).toBe(303);
+      expect(await getMember(db, "1000001")).toMatchObject({ duesPaidThrough: 2027, clergyTitle: "" });
+      expect(await getMember(db, "1000003")).toMatchObject({ duesPaidThrough: 2026, memberClass: "L" });
+    });
+
+    it("builds no new date formatters on a repeat visit to the Overview, which kept it over the Worker's CPU limit", async () => {
+      const { cookie } = await officer();
+      await app.request("/admin", { headers: { cookie } });
+      const Real = Intl.DateTimeFormat;
+      let built = 0;
+      const Counting = function (this: unknown, ...args: ConstructorParameters<typeof Intl.DateTimeFormat>) { built++; return new Real(...args); } as unknown as typeof Intl.DateTimeFormat;
+      Counting.supportedLocalesOf = Real.supportedLocalesOf;
+      Intl.DateTimeFormat = Counting;
+      try {
+        expect((await app.request("/admin", { headers: { cookie } })).status).toBe(200);
+      } finally {
+        Intl.DateTimeFormat = Real;
+      }
+      expect(built).toBe(0);
+    });
+
+    it("flags Honorary Life members who aren't paid through this year", async () => {
+      const { cookie } = await officer();
+      const pj = (await getMember(db, "1000003"))!; // paid through 2025
+      expect((await post("/admin/roster/1000003", cookie, { ...memberToRow(pj), member_class: "L" })).status).toBe(303);
+      const list = await (await app.request("/admin/roster", { headers: { cookie } })).text();
+      expect(list.match(/Check Honorary Life/g)).toHaveLength(1);
+      const filtered = await (await app.request("/admin/roster?group=honorary-life", { headers: { cookie } })).text();
+      expect(filtered).toContain("O&#39;Testing");
+      expect(filtered).not.toContain(">1000001<");
+      expect(await (await app.request("/admin/roster/1000003", { headers: { cookie } })).text()).toContain("not 2026. Check with the billing office");
+      expect(await (await app.request("/admin", { headers: { cookie } })).text()).toContain("1 Honorary Life member isn't paid through 2026");
+
+      // Paid through this year, the flag goes away.
+      expect((await post("/admin/roster/1000003", cookie, { ...memberToRow(pj), member_class: "L", dues_paid_through: "2026" })).status).toBe(303);
+      expect(await (await app.request("/admin/roster", { headers: { cookie } })).text()).not.toContain("Check Honorary Life");
+      expect(await (await app.request("/admin", { headers: { cookie } })).text()).not.toContain("Honorary Life member");
+    });
+
     it("saves nightly backups, keeps 90 days and restores one through the preview", async () => {
       const files = new Map<string, string>();
       const store: BackupStore = {
@@ -1395,10 +1445,15 @@ describe("API + Wallet", () => {
       expect(google.validTimeInterval).toBeUndefined();
       expect(google.linksModuleData.uris.map((u: { id: string }) => u.id)).toEqual(["verify"]);
 
-      // A 4th degree guest gets only the council card, and the app hears he's a guest.
+      // A 4th degree guest also gets the Assembly card, with his assembly's number, and the app hears he's a guest.
+      const assemblyApple = buildPassJson(guest, "assembly", { serial: "s-2", auth_token: "t-2" }) as Record<string, any>;
+      expect(assemblyApple.generic.secondaryFields.map((f: { value: string }) => f.value)).toEqual(["1000002", guest.assemblyNumber]);
+      expect(assemblyApple.generic.auxiliaryFields).toEqual([{ key: "status", label: "STATUS", value: "Active" }]);
+      expect(assemblyApple.expirationDate).toBeUndefined();
+      expect((buildGoogleObject(guest, "assembly", "s-2") as Record<string, any>).textModulesData[1]).toEqual({ id: "row2right", header: "ASSEMBLY NO", body: guest.assemblyNumber });
       const { token } = await (await verify("1000002", "Example")).json();
       const me = await (await app.request("/api/members/me", { headers: { authorization: `Bearer ${token}` } })).json();
-      expect(me.member).toMatchObject({ guest: true, duesCurrent: true, passes: ["council"], councilNumber: "2222" });
+      expect(me.member).toMatchObject({ guest: true, duesCurrent: true, passes: ["council", "assembly"], councilNumber: "2222" });
       expect(me.duesMessage).toBeNull();
       const serial = (await db.get<{ serial: string }>("SELECT serial FROM passes WHERE member_number = '1000002' AND kind = 'council'"))!.serial;
       const check = await (await app.request(`/v/${serial}`)).text();

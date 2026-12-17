@@ -49,6 +49,17 @@ function cleanDegree(s: string): string {
   return word ? DEGREE_WORDS[word[1]] : s.trim();
 }
 
+/**
+ * The year dues are paid through. The billing extract gives the last day of that year ("12-31-2026"), the member
+ * export and roster.csv just the year.
+ */
+function paidThroughYear(s: string): string {
+  const t = s.trim();
+  const us = t.match(/^\d{1,2}[-/]\d{1,2}[-/](\d{4})$/);
+  const iso = t.match(/^(\d{4})-\d{1,2}-\d{1,2}$/);
+  return us?.[1] ?? iso?.[1] ?? t;
+}
+
 /** A roster file read into rows that hold only the columns the file has. */
 export interface ImportFile {
   rows: Partial<RosterRow>[];
@@ -78,6 +89,7 @@ export function readImportFile(text: string): ImportFile {
       if (col === "member_number") v = v.replace(/[\s-]/g, "");
       if (col === "middle_initial") v = v.replace(/\.$/, "").slice(0, 1);
       if (col === "degree") v = cleanDegree(v);
+      if (col === "dues_paid_through") v = paidThroughYear(v);
       row[col] = v;
     });
     const n = row.member_number ?? "";

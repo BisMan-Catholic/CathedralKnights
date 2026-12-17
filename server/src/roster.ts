@@ -264,9 +264,19 @@ export function officerTitles(m: Member): string[] {
 // ---------- Dues ----------
 
 /** End of Dec 31 of the paid-through year (plus grace days), in the council's time zone. */
+// Every member paid through the same year shares one end date, so each is worked out once (the roster and the
+// Overview ask for it for every member).
+const validUntilCache = new Map<string, number>();
+
 export function cardValidUntil(m: Pick<Member, "duesPaidThrough">): Date {
-  const endOfYear = zonedToUtc(m.duesPaidThrough + 1, 1, 1, 0, 0, 0, config.council.timeZone);
-  return new Date(endOfYear.getTime() + config.dues.graceDays * 86_400_000 - 1000);
+  const key = `${config.council.timeZone}|${config.dues.graceDays}|${m.duesPaidThrough}`;
+  let ms = validUntilCache.get(key);
+  if (ms === undefined) {
+    const endOfYear = zonedToUtc(m.duesPaidThrough + 1, 1, 1, 0, 0, 0, config.council.timeZone);
+    ms = endOfYear.getTime() + config.dues.graceDays * 86_400_000 - 1000;
+    validUntilCache.set(key, ms);
+  }
+  return new Date(ms);
 }
 
 /** Dues are paid for the year. A guest pays his own council, not this one, so he's current while he's active. */
@@ -276,6 +286,11 @@ export function duesCurrent(m: Pick<Member, "active" | "guest" | "duesPaidThroug
 
 export function currentDuesYear(at = new Date()): number {
   return yearIn(at, config.council.timeZone);
+}
+
+/** Honorary Life members should always be paid through the current year; flag one who isn't, so an officer can check with the billing office. */
+export function honoraryLifeNeedsCheck(m: Pick<Member, "active" | "guest" | "memberClass" | "duesPaidThrough">, at = new Date()): boolean {
+  return m.active && !m.guest && m.memberClass === "L" && m.duesPaidThrough !== currentDuesYear(at);
 }
 
 export function displayName(m: Pick<Member, "firstName" | "middleInitial" | "lastName" | "suffix">): string {

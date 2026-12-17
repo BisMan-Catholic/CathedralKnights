@@ -32,8 +32,9 @@ export const DESIGNS: Record<PassKind, { background: string; foreground: string;
   },
 };
 
+/** A Fourth Degree Knight with an assembly number also gets the Assembly card, guests from other councils included. */
 export function passKindsFor(m: Member): PassKind[] {
-  return !m.guest && m.degree === 4 && m.assemblyNumber ? ["council", "assembly"] : ["council"];
+  return m.degree === 4 && m.assemblyNumber ? ["council", "assembly"] : ["council"];
 }
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -144,7 +145,7 @@ export function cardStatus(m: Member, current: boolean): string {
 /**
  * Builds pass.json for a member. Pure apart from config, so it is easy to test.
  * A guest from another council gets a plain card: his name, member number, his own council's number
- * and his status, with nothing about this council's dues, and no expiry (an officer marks him inactive to void it).
+ * (or his assembly's, on the Assembly card) and his status, with nothing about this council's dues, and no expiry (an officer marks him inactive to void it).
  */
 export function buildPassJson(m: Member, kind: PassKind, row: Pick<PassRow, "serial" | "auth_token">): Record<string, unknown> {
   const d = DESIGNS[kind];

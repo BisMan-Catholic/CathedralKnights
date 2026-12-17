@@ -12,6 +12,7 @@ import { safeEq } from "../officers.js";
 import { esc } from "../util/html.js";
 import { type AdminEnv, mountOfficerAuth, officerPage } from "./admin-auth.js";
 import { rosterRoutes } from "./admin-roster.js";
+import { zoneFormatter } from "../util/time.js";
 
 export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch?: FetchFn, backups?: BackupStore) {
   const admin = new Hono<AdminEnv>();
@@ -42,7 +43,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch?: FetchFn, 
   const longDate = (iso: string) =>
     new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" });
   const when = (s: unknown) =>
-    new Date(Number(s) * 1000).toLocaleString("en-US", { timeZone: config.council.timeZone, dateStyle: "medium", timeStyle: "short" });
+    zoneFormatter(config.council.timeZone, { dateStyle: "medium", timeStyle: "short" }).format(new Date(Number(s) * 1000));
   const flash = (c: { req: { query(k: string): string | undefined } }) => (c.req.query("ok") ? `<div class="card ok">${esc(c.req.query("ok"))}</div>` : "");
 
   admin.get("/", async (c) => {
@@ -65,6 +66,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch?: FetchFn, 
           ${stat(a.clergy, "clergy")}
           ${a.guests ? stat(a.guests, a.guests === 1 ? "guest from another council" : "guests from other councils") : ""}
         </div>
+        ${a.honoraryLifeToCheck ? `<p class="bad">${a.honoraryLifeToCheck === 1 ? "1 Honorary Life member isn't" : `${a.honoraryLifeToCheck} Honorary Life members aren't`} paid through ${a.year}. <a href="/admin/roster?group=honorary-life">Check them</a></p>` : ""}
         <p class="muted">${a.lastSync ? `Last changed ${esc(when(a.lastSync))}. ` : ""}Officers add members and record dues on the Roster tab, and cards update right away. <a href="/admin/roster">See the roster</a></p></div>
 
         <div class="card"><h2>Dues</h2><div class="stats">
@@ -76,7 +78,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch?: FetchFn, 
           ${bars([...a.duesStatus, ["Recurring dues", a.recurring]], a.members)}
           ${a.duesByMonth.length ? `<h3>Dues recorded by month</h3>${bars(a.duesByMonth)}
           <h3>Balances paid down by month</h3>${bars(a.paidDownByMonth, undefined, usd)}
-          <p class="muted">From the roster's change history, which starts ${esc(new Date(a.trendSince * 1000).toLocaleDateString("en-US", { timeZone: config.council.timeZone, dateStyle: "medium" }))}. Balance drops count dashboard edits and imports.</p>` : ""}
+          <p class="muted">From the roster's change history, which starts ${esc(zoneFormatter(config.council.timeZone, { dateStyle: "medium" }).format(new Date(a.trendSince * 1000)))}. Balance drops count dashboard edits and imports.</p>` : ""}
           <p class="muted"><a href="/admin/roster">See who owes on the Roster tab</a>, where the Balance filter shows them and Download what's shown saves the list.</p></div>
 
         <div class="card"><h2>Coming up: membership milestones</h2>

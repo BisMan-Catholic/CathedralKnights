@@ -19,6 +19,7 @@ import { newChallenge, PASSKEY_SCRIPT, userHandle, verifyAssertion, verifyRegist
 import { rateLimiter } from "../util/cache.js";
 import { esc, page } from "../util/html.js";
 import { clientIp } from "./api.js";
+import { zoneFormatter } from "../util/time.js";
 
 export type AdminEnv = { Variables: { officer: Officer; sessionHash: string } };
 
@@ -44,7 +45,7 @@ function relyingParty(c: Context) {
   return { rpId: u.hostname, origin: `${isHttps(c) ? "https:" : u.protocol}//${u.host}` };
 }
 const passkeyName = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 40) || "Passkey";
-const shortDate = (s: number) => new Date(s * 1000).toLocaleDateString("en-US", { timeZone: config.council.timeZone, dateStyle: "medium" });
+const shortDate = (s: number) => zoneFormatter(config.council.timeZone, { dateStyle: "medium" }).format(new Date(s * 1000));
 /** Dashboard pages stay out of search, and can be saved to the Home Screen or installed as the Officers web app. */
 const NOINDEX =
   '<meta name="robots" content="noindex"><link rel="manifest" href="/manifest.webmanifest">' +
@@ -485,7 +486,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
   }
 
   async function officersPage(o: Officer, message = "", error = "") {
-    const d = (s: number) => new Date(s * 1000).toLocaleDateString("en-US", { timeZone: config.council.timeZone, dateStyle: "medium" });
+    const d = shortDate;
     const box = (name: string, on: number, label: string) =>
       `<label style="font-weight:400;margin:4px 0"><input type="checkbox" name="${name}" value="1"${on ? " checked" : ""} style="width:auto"> ${label}</label>`;
     const rows = (await listOfficers(db))

@@ -74,7 +74,7 @@ export function buildGoogleObject(m: Member, kind: PassKind, serial: string): Re
     textModulesData: m.guest
       ? [
           { id: "row2left", header: "MEMBER NO", body: m.memberNumber },
-          { id: "row2right", header: d.numberLabel, body: m.councilNumber },
+          { id: "row2right", header: d.numberLabel, body: kind === "assembly" ? m.assemblyNumber : m.councilNumber },
           { id: "row3left", header: "STATUS", body: cardStatus(m, current) },
         ]
       : [

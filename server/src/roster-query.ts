@@ -115,6 +115,10 @@ export function rosterWhere(filters: RosterFilters): { sql: string; args: SqlArg
       conditions.push("active = 1 AND guest = 0 AND dues_paid_through <= ?");
       args.push(duesBehindThrough());
       break;
+    case "honorary-life":
+      conditions.push("active = 1 AND guest = 0 AND member_class = 'L' AND dues_paid_through <> ?");
+      args.push(currentDuesYear());
+      break;
     case "owes":
       conditions.push("active = 1 AND guest = 0 AND COALESCE(dues_assessment_balance, 0) > 0");
       break;
