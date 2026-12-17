@@ -292,8 +292,8 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
   const mayFinish = (c: Context<AdminEnv>, kind: "import" | "restore") => (kind === "restore" ? backupsOnly(c) : importersOnly(c));
 
   /** Saves members, refreshes their cards, and says what happened. */
-  async function save(c: Context<AdminEnv>, members: Member[], action: string, also: Parameters<typeof saveMembers>[2]["also"] = []) {
-    const result = await saveMembers(db, members, { by: byOfficer(c.get("officer")), action, also });
+  async function save(c: Context<AdminEnv>, members: Member[], action: string, also: Parameters<typeof saveMembers>[2]["also"] = [], current?: Member[]) {
+    const result = await saveMembers(db, members, { by: byOfficer(c.get("officer")), action, also, current });
     const cards = await refreshCards(db, apns, googleFetch, result.changed);
     return { ...result, ...cards };
   }
@@ -692,10 +692,11 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
     if (refused) return refused;
     const f = await c.req.parseBody();
     // Compared again now, so an edit made since the preview isn't undone for a member the file doesn't change.
-    const plan = planImport(await listMembers(db), imp.file);
+    const current = await listMembers(db);
+    const plan = planImport(current, imp.file);
     if (plan.errors.length) return c.redirect(`/admin/roster/import/${imp.id}`, 303);
     const inactive = f.deactivate === "1" ? plan.missing.map((m) => ({ ...m, active: false })) : [];
-    const r = await save(c, [...plan.added, ...plan.changed].map((x) => x.member).concat(inactive), imp.kind, [["DELETE FROM roster_imports WHERE id = ?", [imp.id]]]);
+    const r = await save(c, [...plan.added, ...plan.changed].map((x) => x.member).concat(inactive), imp.kind, [["DELETE FROM roster_imports WHERE id = ?", [imp.id]]], current);
     const note = `${imp.kind === "restore" ? "Restored" : "Imported"}: ${plural(r.added, "new member")}, ${plural(r.updated, "change")}${inactive.length ? `, ${inactive.length} marked inactive` : ""}. ${plural(r.changed.length, "card")} updated.`;
     return c.redirect(`/admin/roster?ok=${encodeURIComponent(note)}`, 303);
   });
