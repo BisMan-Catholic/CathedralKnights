@@ -7,7 +7,24 @@ follow [Semantic Versioning](https://semver.org/).
 ## [1.4.0] - Unreleased
 
 ### Added
-- Cathedral Knights stickers in iMessage: the council and assembly emblems, Father McGivney Guild, and a set of faith and council-life badges (prayer, charity, meetings, fellowship, and more). Open Cathedral Knights from the app drawer in any chat to send them
+- **iMessage sticker pack**: Open Cathedral Knights from the app drawer in any Messages conversation to send stickers.
+  - Council & assembly emblems (from Assets)
+  - Ministry / event logos (15 total):
+    - Quarterly Knights Mass
+    - The Foxhole
+    - Mary's Men
+    - The Breach
+    - 1st Wed. Votive Mass for St. Joseph
+    - Reasonable Faith
+    - The Forge
+    - Path to Magnanimity
+    - Men's Movie Night
+    - 4th Sunday of Advent Breakfast
+    - Dads in Prayer
+    - Knight of Wine (original + light aesthetic)
+    - Caramel Rolls for Life
+    - Palm Sunday Breakfast
+  - Faith & council-life SF Symbol badges (Cross, Charity, Scripture, Holy Spirit, Meeting, Reminder, Announcement, Brotherhood, Well done, Unity, Patriotism, Star, Parish, Fellowship, Volunteer, Family, Rosary, Knight of Wine)
 
 ## [1.3.1] - Unreleased
 
