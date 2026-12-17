@@ -74,11 +74,13 @@ export function officerPage(o: Officer, tab: Tab, title: string, body: string): 
   ]
     .map(([key, href, label]) => `<a href="${href}"${key === tab ? ' aria-current="page"' : ""}>${label}</a>`)
     .join("");
+  // The roster and member pages use the whole width of the screen, so every column fits; the rest stay easy to read.
+  const width = tab === "roster" ? "wide full" : "wide";
   return page(
     title,
     `<header class="bar"><div class="brand">${LOGO}<div><small>Council ${esc(config.council.number)} · Officers</small><h1>${esc(title)}</h1></div></div>
     <div class="who"><span>${esc(displayName(o))}</span><form method="post" action="/admin/sign-out"><button type="submit" class="signout">Sign out</button></form></div></header>
-    <nav class="tabs wide">${tabs}</nav><main class="wide">${o.readOnly && tab !== "account" ? READ_ONLY_NOTE + viewOnly(body) : body}</main>`,
+    <nav class="tabs ${width}">${tabs}</nav><main class="${width}">${o.readOnly && tab !== "account" ? READ_ONLY_NOTE + viewOnly(body) : body}</main>`,
     NOINDEX,
   );
 }
