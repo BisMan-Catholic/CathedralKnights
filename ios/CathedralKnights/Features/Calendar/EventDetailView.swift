@@ -45,8 +45,13 @@ struct EventDetailView: View {
                         .textSelection(.enabled)
                         .tint(Theme.navy)
                         .environment(\.openURL, OpenURLAction { url in
-                            safariURL = url
-                            return .handled
+                            // Web pages stay in-app; mailto / tel hand off to Mail and Phone.
+                            let scheme = url.scheme?.lowercased() ?? ""
+                            if scheme == "http" || scheme == "https" {
+                                safariURL = url
+                                return .handled
+                            }
+                            return .systemAction
                         })
                 }
             }
@@ -87,10 +92,11 @@ struct EventDetailView: View {
         Self.linkify(event.description)
     }
 
-    /// Expand `[label](url)` and bare http(s) URLs into tappable attributed links.
+    /// Expand `[label](url)` and bare http(s) / mailto: / tel: URLs into tappable links.
     static func linkify(_ text: String) -> AttributedString {
-        let pattern = #"\[([^\]]+)\]\(\s*(https?://[^)\s]+)\s*\)|https?://[^\s)]+"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else {
+        // Markdown links first (any scheme), then bare http(s) / mailto / tel.
+        let pattern = #"\[([^\]]+)\]\(\s*([a-z][a-z0-9+.-]*:[^)\s]+)\s*\)|(?:https?|mailto|tel):[^\s)]+"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
             return AttributedString(text)
         }
         let ns = text as NSString
