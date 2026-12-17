@@ -147,16 +147,42 @@ const ROSTER_FILTER_SCRIPT = `<script>
 (() => {
   const form = document.getElementById("roster-filters");
   if (!form) return;
+  const KEY = "roster-filter-focus";
+  const typed = (el) => el && el.matches && el.matches("#q, input[data-match]");
 
+  // Put the cursor back in the box that was being typed in before the page reloaded.
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(KEY) || "null");
+    sessionStorage.removeItem(KEY);
+    const field = saved && form.elements.namedItem(saved.name);
+    if (field && typed(field)) {
+      field.focus();
+      const at = Math.min(saved.at, field.value.length);
+      try { field.setSelectionRange(at, at); } catch {}
+    }
+  } catch {}
+
+  // Each reload is a request against the Worker's CPU limit, so wait for a
+  // real pause and skip it when nothing would change.
+  const state = () => new URLSearchParams(new FormData(form)).toString();
+  const loaded = state();
   let timer;
-  const submit = () => form.requestSubmit();
+  const submit = () => { if (state() !== loaded) form.requestSubmit(); };
+
+  form.addEventListener("submit", () => {
+    clearTimeout(timer);
+    const el = document.activeElement;
+    if (typed(el) && form.contains(el)) {
+      let at = el.value.length;
+      try { at = el.selectionStart ?? at; } catch {}
+      try { sessionStorage.setItem(KEY, JSON.stringify({ name: el.name, at })); } catch {}
+    }
+  });
 
   form.addEventListener("input", (event) => {
-    const target = event.target;
-    if (!target.matches("#q, input[data-match]")) return;
-
+    if (!typed(event.target)) return;
     clearTimeout(timer);
-    timer = setTimeout(submit, 350);
+    timer = setTimeout(submit, 600);
   });
 
   form.addEventListener("change", (event) => {
