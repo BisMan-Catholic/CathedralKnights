@@ -4,6 +4,11 @@ All notable changes to Cathedral Knights are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - Unreleased
+
+### Added
+- Cathedral Knights stickers in iMessage: the council and assembly emblems, Father McGivney Guild, and the app icon. Open Cathedral Knights from the app drawer in any chat to send them
+
 ## [1.3.1] - Unreleased
 
 ### Fixed
@@ -53,6 +58,7 @@ First release.
 - Arrange the tabs from Home
 - iPhone and iPad
 
+[1.4.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.4.0
 [1.3.1]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.3.1
 [1.3.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.3.0
 [1.2.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.2.0

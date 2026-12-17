@@ -12,7 +12,7 @@ configFiles:
 settings:
   base:
     SWIFT_VERSION: "5.10"
-    MARKETING_VERSION: "1.3.0"
+    MARKETING_VERSION: "1.4.0"
     CURRENT_PROJECT_VERSION: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 targets:
@@ -37,6 +37,9 @@ targets:
         embed: true
         codeSign: true
       - target: CathedralKnightsWidgets
+        embed: true
+        codeSign: true
+      - target: CathedralKnightsMessages
         embed: true
         codeSign: true
   CathedralKnightsClip:
@@ -72,6 +75,21 @@ targets:
         CODE_SIGN_ENTITLEMENTS: CathedralKnightsWidgets/CathedralKnightsWidgets.entitlements
         INFOPLIST_FILE: CathedralKnightsWidgets/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+  # iMessage stickers: council and assembly emblems, McGivney Guild, and the app icon.
+  CathedralKnightsMessages:
+    type: app-extension.messages
+    platform: iOS
+    sources:
+      - CathedralKnightsMessages
+      - path: CathedralKnights/Resources/Assets.xcassets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).messages
+        PRODUCT_NAME: CathedralKnightsMessages
+        INFOPLIST_FILE: CathedralKnightsMessages/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
   # The Mac app: a native macOS app with the same bundle ID as the iPhone app (one purchase, one App Store
   # record). Same screens and services as the iPhone app; App/ and Features/ keep iPhone-only parts behind
