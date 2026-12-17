@@ -7,7 +7,7 @@ import type { DB } from "./db.js";
 import { memberClassName, memberTypeName } from "./passes/membership.js";
 import { cardName, currentDuesYear, duesCurrent, type Member } from "./roster.js";
 import { esc } from "./util/html.js";
-import { zonedToUtc } from "./util/time.js";
+import { zonedToUtc, zoneFormatter } from "./util/time.js";
 
 export type Counts = [label: string, n: number][];
 
@@ -110,44 +110,33 @@ export async function dashboardStats(db: DB, at = new Date()) {
     .map((m) => (/^\d{4}/.test(m.firstDegreeDate) ? `${Math.floor(Number(m.firstDegreeDate.slice(0, 4)) / 10) * 10}s` : NOT_LISTED))
     .sort((a, b) => (a === NOT_LISTED ? 1 : b === NOT_LISTED ? -1 : a.localeCompare(b)));
 
-  // Tap to Join requests per month for the last 12 months, in the council's time zone.
-  const monthFormatter = new Intl.DateTimeFormat("en-US", {
-    timeZone: config.council.timeZone,
-    month: "short",
-    year: "numeric",
-  });
-  const monthKey = (d: Date) => monthFormatter.format(d);
+  // Tap to Join requests per month for the last 12 months, in the council's time zone. Each month's start is worked
+  // out once, so sorting thousands of history rows into months needs no date formatting per row.
+  const tz = config.council.timeZone;
+  const monthLabel = zoneFormatter(tz, { month: "short", year: "numeric" });
+  const nowParts = zoneFormatter(tz, { year: "numeric", month: "numeric" }).formatToParts(at);
+  const nowYear = Number(nowParts.find((p) => p.type === "year")?.value);
+  const nowMonth = Number(nowParts.find((p) => p.type === "month")?.value);
   const months: string[] = [];
-  for (let k = 11; k >= 0; k--) {
-    const d = new Date(at);
-    d.setUTCDate(15);
-    d.setUTCMonth(d.getUTCMonth() - k);
-    months.push(monthKey(d));
+  const starts: number[] = []; // 13 starts, in seconds: the first shown month's through the month after this one
+  for (let k = 11; k >= -1; k--) {
+    const first = new Date(Date.UTC(nowYear, nowMonth - 1 - k, 1));
+    starts.push(Math.floor(zonedToUtc(first.getUTCFullYear(), first.getUTCMonth() + 1, 1, 0, 0, 0, tz).getTime() / 1000));
+    if (k >= 0) months.push(monthLabel.format(new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), 15, 12))));
   }
-  const monthSet = new Set(months);
-
-  // Start at midnight on the first displayed month in the council's time zone.
-  const firstMonthDate = new Date(at);
-  firstMonthDate.setUTCDate(15);
-  firstMonthDate.setUTCMonth(firstMonthDate.getUTCMonth() - 11);
-
-  const monthParts = new Intl.DateTimeFormat("en-US", {
-    timeZone: config.council.timeZone,
-    year: "numeric",
-    month: "numeric",
-  }).formatToParts(firstMonthDate);
-
-  const chartYear = Number(monthParts.find((p) => p.type === "year")?.value);
-  const chartMonth = Number(monthParts.find((p) => p.type === "month")?.value);
-
-  const since = Math.floor(
-    zonedToUtc(chartYear, chartMonth, 1, 0, 0, 0, config.council.timeZone).getTime() / 1000,
-  );
+  /** The shown month a time (in seconds) falls in, or -1 outside the last 12 months. */
+  const monthIndex = (sec: number) => {
+    if (sec < starts[0] || sec >= starts[12]) return -1;
+    let i = 0;
+    while (sec >= starts[i + 1]) i++;
+    return i;
+  };
+  const since = starts[0];
   const joins = await db.all<{ created_at: number }>(
     "SELECT created_at FROM join_requests WHERE created_at >= ?",
     since,
   );
-  const byMonth = tally(joins.map((j) => monthKey(new Date(j.created_at * 1000))).filter((k) => monthSet.has(k)), months);
+  const byMonth = tally(joins.map((j) => monthIndex(j.created_at)).filter((i) => i >= 0).map((i) => months[i]), months);
   const joinsByMonth: Counts = joins.length ? months.map((k) => [k, byMonth.find(([l]) => l === k)?.[1] ?? 0]) : [];
 
   // Dues behind, by how many years of dues are owed.
@@ -159,14 +148,17 @@ export async function dashboardStats(db: DB, at = new Date()) {
   ];
 
   // Dues recorded and balances paid down per month, from the roster's change history (dashboard edits and imports).
+  // Only changes that touch dues or a balance are read and parsed.
   const changes = await db.all<{ at: number; changes: string }>(
-    "SELECT at, changes FROM roster_changes WHERE at >= ? AND action <> 'sync' ORDER BY at",
+    `SELECT at, changes FROM roster_changes WHERE at >= ? AND action <> 'sync'
+       AND (changes LIKE '%"dues_paid_through"%' OR changes LIKE '%"dues_assessment_balance"%') ORDER BY at`,
     since,
   );
   const duesMonths = new Map<string, number>(), paidDown = new Map<string, number>();
   for (const ch of changes) {
-    const k = monthKey(new Date(ch.at * 1000));
-    if (!monthSet.has(k)) continue;
+    const i = monthIndex(ch.at);
+    if (i < 0) continue;
+    const k = months[i];
     for (const f of JSON.parse(ch.changes) as { field: string; before: string; after: string }[]) {
       if (f.field === "dues_paid_through" && f.before && Number(f.after) > Number(f.before)) duesMonths.set(k, (duesMonths.get(k) ?? 0) + 1);
       if (f.field === "dues_assessment_balance" && f.before !== "") {
@@ -176,7 +168,7 @@ export async function dashboardStats(db: DB, at = new Date()) {
     }
   }
   const firstChange = await count(db, "SELECT MIN(at) AS n FROM roster_changes WHERE action <> 'sync'");
-  const startMonth = firstChange ? months.findIndex((k) => k === monthKey(new Date(firstChange * 1000))) : -1;
+  const startMonth = firstChange ? monthIndex(firstChange) : -1;
   const trendMonths = firstChange ? months.slice(Math.max(startMonth, 0)) : [];
   const duesByMonth: Counts = trendMonths.map((k) => [k, duesMonths.get(k) ?? 0]);
   const paidDownByMonth: [string, number][] = trendMonths.map((k) => [k, Math.round((paidDown.get(k) ?? 0) * 100) / 100]);
@@ -211,6 +203,7 @@ export async function dashboardStats(db: DB, at = new Date()) {
     members: members.length,
     paid,
     behind: members.length - paid,
+    honoraryLifeToCheck: members.filter((m) => m.memberClass === "L" && m.duesPaidThrough !== year).length,
     fourth: members.filter((m) => m.degree === 4).length,
     recurring: members.filter((m) => m.recurringDues).length,
     clergy: members.filter((m) => m.clergyTitle).length,

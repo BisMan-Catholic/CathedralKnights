@@ -1,6 +1,6 @@
 import * as rruleNs from "rrule";
 import { htmlToText } from "../util/html.js";
-import { zonedToUtc } from "../util/time.js";
+import { zonedToUtc, zoneFormatter } from "../util/time.js";
 
 // rrule ships CommonJS for Node and ESM for bundlers; take rrulestr from whichever shape we get.
 type RRuleModule = typeof import("rrule");
@@ -248,7 +248,7 @@ export function expandCalendar(ics: string, opts: ExpandOptions): CalendarEvent[
 
 function utcToWall(d: Date, tz: string): Date {
   const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+    zoneFormatter(tz, { hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
       .formatToParts(d)
       .map((p) => [p.type, p.value]),
   );

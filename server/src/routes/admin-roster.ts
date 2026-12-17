@@ -16,7 +16,7 @@ import { addPending, getPending, listPending, pendingCsv, pendingFromForm, pendi
 import type { ApnsTransport } from "../push/apns.js";
 import type { FetchFn } from "../push/fcm.js";
 import {
-  cardName, currentDuesYear, displayName, duesCurrent, getMember, listMembers, MAX_OFFICES, memberFromRow, memberToRow, OFFICES,
+  cardName, currentDuesYear, displayName, duesCurrent, getMember, honoraryLifeNeedsCheck, listMembers, MAX_OFFICES, memberFromRow, memberToRow, OFFICES,
   officerTitles, rosterCsv, saveMembers, splitOffices, type ChangedBy, type Member, type RosterColumn, type RosterRow,
 } from "../roster.js";
 import { planImport, readImportFile, type ImportFile, type ImportPlan } from "../roster-import.js";
@@ -24,6 +24,7 @@ import { listFilteredRoster, queryRoster, queryRosterOptions, rosterFilters } fr
 import { esc } from "../util/html.js";
 import { CARD_PREVIEW_CSS, cardPreview } from "./card-preview.js";
 import { type AdminEnv, officerPage } from "./admin-auth.js";
+import { zoneFormatter } from "../util/time.js";
 
 const LABELS: Record<string, string> = {
   member_number: "Member number", first_name: "First name", middle_initial: "Middle initial", last_name: "Last name", suffix: "Suffix",
@@ -53,7 +54,7 @@ const byOfficer = (o: Officer): ChangedBy => ({ username: o.username, name: o.na
 
 /** The year the Record dues button records: this year, or next year from October on (when next year's dues come in). */
 export function duesYearToRecord(at = new Date()): number {
-  const month = Number(new Intl.DateTimeFormat("en-US", { timeZone: config.council.timeZone, month: "numeric" }).format(at));
+  const month = Number(zoneFormatter(config.council.timeZone, { month: "numeric" }).format(at));
   return currentDuesYear(at) + (month >= 10 ? 1 : 0);
 }
 
@@ -222,7 +223,7 @@ const errorCard = (errors: string[]) =>
 
 export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport, googleFetch?: FetchFn, backups?: BackupStore) {
   const when = (s: unknown) =>
-    new Date(Number(s) * 1000).toLocaleString("en-US", { timeZone: config.council.timeZone, dateStyle: "medium", timeStyle: "short" });
+    zoneFormatter(config.council.timeZone, { dateStyle: "medium", timeStyle: "short" }).format(new Date(Number(s) * 1000));
   /** Wallet card and app status for one member: what the server knows, never more. */
   const walletCard = (
     m: Member,
@@ -330,7 +331,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
 
       return `<tr data-tags="${tags}">
         <td>${esc(m.memberNumber)}</td>
-        <td><a href="/admin/roster/${esc(m.memberNumber)}"><strong>${esc(cardName(m))}</strong></a>${m.guest ? ` <span class="badge">Guest, Council ${esc(m.councilNumber)}</span>` : ""}${officerTitles(m).map((t) => ` <span class="badge">${esc(t)}</span>`).join("")}</td>
+        <td><a href="/admin/roster/${esc(m.memberNumber)}"><strong>${esc(cardName(m))}</strong></a>${m.guest ? ` <span class="badge">Guest, Council ${esc(m.councilNumber)}</span>` : ""}${officerTitles(m).map((t) => ` <span class="badge">${esc(t)}</span>`).join("")}${honoraryLifeNeedsCheck(m) ? ` <span class="badge warn" title="Honorary Life members should be paid through ${currentDuesYear()}">Check Honorary Life</span>` : ""}</td>
         <td>${m.degree}</td>
         <td>${esc(typeClass)}</td>
         <td>${esc(since)}</td>
@@ -360,6 +361,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
       ["officer", "Officers"],
       ["behind", "Behind on dues"],
       ["owes", "Owes a balance"],
+      ["honorary-life", "Honorary Life not paid through this year"],
       ["fourth", "4th degree"],
       ["recurring", "Recurring dues"],
       ["inactive", "Inactive"],
@@ -759,6 +761,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
       cardName(m),
       `${flash(c)}${errorCard(errors)}
       <div class="card"><p><strong>Member ${esc(m.memberNumber)}</strong> · ${m.active ? "Active" : '<span class="bad">Inactive, card voided</span>'} · ${standing}${officerTitles(m).length ? ` · ${esc(officerTitles(m).join(", "))}` : ""}</p>
+        ${honoraryLifeNeedsCheck(m) ? `<p class="bad">He's Honorary Life, but he's paid through ${m.duesPaidThrough}, not ${currentDuesYear()}. Check with the billing office and update his paid-through year.</p>` : ""}
         ${m.guest ? `<p class="muted">His card shows his own council and that he's a guest of Council ${esc(config.council.number)}. It stays valid until he's marked inactive.</p>` : ""}
         ${!m.guest && m.duesPaidThrough < year ? `<form method="post" action="/admin/roster/${esc(m.memberNumber)}/dues"><input type="hidden" name="year" value="${year}">
           <button>Record ${year} dues</button></form>` : ""}
