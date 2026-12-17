@@ -2,63 +2,39 @@ import Foundation
 
 /// Embedded sticker images (base64 resources in the Messages extension bundle).
 enum BundledStickerImage {
-    /// Quarterly Knights Mass
     static var QuarterlyKnightsMass: Data? { load("QuarterlyKnightsMass") }
-
-    /// The Foxhole
     static var TheFoxhole: Data? { load("TheFoxhole") }
-
-    /// Mary's Men
     static var MarysMen: Data? { load("MarysMen") }
-
-    /// The Breach
     static var TheBreach: Data? { load("TheBreach") }
-
-    /// 1st Wed. Votive Mass for St. Joseph
     static var StJosephMass: Data? { load("StJosephMass") }
-
-    /// Reasonable Faith
     static var ReasonableFaith: Data? { load("ReasonableFaith") }
-
-    /// The Forge
     static var TheForge: Data? { load("TheForge") }
-
-    /// Path to Magnanimity
     static var PathToMagnanimity: Data? { load("PathToMagnanimity") }
-
-    /// Men's Movie Night
     static var MensMovieNight: Data? { load("MensMovieNight") }
-
-    /// 4th Sunday of Advent Breakfast
     static var AdventBreakfast: Data? { load("AdventBreakfast") }
-
-    /// Dads in Prayer
     static var DadsInPrayer: Data? { load("DadsInPrayer") }
-
-    /// Knight of Wine
     static var KnightOfWine: Data? { load("KnightOfWine") }
-
-    /// Knight of Wine (light)
     static var KnightOfWineLight: Data? { load("KnightOfWineLight") }
-
-    /// Caramel Rolls for Life
     static var CaramelRollsForLife: Data? { load("CaramelRollsForLife") }
-
-    /// Palm Sunday Breakfast
     static var PalmSundayBreakfast: Data? { load("PalmSundayBreakfast") }
 
     private static func load(_ resource: String) -> Data? {
-        // Prefer single .b64; fall back to concatenated _a + _b parts for large assets.
-        if let data = decodeSingle(resource) {
+        // Prefer a single .b64 file when present.
+        if let data = decode(resource) {
             return data
         }
-        guard let a = readB64String("\(resource)_a"),
-              let b = readB64String("\(resource)_b") else { return nil }
-        let combined = a + b
+        // Otherwise concatenate _a + _b + _c + _d parts (for large assets).
+        var combined = ""
+        for suffix in ["_a", "_b", "_c", "_d"] {
+            if let part = readB64String(resource + suffix) {
+                combined += part
+            }
+        }
+        guard !combined.isEmpty else { return nil }
         return Data(base64Encoded: combined)
     }
 
-    private static func decodeSingle(_ resource: String) -> Data? {
+    private static func decode(_ resource: String) -> Data? {
         guard let b64 = readB64String(resource) else { return nil }
         return Data(base64Encoded: b64)
     }
