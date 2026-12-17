@@ -10,6 +10,12 @@ follow [Semantic Versioning](https://semver.org/).
 - Cathedral Knights for Mac (macOS 15 or later), included with the iPhone app: the same tabs in a window with a sidebar, Add to Calendar straight into the Mac's Calendar, notifications for officers' announcements, and the council's widgets on the desktop and in Notification Center. Apple Wallet cards stay on the iPhone
 - Officers tab, only for members the roster marks as council officers: the officers' dashboard, signed in with your own officer account and passkey or code, with Download CSV saving to Files
 
+### Changed
+- On iPhone, Arrange Tabs is now under More instead of in Home's Quick links (on iPad it stays in Quick links)
+
+### Fixed
+- Screens under More, such as Officers, no longer show a second navigation bar below More's
+
 ## [1.2.0] - 2026-12-14
 
 ### Added

@@ -10,7 +10,7 @@ struct JoinView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        TabStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     if model.isSignedIn {

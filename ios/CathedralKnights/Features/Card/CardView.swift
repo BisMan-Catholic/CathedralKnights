@@ -9,7 +9,7 @@ struct CardView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        NavigationStack {
+        TabStack {
             Group {
                 if let member = model.member, model.isSignedIn {
                     MemberCardScreen(member: member)

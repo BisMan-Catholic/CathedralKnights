@@ -7,6 +7,8 @@ import SwiftUI
 
 enum AppTab: String, CaseIterable, Hashable, Identifiable {
     case home, calendar, messages, card, dues, mcgivney, resources, join, officers
+    /// Arrange Tabs, listed last under More on iPhone. Not a section of its own, so it's never in a saved order.
+    case arrange
 
     var id: String { rawValue }
 
@@ -21,6 +23,7 @@ enum AppTab: String, CaseIterable, Hashable, Identifiable {
         case .resources: "Resources"
         case .join: "Join"
         case .officers: "Officers"
+        case .arrange: "Arrange Tabs"
         }
     }
 
@@ -35,6 +38,7 @@ enum AppTab: String, CaseIterable, Hashable, Identifiable {
         case .resources: "books.vertical.fill"
         case .join: "hand.wave.fill"
         case .officers: "shield.lefthalf.filled"
+        case .arrange: "square.grid.2x2.fill"
         }
     }
 
@@ -45,13 +49,13 @@ enum AppTab: String, CaseIterable, Hashable, Identifiable {
 
     /// The order a member can rearrange in Arrange Tabs. On iPhone the first four sit in the
     /// tab bar and the rest are under More.
-    static let defaultOrder: [AppTab] = allCases
+    static let defaultOrder: [AppTab] = allCases.filter { $0 != .arrange }
 
     /// Fills in tabs a saved order doesn't know about (added in a later version) and drops duplicates.
     static func normalized(_ order: [AppTab]) -> [AppTab] {
         var seen = Set<AppTab>()
-        let kept = order.filter { seen.insert($0).inserted }
-        return kept + allCases.filter { !seen.contains($0) }
+        let kept = order.filter { $0 != .arrange && seen.insert($0).inserted }
+        return kept + defaultOrder.filter { !seen.contains($0) }
     }
 }
 
@@ -90,7 +94,22 @@ final class AppModel {
     /// The tabs this member sees, in his order. Officers shows only for officers, and goes away when he signs out.
     var visibleTabs: [AppTab] {
         let shownTo = isSignedIn ? self.member : nil
-        return AppTab.normalized(tabOrder).filter { $0.isShown(to: shownTo) }
+        return AppTab.normalized(tabOrder).filter { $0.isShown(to: shownTo) } + (Self.isPhone ? [.arrange] : [])
+    }
+
+    /// The tab bar on iPhone has room for four tabs and More; iPad and the Mac show every tab.
+    static var isPhone: Bool {
+        #if os(iOS)
+        UIDevice.current.userInterfaceIdiom == .phone
+        #else
+        false
+        #endif
+    }
+
+    /// Whether iPhone lists this tab under More, which already gives it a navigation bar.
+    func isUnderMore(_ tab: AppTab) -> Bool {
+        let tabs = visibleTabs
+        return Self.isPhone && tabs.count > 5 && (tabs.firstIndex(of: tab) ?? 0) >= 4
     }
 
     var reminderPrefs = ReminderPreferences.load() {

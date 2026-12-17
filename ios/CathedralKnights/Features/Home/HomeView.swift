@@ -78,10 +78,13 @@ struct HomeView: View {
         var id: String { title }
     }
 
-    /// Arranging tabs is for the tab bar on iPhone and iPad; the Mac's sidebar has room for every section.
+    /// Arranging tabs is for iPad's tab bar here. On iPhone it's under More, and the Mac's sidebar has room for every
+    /// section.
     private var arrangeTabs: [QuickLink] {
         #if os(iOS)
-        [.init(title: "Arrange Tabs", symbol: "square.grid.2x2.fill") { model.showTabEditor = true }]
+        UIDevice.current.userInterfaceIdiom == .pad
+            ? [.init(title: "Arrange Tabs", symbol: "square.grid.2x2.fill") { model.showTabEditor = true }]
+            : []
         #else
         []
         #endif

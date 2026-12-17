@@ -15,6 +15,12 @@ struct TabContent: View {
         case .resources: ResourcesView()
         case .join: JoinView()
         case .officers: OfficersView()
+        case .arrange:
+            #if os(iOS)
+            TabOrderEditor(embedded: true)
+            #else
+            EmptyView()
+            #endif
         }
     }
 }
@@ -44,4 +50,24 @@ extension AppModel {
         default: break
         }
     }
+}
+
+/// A tab screen's navigation stack. When iPhone lists the tab under More, the More list already gives it a navigation
+/// bar, and a stack of its own would show a second bar under it, so the screen goes in More's bar instead. Only for
+/// screens that don't push other screens (Home and Calendar keep their own stacks).
+struct TabStack<Content: View>: View {
+    @Environment(\.isUnderMore) private var isUnderMore
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        if isUnderMore {
+            content
+        } else {
+            NavigationStack { content }
+        }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var isUnderMore = false
 }

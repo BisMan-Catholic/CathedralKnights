@@ -58,6 +58,7 @@ struct RootView: View {
         TabView(selection: $model.selectedTab) {
             ForEach(model.visibleTabs) { tab in
                 TabContent(tab: tab)
+                    .environment(\.isUnderMore, model.isUnderMore(tab))
                     .tabItem { Label(tab.title, systemImage: tab.symbol) }
                     .badge(tab == .messages ? model.unreadMessages : 0)
                     .tag(tab)
