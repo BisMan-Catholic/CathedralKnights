@@ -108,7 +108,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch?: FetchFn, 
         <h3>Share of active members</h3>${bars(a.adoption.map(([l, n]) => [`${l} (${a.members ? Math.round((n / a.members) * 100) : 0}%)`, n] as [string, number]), a.members)}
         <p class="muted">Counts only. The server doesn't track visits or who opens what.</p></div>
 
-        <div class="card"><h2>Tap to Join requests</h2>
+        <div class="card span"><h2>Tap to Join requests</h2>
         ${a.joinsByMonth.length ? `<h3>Last 12 months</h3>${bars(a.joinsByMonth)}` : ""}
         <p><a class="btn secondary" href="/admin/join.csv">Download CSV</a></p><table>
         <tr><th>When</th><th>Name</th><th>Contact</th><th>Status</th></tr>${joins

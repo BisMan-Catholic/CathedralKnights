@@ -74,8 +74,9 @@ export function officerPage(o: Officer, tab: Tab, title: string, body: string): 
   ]
     .map(([key, href, label]) => `<a href="${href}"${key === tab ? ' aria-current="page"' : ""}>${label}</a>`)
     .join("");
-  // The roster and member pages use the whole width of the screen, so every column fits; the rest stay easy to read.
-  const width = tab === "roster" ? "wide full" : "wide";
+  // Every tab uses the whole width of the screen. The roster and member pages need it for their columns; the other tabs
+  // set their cards side by side in a grid when the screen is wide enough and stack them when it isn't.
+  const width = tab === "roster" ? "wide full" : "wide full grid";
   return page(
     title,
     `<header class="bar"><div class="brand">${LOGO}<div><small>Council ${esc(config.council.number)} · Officers</small><h1>${esc(title)}</h1></div></div>
@@ -532,7 +533,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
         <p class="muted">Letters, numbers, dots, dashes or underscores. You'll get a temporary password to pass along. At their first sign-in they choose their own password and set up two-step verification.</p>
         <button type="submit">Add officer</button>
       </form></div>
-      <div class="card"><h2>Officers</h2><table>${rows || "<tr><td>No other officers yet.</td></tr>"}</table>
+      <div class="card span"><h2>Officers</h2><table>${rows || "<tr><td>No other officers yet.</td></tr>"}</table>
       <p class="muted"><strong>Admin</strong> gives every permission, including marking members inactive, the waiting list and making other admins. Only an admin can change an admin.
       <strong>Import roster</strong> lets an officer import a roster file on the Roster tab. <strong>Backups</strong> lets them see the nightly backups there, back up now, download a backup and restore one.
       <strong>Manage officers</strong> lets them use this tab for officers who aren't admins: add officers, give new temporary passwords, reset two-step, remove officers and set these permissions.
