@@ -116,11 +116,23 @@ export function unescapeHtml(raw: string): string {
   return html;
 }
 
-/** Turns an HTML fragment into readable plain text: block breaks become newlines, tags go, entities are decoded. */
+/**
+ * Turns an HTML fragment into readable plain text: block breaks become newlines, tags go, entities
+ * are decoded. Anchors become markdown links (`[label](url)`) so the app can make them tappable.
+ */
 export function htmlToText(html: string): string {
   return decodeEntities(
     html
       .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, "")
+      // Keep the link target: eCatholic event descriptions put signup links in <a href="…">text</a>.
+      .replace(/<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, inner: string) => {
+        const label = decodeEntities(inner.replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim();
+        const url = decodeEntities(href).trim();
+        if (!url) return label;
+        if (!label || label === url) return url;
+        // Escape brackets in the label so markdown stays well-formed.
+        return `[${label.replace(/[[\]]/g, "")}](${url})`;
+      })
       .replace(/<br\s*\/?>/gi, "\n")
       .replace(/<\/(p|div|li|h\d|blockquote|tr)>/gi, "\n")
       .replace(/<[^>]*>/g, ""),

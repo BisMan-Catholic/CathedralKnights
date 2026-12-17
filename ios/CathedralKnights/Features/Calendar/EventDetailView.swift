@@ -40,7 +40,12 @@ struct EventDetailView: View {
             }
 
             if !event.description.isEmpty {
-                Section("Details") { Text(event.description).textSelection(.enabled) }
+                Section("Details") {
+                    // Server turns HTML anchors into markdown links; also detect bare URLs.
+                    Text(linkedDescription)
+                        .textSelection(.enabled)
+                        .tint(Theme.navy)
+                }
             }
 
             Section {
@@ -73,6 +78,29 @@ struct EventDetailView: View {
         .sheet(isPresented: $addToCalendar) { AddToCalendarSheet(event: event) { addToCalendar = false }.ignoresSafeArea() }
         #endif
         .safariSheet(item: $safariURL)
+    }
+
+    /// Description text with markdown / bare URLs turned into tappable links.
+    private var linkedDescription: AttributedString {
+        var options = AttributedString.MarkdownParsingOptions()
+        options.interpretedSyntax = .inlineOnlyPreservingWhitespace
+        if let linked = try? AttributedString(markdown: event.description, options: options) {
+            return linked
+        }
+        var plain = AttributedString(event.description)
+        plain.runs.forEach { _ in }
+        // Fallback: detect bare http(s) URLs if markdown parsing fails.
+        if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
+            let ns = event.description as NSString
+            let matches = detector.matches(in: event.description, range: NSRange(location: 0, length: ns.length))
+            for match in matches.reversed() {
+                guard let range = Range(match.range, in: event.description),
+                      let url = match.url,
+                      let attrRange = Range(range, in: plain) else { continue }
+                plain[attrRange].link = url
+            }
+        }
+        return plain
     }
 
     private var when: String {

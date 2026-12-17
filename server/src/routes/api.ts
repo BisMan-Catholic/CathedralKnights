@@ -3,7 +3,7 @@ import { z } from "zod";
 import { zipSync } from "fflate";
 import { config, walletConfigured } from "../config.js";
 import { type DB, now } from "../db.js";
-import { expandCalendar, mergeCalendars, parishEventsUrl, websiteCalendarUrl, type CalendarEvent } from "../feeds/calendar.js";
+import { expandCalendar, mergeCalendars, parishEventsUrl, websiteEventUrl, type CalendarEvent } from "../feeds/calendar.js";
 import { parseNews } from "../feeds/news.js";
 import { JoinSchema, recordJoin } from "../join.js";
 import type { FetchFn } from "../util/google-auth.js";
@@ -109,7 +109,8 @@ export function apiRoutes({ db, fetchText, googleFetch }: Deps) {
       : Promise.resolve([]);
     try {
       const ics = await fetchText(config.feeds.calendar);
-      const council = expandCalendar(ics, { from, to, defaultTimeZone: config.council.timeZone, eventUrl: websiteCalendarUrl(config.council.website) });
+      // Each council event opens its page on the website (/events/{slug}), not the calendar index.
+      const council = expandCalendar(ics, { from, to, defaultTimeZone: config.council.timeZone, eventUrl: websiteEventUrl(config.council.website) });
       const events = mergeCalendars(council, await parish);
       c.header("cache-control", "public, max-age=300");
       return c.json({ generatedAt: new Date().toISOString(), timeZone: config.council.timeZone, events });

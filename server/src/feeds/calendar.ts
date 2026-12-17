@@ -27,7 +27,7 @@ export interface CalendarEvent {
   end: string; // ISO UTC
   allDay: boolean;
   location: string;
-  description: string; // plain text
+  description: string; // plain text (markdown links preserved from HTML anchors)
   url: string | null; // event page on the website
   meetingUrl: string | null; // Google Meet / Zoom / Teams link for "Tap to Join"
   category: EventCategory;
@@ -273,7 +273,25 @@ export function parishEventsUrl(icsUrl: string) {
   return (): string => `${origin}/events`;
 }
 
-/** The feed has no per-event URL, so link occurrences to the website's calendar page. */
+/**
+ * eCatholic event pages use /events/{slug} from the title (lowercase, non-letters become hyphens).
+ * The ICS feed often has no URL property, so we build the same path the website uses.
+ */
+export function websiteEventUrl(website: string) {
+  const base = website.replace(/\/$/, "");
+  return (title: string): string => {
+    const slug = title
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/&/g, " ")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    return slug ? `${base}/events/${slug}` : `${base}/events`;
+  };
+}
+
+/** @deprecated Prefer websiteEventUrl so "View on website" opens the event, not the calendar index. */
 export function websiteCalendarUrl(website: string) {
-  return (): string => `${website.replace(/\/$/, "")}/calendar`;
+  return websiteEventUrl(website);
 }
