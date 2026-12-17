@@ -62,7 +62,7 @@ export function webRoutes(db: DB, googleFetch?: FetchFn) {
       (cathedralknights.church/resources). That page includes videos, radio and news from other sites, such as YouTube, which see your
       device's internet address as any website does. The app sends them nothing about you, and keeps none of their cookies or site data
       after it quits. Links to other sites open in Safari.</p>
-      <p><strong>Officers tab.</strong> Members the roster marks as Council officers see an Officers tab in the iPhone app, which opens
+      <p><strong>Officers tab.</strong> Members the roster marks as Council officers see an Officers tab in the app, which opens
       the officers' dashboard on our server. Signing in there needs the officer's own dashboard account, with its password and passkey
       or code; signing in to the app doesn't open it. Like a browser, the app keeps the dashboard's sign-in on the device until the
       dashboard signs the officer out after being left idle.</p>
