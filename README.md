@@ -8,6 +8,7 @@
   <a href="https://github.com/BisMan-Catholic/CathedralKnights/actions/workflows/build.yml"><img src="https://github.com/BisMan-Catholic/CathedralKnights/actions/workflows/build.yml/badge.svg" alt="Build"></a>
   <a href="https://github.com/BisMan-Catholic/CathedralKnights/actions/workflows/validate.yml"><img src="https://github.com/BisMan-Catholic/CathedralKnights/actions/workflows/validate.yml/badge.svg" alt="Validate"></a>
   <img src="https://img.shields.io/badge/iOS-17%2B-blue" alt="iOS 17+">
+  <img src="https://img.shields.io/badge/macOS-15%2B-blue" alt="macOS 15+">
   <img src="https://img.shields.io/badge/price-free-brightgreen" alt="Free">
 </p>
 
@@ -25,7 +26,9 @@ Members get:
 - **Blessed Michael McGivney**: a tab on the Order's founder, with links to prayers, the Father McGivney Guild and reporting answered prayers
 - **Catholic Resources**: the council website's [Catholic Resources](https://cathedralknights.church/resources) page, with the day's readings, Catholic news, Bishop Barron's reflections, videos and Catholic radio. Links to other sites open in Safari
 - **Tap to Join**: an App Clip that opens from an NFC tag or QR code and takes a prospect straight to the council's registration form, and a *Tap to Join* button that opens the online council meeting while it's on
+- **Officers**: for members the roster marks as council officers, a tab that opens the officers' dashboard. Officers sign in there with their own dashboard account and passkey or code, as in a browser, and *Download CSV* saves to Files
 - **Widgets**: *Next Event* (the next event, the next three, or the week), *Council Message*, *Membership Card* (tap to open it in Apple Wallet) and *Council at a Glance* (upcoming events, the newest message and your dues) on the Home Screen, including the tall extra-large size on iOS 27; on the Lock Screen, *Next Meeting* counts the days to the next council meeting and *Next Event* shows what's next
+- **On the Mac**: the same app in a window with a sidebar, included with the iPhone app. Add to Calendar puts events straight into Calendar, Download CSV on the Officers tab saves to Downloads, and the widgets go on the desktop or in Notification Center. Apple Wallet cards are added from the iPhone
 
 The website stays the source for events and news. The app reads its calendar feed (`/icalendar1.ics`) and news RSS,
 so officers keep posting on eCatholic as usual. The *Resources* tab shows the website's Catholic Resources page itself
@@ -51,7 +54,7 @@ lives in this repo. (It used to be kept in the private repo
 2. Browse the calendar, messages and news right away. To see your membership card and dues, sign in with your member number and last name.
 3. Add your Council card (and Assembly card, for 4th degree) to Apple Wallet from the **Card** tab.
 4. Choose which events to be reminded about, and allow notifications for officers' announcements.
-5. Add the council's widgets to your Home Screen or Lock Screen: touch and hold an empty spot, tap **Edit** › **Add Widget**, and search for Cathedral Knights.
+5. Add the council's widgets to your Home Screen or Lock Screen: touch and hold an empty spot, tap **Edit** › **Add Widget**, and search for Cathedral Knights. On a Mac, Control-click the desktop, choose **Edit Widgets** and search for Cathedral Knights.
 
 Not a Knight yet? Tap **Join** (or scan the council's Tap to Join tag or QR code) to open the council's registration form. A Brother Knight follows up with next steps.
 
@@ -62,6 +65,7 @@ Cathedral Knights has no ads, analytics or tracking. Signing in checks your memb
 ## Requirements
 
 - iPhone or iPad with iOS or iPadOS 17 or later, so older phones in the council still work
+- Mac with macOS 15 or later, for the Mac app
 - A member number, to sign in for the membership card and dues
 
 ## Support
@@ -72,7 +76,7 @@ Found a bug or have an idea? [Open an issue](https://github.com/BisMan-Catholic/
 
 ## Development
 
-The iOS app is in `ios/` and the council server in `server/`. iOS builds, TestFlight uploads, screenshots and App Store submissions use the shared workflows in [BisMan-Catholic/.github](https://github.com/BisMan-Catholic/.github) (with `working-directory: ios`); the server has its own **Server** and **Deploy server** workflows.
+The iOS app and the Mac app (scheme `CathedralKnightsMac`, the same bundle ID, so one App Store record) are in `ios/`, and the council server in `server/`. iOS builds, TestFlight uploads, screenshots and App Store submissions use the shared workflows in [BisMan-Catholic/.github](https://github.com/BisMan-Catholic/.github) (with `working-directory: ios`); the server has its own **Server** and **Deploy server** workflows.
 
 ### How the pieces fit
 
@@ -123,7 +127,8 @@ In Certificates, Identifiers & Profiles:
 1. **App ID** `com.bismancatholic.cathedralknights` with Push Notifications, Associated Domains, Wallet and App Groups.
 2. **App Clip ID** `com.bismancatholic.cathedralknights.Clip`, with Associated Domains.
 3. **Widgets App ID** `com.bismancatholic.cathedralknights.Widgets` and **App Group** `group.com.bismancatholic.cathedralknights`,
-   with the group on both the app and the widgets. The app shares events, messages and the signed-in member's card
+   with the group on both the app and the widgets, for iOS and macOS. Turn on the macOS platform for the app in App Store
+   Connect, so the Mac app uploads to the same record. The app shares events, messages and the signed-in member's card
    details with its widgets there.
 4. **Pass Type ID** `pass.com.bismancatholic.cathedralknights`. Make the key and request on your Mac, upload
    `pass.csr` under the Pass Type ID's **Create Certificate**, then convert what Apple gives back:

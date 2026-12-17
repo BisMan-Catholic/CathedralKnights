@@ -7,7 +7,7 @@ struct DuesView: View {
     @State private var safariURL: URL?
 
     var body: some View {
-        NavigationStack {
+        TabStack {
             List {
                 if let member = model.member, model.isSignedIn {
                     memberSections(member)
@@ -17,7 +17,7 @@ struct DuesView: View {
             }
             .navigationTitle("Dues")
             .refreshable { await model.refreshMember() }
-            .sheet(item: $safariURL) { SafariView(url: $0).ignoresSafeArea() }
+            .safariSheet(item: $safariURL)
         }
     }
 

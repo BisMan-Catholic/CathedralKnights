@@ -6,6 +6,7 @@ struct EventDetailView: View {
     let event: CalendarEvent
     @State private var addToCalendar = false
     @State private var safariURL: URL?
+    @State private var calendarNote: String?
 
     private var pinned: Bool { model.reminderPrefs.pinnedEventUIDs.contains(event.uid) }
 
@@ -52,7 +53,10 @@ struct EventDetailView: View {
                     Text("You get reminders for all \(event.category.title.lowercased()). Change this in Calendar › Reminders.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Button { addToCalendar = true } label: { Label("Add to my calendar", systemImage: "calendar.badge.plus") }
+                Button { addToMyCalendar() } label: { Label("Add to my calendar", systemImage: "calendar.badge.plus") }
+                if let calendarNote {
+                    Text(calendarNote).font(.caption).foregroundStyle(.secondary)
+                }
                 ShareLink(item: event.meetingUrl ?? event.url ?? model.config?.council.website ?? URL(string: "https://cathedralknights.church")!,
                           subject: Text(event.title),
                           message: Text("\(event.title) — \(when)")) {
@@ -64,9 +68,11 @@ struct EventDetailView: View {
             }
         }
         .navigationTitle(event.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitle()
+        #if os(iOS)
         .sheet(isPresented: $addToCalendar) { AddToCalendarSheet(event: event) { addToCalendar = false }.ignoresSafeArea() }
-        .sheet(item: $safariURL) { SafariView(url: $0).ignoresSafeArea() }
+        #endif
+        .safariSheet(item: $safariURL)
     }
 
     private var when: String {
@@ -75,6 +81,21 @@ struct EventDetailView: View {
             return first == last ? first : "\(first) – \(last)"
         }
         return "\(event.start.eventString()) – \(event.end.timeString())"
+    }
+
+    private func addToMyCalendar() {
+        #if os(iOS)
+        addToCalendar = true
+        #else
+        Task {
+            do {
+                try await MacCalendar.add(event)
+                calendarNote = "Added to your calendar."
+            } catch {
+                calendarNote = error.localizedDescription
+            }
+        }
+        #endif
     }
 
     private func openMaps() {

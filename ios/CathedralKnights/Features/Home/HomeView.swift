@@ -51,8 +51,8 @@ struct HomeView: View {
             }
             .refreshable { await model.refreshAll() }
             .navigationDestination(for: CalendarEvent.self) { EventDetailView(event: $0) }
-            .sheet(item: $safariURL) { SafariView(url: $0).ignoresSafeArea() }
-            .toolbar(.hidden, for: .navigationBar)
+            .safariSheet(item: $safariURL)
+            .hiddenNavigationBar()
         }
     }
 
@@ -78,6 +78,18 @@ struct HomeView: View {
         var id: String { title }
     }
 
+    /// Arranging tabs is for iPad's tab bar here. On iPhone it's under More, and the Mac's sidebar has room for every
+    /// section.
+    private var arrangeTabs: [QuickLink] {
+        #if os(iOS)
+        UIDevice.current.userInterfaceIdiom == .pad
+            ? [.init(title: "Arrange Tabs", symbol: "square.grid.2x2.fill") { model.showTabEditor = true }]
+            : []
+        #else
+        []
+        #endif
+    }
+
     private var quickLinks: some View {
         let links = model.config?.links
         let items: [QuickLink] = [
@@ -89,7 +101,7 @@ struct HomeView: View {
             .init(title: "Men's Groups", symbol: "figure.2") { if let u = links?.groups { safariURL = u } },
             .init(title: "Donate", symbol: "heart.fill") { if let u = links?.donate { safariURL = u } },
             .init(title: "Contact Us", symbol: "envelope.fill") { if let u = links?.contact { safariURL = u } },
-            .init(title: "Arrange Tabs", symbol: "square.grid.2x2.fill") { model.showTabEditor = true },
+        ] + arrangeTabs + [
             .init(title: "Privacy Policy", symbol: "hand.raised.square.fill") {
                 safariURL = links?.privacy ?? APIClient.configuredBaseURL.appending(path: "privacy")
             },

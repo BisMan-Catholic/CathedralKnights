@@ -1,15 +1,16 @@
 # Cathedral Knights: notes for Claude and other coding agents
 
 The app of Knights of Columbus Council 6540: an iPhone and iPad app with a
-"Join the Knights" App Clip, plus the council server it talks to. Read this
+"Join the Knights" App Clip, a Mac app, plus the council server it talks to. Read this
 before changing anything.
 
 ## Layout
 
 - `ios/`: the app, built with XcodeGen from `ios/project.yml` (schemes
-  `CathedralKnights`, with the App Clip and unit tests, and `Screenshots`,
-  with the App Store screenshot UI tests, kept apart so Build doesn't need the
-  live server). Every shared workflow runs with `working-directory: ios`;
+  `CathedralKnights`, with the App Clip and unit tests, `CathedralKnightsMac`,
+  the Mac app and its widgets with the same bundle ID, and `Screenshots` and
+  `MacScreenshots`, with the App Store screenshot UI tests, kept apart so Build
+  doesn't need the live server). Every shared workflow runs with `working-directory: ios`;
   `fastlane/` and the docs stay at the top of the repo.
 - `server/`: TypeScript (Hono) API on Cloudflare Workers + D1, in the
   council's Cloudflare account (or Docker with SQLite). Feeds to JSON,
@@ -40,7 +41,11 @@ cd server && npm ci && npm run typecheck && npm test
 ## Conventions
 
 - The app supports iOS 17 and later, not just 27, so older phones in the
-  council still work.
+  council still work. The Mac app needs macOS 15, the first that lets it
+  share the `group.` App Group with its widgets.
+- The Mac app compiles the iPhone app's sources: keep iPhone-only APIs
+  (UIKit, PassKit, Wallet, the share sheet) behind `#if os(iOS)` and use the
+  helpers in `CathedralKnights/Services/Platform.swift`.
 - The website (eCatholic) stays the source for events and news; officers keep
   posting there.
 - Unlike the family apps, this app does send data to a server (the council's).

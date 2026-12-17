@@ -70,7 +70,7 @@ private struct ResourcesPage: View {
 
     var body: some View {
         @Bindable var browser = browser
-        NavigationStack {
+        TabStack {
             ZStack {
                 WebViewContainer(webView: browser.webView)
                 if let error = browser.loadError {
@@ -91,9 +91,9 @@ private struct ResourcesPage: View {
                 }
             }
             .navigationTitle("Catholic Resources")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .leadingBar) {
                     if browser.canGoBack {
                         Button { browser.goBack() } label: {
                             Label("Back", systemImage: "chevron.backward")
@@ -101,7 +101,7 @@ private struct ResourcesPage: View {
                     }
                 }
             }
-            .sheet(item: $browser.safariURL) { SafariView(url: $0).ignoresSafeArea() }
+            .safariSheet(item: $browser.safariURL)
             .task { browser.loadIfNeeded() }
         }
     }
@@ -125,15 +125,19 @@ final class ResourcesBrowser {
         let configuration = WKWebViewConfiguration()
         // No cookies or site data are kept once the app quits.
         configuration.websiteDataStore = .nonPersistent()
-        configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = .all
+        #if os(iOS)
+        configuration.allowsInlineMediaPlayback = true
+        #endif
         webView = WKWebView(frame: .zero, configuration: configuration)
         webView.allowsBackForwardNavigationGestures = true
         webView.navigationDelegate = delegate
         webView.uiDelegate = delegate
+        #if os(iOS)
         let refresh = UIRefreshControl()
         refresh.addTarget(delegate, action: #selector(ResourcesWebDelegate.pulledToRefresh(_:)), for: .valueChanged)
         webView.scrollView.refreshControl = refresh
+        #endif
         delegate.browser = self
     }
 
@@ -149,11 +153,17 @@ final class ResourcesBrowser {
 
     func goBack() { webView.goBack() }
 
+    private func endRefreshing() {
+        #if os(iOS)
+        webView.scrollView.refreshControl?.endRefreshing()
+        #endif
+    }
+
     func handle(_ action: ResourcesLinkPolicy.Action) {
         switch action {
         case .load, .ignore: break
         case let .openInSafari(url): safariURL = url
-        case let .openOutside(url): UIApplication.shared.open(url)
+        case let .openOutside(url): Platform.open(url)
         }
     }
 
@@ -165,11 +175,11 @@ final class ResourcesBrowser {
         hasLoaded = true
         loadError = nil
         pageChanged()
-        webView.scrollView.refreshControl?.endRefreshing()
+        endRefreshing()
     }
 
     fileprivate func failed(_ error: Error) {
-        webView.scrollView.refreshControl?.endRefreshing()
+        endRefreshing()
         pageChanged()
         let nsError = error as NSError
         // A tap that started another load, or a link the tab opened elsewhere, isn't a failure.
@@ -184,9 +194,11 @@ final class ResourcesBrowser {
 private final class ResourcesWebDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
     weak var browser: ResourcesBrowser?
 
+    #if os(iOS)
     @objc func pulledToRefresh(_ sender: UIRefreshControl) {
         browser?.reload()
     }
+    #endif
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
         // A link that opens a new window is handled in createWebViewWith below.
@@ -233,9 +245,19 @@ private final class ResourcesWebDelegate: NSObject, WKNavigationDelegate, WKUIDe
     }
 }
 
-/// Shows the browser's own web view, so it survives SwiftUI redrawing the tab.
-private struct WebViewContainer: UIViewRepresentable {
+/// Shows a web view the caller keeps, so it survives SwiftUI redrawing the tab.
+struct WebViewContainer {
     let webView: WKWebView
+}
+
+#if os(iOS)
+extension WebViewContainer: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView { webView }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
+#else
+extension WebViewContainer: NSViewRepresentable {
+    func makeNSView(context: Context) -> WKWebView { webView }
+    func updateNSView(_ nsView: WKWebView, context: Context) {}
+}
+#endif

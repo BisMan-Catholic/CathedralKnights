@@ -1,3 +1,4 @@
+#if os(iOS)
 import BackgroundTasks
 import SwiftUI
 import UserNotifications
@@ -21,9 +22,9 @@ struct CathedralKnightsApp: App {
                     if !ProcessInfo.processInfo.arguments.contains("-screenshots") { await requestNotifications() }
                     await model.refreshAll()
                 }
-                .onOpenURL(perform: handle)
+                .onOpenURL { model.handleIncoming($0) }
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-                    if let url = activity.webpageURL { handle(url) }
+                    if let url = activity.webpageURL { model.handleIncoming(url) }
                 }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -42,31 +43,6 @@ struct CathedralKnightsApp: App {
         if granted { UIApplication.shared.registerForRemoteNotifications() }
     }
 
-    /// Universal links from cathedralknights.app: /card, /dues, /join, /events, /messages,
-    /// and the widgets' cathedralknights:// links.
-    private func handle(_ url: URL) {
-        if let link = AppLink(url: url) {
-            switch link {
-            case .calendar: model.selectedTab = .calendar
-            case let .messages(id):
-                if let id { model.focusedMessageID = id }
-                model.selectedTab = .messages
-            case .card: model.selectedTab = .card
-            case .wallet: model.openCardInWallet()
-            case .dues: model.selectedTab = .dues
-            }
-            return
-        }
-        switch url.pathComponents.dropFirst().first {
-        case "card": model.selectedTab = .card
-        case "dues": model.selectedTab = .dues
-        case "join": model.selectedTab = .join
-        case "events", "calendar": model.selectedTab = .calendar
-        case "messages": model.selectedTab = .messages
-        default: break
-        }
-    }
-
     nonisolated private static func scheduleBackgroundRefresh() {
         let req = BGAppRefreshTaskRequest(identifier: Self.refreshTaskID)
         req.earliestBeginDate = Date(timeIntervalSinceNow: 6 * 3600)
@@ -80,8 +56,9 @@ struct RootView: View {
     var body: some View {
         @Bindable var model = model
         TabView(selection: $model.selectedTab) {
-            ForEach(model.tabOrder) { tab in
-                content(for: tab)
+            ForEach(model.visibleTabs) { tab in
+                TabContent(tab: tab)
+                    .environment(\.isUnderMore, model.isUnderMore(tab))
                     .tabItem { Label(tab.title, systemImage: tab.symbol) }
                     .badge(tab == .messages ? model.unreadMessages : 0)
                     .tag(tab)
@@ -89,18 +66,5 @@ struct RootView: View {
         }
         .sheet(isPresented: $model.showTabEditor) { TabOrderEditor() }
     }
-
-    @ViewBuilder
-    private func content(for tab: AppTab) -> some View {
-        switch tab {
-        case .home: HomeView()
-        case .calendar: CalendarView()
-        case .messages: MessagesView()
-        case .card: CardView()
-        case .dues: DuesView()
-        case .mcgivney: McGivneyView()
-        case .resources: ResourcesView()
-        case .join: JoinView()
-        }
-    }
 }
+#endif

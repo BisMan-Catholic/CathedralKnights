@@ -38,12 +38,12 @@ struct CalendarView: View {
                     }
                 }
             }
-            .listStyle(.insetGrouped)
+            .groupedListStyle()
             .navigationTitle("Calendar")
             .navigationDestination(for: CalendarEvent.self) { EventDetailView(event: $0) }
             .refreshable { await model.refreshAll() }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .leadingBar) {
                     Menu {
                         Picker("Show", selection: $filter) {
                             Text("All events").tag(EventCategory?.none)
@@ -53,7 +53,7 @@ struct CalendarView: View {
                         Label("Filter", systemImage: filter == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                     }
                 }
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .trailingBar) {
                     Button { showReminderSettings = true } label: { Label("Reminders", systemImage: "bell.badge") }
                     if let sub = model.config?.links.calendarSubscribe {
                         Button { openURL(sub) } label: { Label("Subscribe", systemImage: "calendar.badge.plus") }

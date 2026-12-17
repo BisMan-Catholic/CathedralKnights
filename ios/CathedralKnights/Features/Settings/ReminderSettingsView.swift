@@ -16,7 +16,9 @@ struct ReminderSettingsView: View {
                 if !authorized {
                     Section {
                         Label("Notifications are off for Cathedral Knights.", systemImage: "bell.slash")
-                        Button("Open Settings") { openURL(URL(string: UIApplication.openNotificationSettingsURLString)!) }
+                        Button(Platform.isMac ? "Open System Settings" : "Open Settings") {
+                            if let url = Platform.notificationSettingsURL { openURL(url) }
+                        }
                     }
                 }
                 Section {
@@ -51,7 +53,7 @@ struct ReminderSettingsView: View {
                 }
             }
             .navigationTitle("Reminders")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .task {
                 let s = await UNUserNotificationCenter.current().notificationSettings()

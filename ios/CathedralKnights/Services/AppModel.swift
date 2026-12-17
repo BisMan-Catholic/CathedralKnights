@@ -1,10 +1,14 @@
 import Foundation
 import Observation
+#if os(iOS)
 import PassKit
+#endif
 import SwiftUI
 
 enum AppTab: String, CaseIterable, Hashable, Identifiable {
-    case home, calendar, messages, card, dues, mcgivney, resources, join
+    case home, calendar, messages, card, dues, mcgivney, resources, join, officers
+    /// Arrange Tabs, listed last under More on iPhone. Not a section of its own, so it's never in a saved order.
+    case arrange
 
     var id: String { rawValue }
 
@@ -18,6 +22,8 @@ enum AppTab: String, CaseIterable, Hashable, Identifiable {
         case .mcgivney: "McGivney"
         case .resources: "Resources"
         case .join: "Join"
+        case .officers: "Officers"
+        case .arrange: "Arrange Tabs"
         }
     }
 
@@ -31,18 +37,25 @@ enum AppTab: String, CaseIterable, Hashable, Identifiable {
         case .mcgivney: "cross.fill"
         case .resources: "books.vertical.fill"
         case .join: "hand.wave.fill"
+        case .officers: "shield.lefthalf.filled"
+        case .arrange: "square.grid.2x2.fill"
         }
+    }
+
+    /// Officers is only for a signed-in member the roster marks as an officer.
+    func isShown(to member: MemberProfile?) -> Bool {
+        self != .officers || member?.isOfficer == true
     }
 
     /// The order a member can rearrange in Arrange Tabs. On iPhone the first four sit in the
     /// tab bar and the rest are under More.
-    static let defaultOrder: [AppTab] = allCases
+    static let defaultOrder: [AppTab] = allCases.filter { $0 != .arrange }
 
     /// Fills in tabs a saved order doesn't know about (added in a later version) and drops duplicates.
     static func normalized(_ order: [AppTab]) -> [AppTab] {
         var seen = Set<AppTab>()
-        let kept = order.filter { seen.insert($0).inserted }
-        return kept + allCases.filter { !seen.contains($0) }
+        let kept = order.filter { $0 != .arrange && seen.insert($0).inserted }
+        return kept + defaultOrder.filter { !seen.contains($0) }
     }
 }
 
@@ -77,6 +90,27 @@ final class AppModel {
         return AppTab.normalized(saved)
     }
     var focusedMessageID: Int?
+
+    /// The tabs this member sees, in his order. Officers shows only for officers, and goes away when he signs out.
+    var visibleTabs: [AppTab] {
+        let shownTo = isSignedIn ? self.member : nil
+        return AppTab.normalized(tabOrder).filter { $0.isShown(to: shownTo) } + (Self.isPhone ? [.arrange] : [])
+    }
+
+    /// The tab bar on iPhone has room for four tabs and More; iPad and the Mac show every tab.
+    static var isPhone: Bool {
+        #if os(iOS)
+        UIDevice.current.userInterfaceIdiom == .phone
+        #else
+        false
+        #endif
+    }
+
+    /// Whether iPhone lists this tab under More, which already gives it a navigation bar.
+    func isUnderMore(_ tab: AppTab) -> Bool {
+        let tabs = visibleTabs
+        return Self.isPhone && tabs.count > 5 && (tabs.firstIndex(of: tab) ?? 0) >= 4
+    }
 
     var reminderPrefs = ReminderPreferences.load() {
         didSet {
@@ -186,6 +220,8 @@ final class AppModel {
         Keychain.set(token.map { Data($0.utf8) }, for: "session")
         Keychain.set(member.flatMap { try? APIClient.encoder.encode($0) }, for: "member")
         WidgetSync.publish(member: member)
+        // Signing out, or no longer being marked an officer, takes the Officers tab away.
+        if !selectedTab.isShown(to: token != nil ? member : nil) { selectedTab = .home }
     }
 
     // MARK: Wallet
@@ -194,10 +230,17 @@ final class AppModel {
     /// instead when the card isn't in Wallet yet, so he can add it.
     func openCardInWallet() {
         selectedTab = .card
+        #if os(iOS)
         let passes = walletPasses()
         let council = passes.first { !$0.localizedDescription.localizedCaseInsensitiveContains("Fourth Degree") } ?? passes.first
-        if let url = council?.passURL { UIApplication.shared.open(url) }
+        if let url = council?.passURL { Platform.open(url) }
+        #endif
     }
+
+    #if os(macOS)
+    /// The Mac has no Apple Wallet: cards are added from the app on iPhone.
+    func refreshWalletCards(force: Bool = false) async {}
+    #else
 
     /// Passes for this council already in the member's Wallet.
     func walletPasses() -> [PKPass] {
@@ -234,4 +277,5 @@ final class AppModel {
         }
         return out
     }
+    #endif
 }

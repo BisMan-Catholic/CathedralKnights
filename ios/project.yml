@@ -3,6 +3,8 @@ options:
   bundleIdPrefix: com.bismancatholic
   deploymentTarget:
     iOS: "17.0"
+    # macOS 15 lets the Mac app and its widgets share the iPhone's group. App Group.
+    macOS: "15.0"
   createIntermediateGroups: true
 configFiles:
   Debug: Config/Base.xcconfig
@@ -10,7 +12,7 @@ configFiles:
 settings:
   base:
     SWIFT_VERSION: "5.10"
-    MARKETING_VERSION: "1.2.0"
+    MARKETING_VERSION: "1.3.0"
     CURRENT_PROJECT_VERSION: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 targets:
@@ -71,6 +73,59 @@ targets:
         INFOPLIST_FILE: CathedralKnightsWidgets/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+  # The Mac app: a native macOS app with the same bundle ID as the iPhone app (one purchase, one App Store
+  # record). Same screens and services as the iPhone app; App/ and Features/ keep iPhone-only parts behind
+  # #if os(iOS).
+  CathedralKnightsMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: CathedralKnights
+        excludes:
+          - Resources/Info.plist
+          - Resources/*.entitlements
+      - Shared
+      - WidgetShared
+      - CathedralKnightsMac
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
+        PRODUCT_NAME: Cathedral Knights
+        # The Screenshots workflow sets MAC_APP_ENTITLEMENTS to CathedralKnightsMac/Screenshots.entitlements, which
+        # an ad hoc signed build can launch with. Only this target uses it, so the widgets and tests keep their own.
+        MAC_APP_ENTITLEMENTS: CathedralKnightsMac/CathedralKnightsMac.entitlements
+        CODE_SIGN_ENTITLEMENTS: $(MAC_APP_ENTITLEMENTS)
+        INFOPLIST_FILE: CathedralKnightsMac/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        COMBINE_HIDPI_IMAGES: YES
+        ENABLE_HARDENED_RUNTIME: YES
+    dependencies:
+      - target: CathedralKnightsMacWidgets
+        embed: true
+        codeSign: true
+  # Desktop and Notification Center widgets on the Mac, built from the iPhone widgets' code.
+  CathedralKnightsMacWidgets:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: CathedralKnightsWidgets
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+      - WidgetShared
+      - path: Shared/Models.swift
+      - path: Shared/APIClient.swift
+      - path: Shared/Theme.swift
+      - path: CathedralKnights/Resources/Assets.xcassets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).Widgets
+        PRODUCT_NAME: CathedralKnightsWidgets
+        CODE_SIGN_ENTITLEMENTS: CathedralKnightsMacWidgets/CathedralKnightsMacWidgets.entitlements
+        INFOPLIST_FILE: CathedralKnightsMacWidgets/Info.plist
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ENABLE_HARDENED_RUNTIME: YES
   CathedralKnightsUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -82,6 +137,18 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: CathedralKnights
+  # Mac App Store screenshots (MacScreenshots scheme, run by the Screenshots workflow).
+  CathedralKnightsMacUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources: [CathedralKnightsMacUITests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).macuitests
+        TEST_TARGET_NAME: CathedralKnightsMac
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: CathedralKnightsMac
   CathedralKnightsTests:
     type: bundle.unit-test
     platform: iOS
@@ -108,3 +175,18 @@ schemes:
         CathedralKnightsUITests: [test]
     test:
       targets: [CathedralKnightsUITests]
+  # The Mac app and its widgets (built and uploaded by the shared workflows' macOS jobs).
+  CathedralKnightsMac:
+    build:
+      targets:
+        CathedralKnightsMac: all
+    archive:
+      config: Release
+  # Mac App Store screenshots, like Screenshots for iPhone and iPad.
+  MacScreenshots:
+    build:
+      targets:
+        CathedralKnightsMac: all
+        CathedralKnightsMacUITests: [test]
+    test:
+      targets: [CathedralKnightsMacUITests]
