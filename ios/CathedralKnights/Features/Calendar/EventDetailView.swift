@@ -41,10 +41,13 @@ struct EventDetailView: View {
 
             if !event.description.isEmpty {
                 Section("Details") {
-                    // Server turns HTML anchors into markdown links; also detect bare URLs.
                     Text(linkedDescription)
                         .textSelection(.enabled)
                         .tint(Theme.navy)
+                        .environment(\.openURL, OpenURLAction { url in
+                            safariURL = url
+                            return .handled
+                        })
                 }
             }
 
@@ -80,27 +83,53 @@ struct EventDetailView: View {
         .safariSheet(item: $safariURL)
     }
 
-    /// Description text with markdown / bare URLs turned into tappable links.
     private var linkedDescription: AttributedString {
-        var options = AttributedString.MarkdownParsingOptions()
-        options.interpretedSyntax = .inlineOnlyPreservingWhitespace
-        if let linked = try? AttributedString(markdown: event.description, options: options) {
-            return linked
+        Self.linkify(event.description)
+    }
+
+    /// Expand `[label](url)` and bare http(s) URLs into tappable attributed links.
+    static func linkify(_ text: String) -> AttributedString {
+        let pattern = #"\[([^\]]+)\]\(\s*(https?://[^)\s]+)\s*\)|https?://[^\s)]+"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else {
+            return AttributedString(text)
         }
-        var plain = AttributedString(event.description)
-        plain.runs.forEach { _ in }
-        // Fallback: detect bare http(s) URLs if markdown parsing fails.
-        if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
-            let ns = event.description as NSString
-            let matches = detector.matches(in: event.description, range: NSRange(location: 0, length: ns.length))
-            for match in matches.reversed() {
-                guard let range = Range(match.range, in: event.description),
-                      let url = match.url,
-                      let attrRange = Range(range, in: plain) else { continue }
-                plain[attrRange].link = url
+        let ns = text as NSString
+        let full = NSRange(location: 0, length: ns.length)
+        var result = AttributedString()
+        var cursor = 0
+
+        for match in regex.matches(in: text, range: full) {
+            if match.range.location > cursor {
+                result.append(AttributedString(ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor))))
             }
+
+            if match.numberOfRanges >= 3,
+               match.range(at: 1).location != NSNotFound,
+               match.range(at: 2).location != NSNotFound {
+                let label = ns.substring(with: match.range(at: 1))
+                let urlString = ns.substring(with: match.range(at: 2))
+                result.append(linkRun(label, urlString: urlString))
+            } else {
+                let urlString = ns.substring(with: match.range)
+                result.append(linkRun(urlString, urlString: urlString))
+            }
+            cursor = match.range.location + match.range.length
         }
-        return plain
+
+        if cursor < ns.length {
+            result.append(AttributedString(ns.substring(from: cursor)))
+        }
+        return result
+    }
+
+    private static func linkRun(_ label: String, urlString: String) -> AttributedString {
+        var run = AttributedString(label)
+        if let url = URL(string: urlString) {
+            run.link = url
+            run.foregroundColor = Theme.navy
+            run.underlineStyle = .single
+        }
+        return run
     }
 
     private var when: String {
