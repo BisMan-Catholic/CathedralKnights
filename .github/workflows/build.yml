@@ -18,4 +18,8 @@ jobs:
     with:
       # The app (with the App Clip inside) lives in ios/, next to the server.
       working-directory: ios
+      # The iPhone app (with its tests) and the Mac app.
+      targets: |
+        CathedralKnights iOS
+        CathedralKnightsMac macOS
       test: true

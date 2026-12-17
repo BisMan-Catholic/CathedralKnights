@@ -5,7 +5,9 @@ import WidgetKit
 struct CathedralKnightsWidgets: WidgetBundle {
     var body: some Widget {
         NextEventWidget()
-        NextMeetingWidget()
+        #if os(iOS)
+        NextMeetingWidget() // Lock Screen only
+        #endif
         LatestMessageWidget()
         MemberCardWidget()
         CouncilOverviewWidget()
@@ -103,12 +105,16 @@ extension WidgetSnapshot {
 extension WidgetFamily {
     /// The tall extra-large Home Screen size (4 × 6), new in iOS 27. Older systems don't offer it.
     static var portraitSizes: [WidgetFamily] {
+        #if os(iOS)
         if #available(iOS 27.0, *) { return [.systemExtraLargePortrait] }
+        #endif
         return []
     }
 
     var isExtraLargePortrait: Bool {
+        #if os(iOS)
         if #available(iOS 27.0, *) { return self == .systemExtraLargePortrait }
+        #endif
         return false
     }
 }
@@ -118,8 +124,10 @@ extension View {
     func councilBackground(_ family: WidgetFamily, _ color: Color = Theme.navy) -> some View {
         containerBackground(for: .widget) {
             switch family {
+            #if os(iOS)
             case .accessoryCircular: AccessoryWidgetBackground()
             case .accessoryRectangular, .accessoryInline: Color.clear
+            #endif
             default: color
             }
         }

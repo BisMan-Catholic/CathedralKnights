@@ -17,7 +17,7 @@ struct DuesView: View {
             }
             .navigationTitle("Dues")
             .refreshable { await model.refreshMember() }
-            .sheet(item: $safariURL) { SafariView(url: $0).ignoresSafeArea() }
+            .safariSheet(item: $safariURL)
         }
     }
 

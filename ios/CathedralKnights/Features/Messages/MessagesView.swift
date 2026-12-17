@@ -36,7 +36,7 @@ struct MessagesView: View {
                     model.focusedMessageID = nil
                 }
             }
-            .sheet(item: $safariURL) { SafariView(url: $0).ignoresSafeArea() }
+            .safariSheet(item: $safariURL)
         }
     }
 

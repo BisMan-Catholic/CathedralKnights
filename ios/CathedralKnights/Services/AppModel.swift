@@ -1,6 +1,8 @@
 import Foundation
 import Observation
+#if os(iOS)
 import PassKit
+#endif
 import SwiftUI
 
 enum AppTab: String, CaseIterable, Hashable, Identifiable {
@@ -209,10 +211,17 @@ final class AppModel {
     /// instead when the card isn't in Wallet yet, so he can add it.
     func openCardInWallet() {
         selectedTab = .card
+        #if os(iOS)
         let passes = walletPasses()
         let council = passes.first { !$0.localizedDescription.localizedCaseInsensitiveContains("Fourth Degree") } ?? passes.first
-        if let url = council?.passURL { UIApplication.shared.open(url) }
+        if let url = council?.passURL { Platform.open(url) }
+        #endif
     }
+
+    #if os(macOS)
+    /// The Mac has no Apple Wallet: cards are added from the app on iPhone.
+    func refreshWalletCards(force: Bool = false) async {}
+    #else
 
     /// Passes for this council already in the member's Wallet.
     func walletPasses() -> [PKPass] {
@@ -249,4 +258,5 @@ final class AppModel {
         }
         return out
     }
+    #endif
 }

@@ -10,7 +10,16 @@ struct NextEventWidget: Widget {
         }
         .configurationDisplayName("Next Event")
         .description("Council and parish events coming up: the next one, the next three, or the whole week.")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryInline] + WidgetFamily.portraitSizes)
+        .supportedFamilies(Self.families)
+    }
+
+    /// Home Screen sizes everywhere, plus the Lock Screen on iPhone and iPad (the Mac has none).
+    private static var families: [WidgetFamily] {
+        var families: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge]
+        #if os(iOS)
+        families += [.accessoryRectangular, .accessoryInline]
+        #endif
+        return families + WidgetFamily.portraitSizes
     }
 }
 
@@ -31,8 +40,10 @@ struct NextEventView: View {
         case .systemMedium: list(title: "Coming Up", events: Array(upcoming.prefix(3)), empty: "Nothing on the calendar yet")
         case .systemLarge: week(rows: 6)
         case _ where family.isExtraLargePortrait: week(rows: 11)
+        #if os(iOS)
         case .accessoryRectangular: rectangular
         case .accessoryInline: inline
+        #endif
         default: small
         }
     }
@@ -160,6 +171,7 @@ struct NextEventView: View {
     }
 }
 
+#if os(iOS)
 /// Lock Screen circle: days until the next council meeting.
 struct NextMeetingWidget: Widget {
     var body: some WidgetConfiguration {
@@ -208,3 +220,4 @@ struct NextMeetingView: View {
         }
     }
 }
+#endif

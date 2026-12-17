@@ -1,5 +1,7 @@
 import SwiftUI
 
+#if os(iOS)
+
 /// Lets a member drag the tabs into the order they want. On iPhone the first four sit in the tab
 /// bar and the rest go under More; on iPad every tab shows in the order chosen here.
 struct TabOrderEditor: View {
@@ -36,7 +38,7 @@ struct TabOrderEditor: View {
             }
             .environment(\.editMode, .constant(.active))
             .navigationTitle("Arrange Tabs")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -52,3 +54,4 @@ struct TabOrderEditor: View {
         }
     }
 }
+#endif
