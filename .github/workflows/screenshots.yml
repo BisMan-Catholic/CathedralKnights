@@ -1,8 +1,10 @@
 name: Screenshots
 
 # iPhone and iPad screenshots from CathedralKnightsUITests/ScreenshotTests, in
-# the Screenshots scheme (kept out of the main scheme so Build doesn't need the
-# live server). Runs after each TestFlight upload, or by hand from the Actions tab.
+# the Screenshots scheme, and Mac screenshots from CathedralKnightsMacUITests, in
+# the MacScreenshots scheme (both kept out of the main schemes so Build doesn't
+# need the live server). Runs after each TestFlight upload, or by hand from the
+# Actions tab.
 on:
   workflow_call:
     inputs:
@@ -21,6 +23,11 @@ on:
       version:
         description: App Store version to update (blank = MARKETING_VERSION in ios/project.yml)
         required: false
+      only:
+        description: Which platforms
+        type: choice
+        default: all
+        options: [all, iOS, macOS]
       upload:
         description: Upload to App Store Connect (untick to only capture and save them)
         type: boolean
@@ -34,10 +41,14 @@ jobs:
     uses: BisMan-Catholic/.github/.github/workflows/app-screenshots.yml@main
     with:
       version: ${{ inputs.version }}
+      only: ${{ inputs.only }}
       mode: capture
       upload: ${{ inputs.upload }}
       working-directory: ios
       scheme: Screenshots
       ios-tests: CathedralKnightsUITests/ScreenshotTests
       devices: "medium large ipad"
+      mac-scheme: MacScreenshots
+      # Ad hoc signed, the Mac app can only launch without push, associated domains or the App Group.
+      mac-build-settings: MAC_APP_ENTITLEMENTS=CathedralKnightsMac/Screenshots.entitlements
     secrets: inherit
