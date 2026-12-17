@@ -21,6 +21,8 @@ export interface Officer {
   canManageOfficers: boolean;
   /** May see, download and restore the nightly roster backups. */
   canBackups: boolean;
+  /** Sees everything on the dashboard but can't change anything, not even the roster or messages. Never an admin. */
+  readOnly: boolean;
   /** Signed in with a temporary password and must choose their own first. */
   mustChangePassword: boolean;
 }
@@ -81,27 +83,33 @@ interface OfficerRow {
   can_manage_officers: number;
   can_backups: number;
   is_admin: number;
+  read_only: number;
 }
 
 export async function findOfficer(db: DB, username: string): Promise<Officer | undefined> {
   if (username === mainUsername()) {
     if (!(await sharedLoginOn(db))) return undefined;
-    return { username, name: "", main: true, admin: true, mustChangePassword: false, canImport: true, canManageOfficers: true, canBackups: true };
+    return { username, name: "", main: true, admin: true, mustChangePassword: false, canImport: true, canManageOfficers: true, canBackups: true, readOnly: false };
   }
   const r = await db.get<OfficerRow>("SELECT * FROM officers WHERE username = ?", username);
   if (!r) return undefined;
   const admin = !!r.is_admin;
+  const readOnly = !admin && !!r.read_only;
   return {
     username: r.username, name: r.name, main: false, admin, mustChangePassword: !!r.must_change_password,
-    canImport: admin || !!r.can_import, canManageOfficers: admin || !!r.can_manage_officers, canBackups: admin || !!r.can_backups,
+    canImport: admin || (!readOnly && !!r.can_import), canManageOfficers: admin || (!readOnly && !!r.can_manage_officers),
+    canBackups: admin || (!readOnly && !!r.can_backups), readOnly,
   };
 }
 
 /** Sets what an officer (never the shared login) may do beyond seeing the dashboard. */
-export async function setPermissions(db: DB, username: string, p: { admin: boolean; canImport: boolean; canManageOfficers: boolean; canBackups: boolean }) {
+/** Read only clears the others, and an admin is never read only. */
+export async function setPermissions(db: DB, username: string, p: { admin: boolean; canImport: boolean; canManageOfficers: boolean; canBackups: boolean; readOnly?: boolean }) {
+  const readOnly = !p.admin && !!p.readOnly;
+  const extra = (on: boolean) => (on && !readOnly ? 1 : 0);
   await db.run(
-    "UPDATE officers SET is_admin = ?, can_import = ?, can_manage_officers = ?, can_backups = ?, updated_at = ? WHERE username = ?",
-    p.admin ? 1 : 0, p.canImport ? 1 : 0, p.canManageOfficers ? 1 : 0, p.canBackups ? 1 : 0, now(), username,
+    "UPDATE officers SET is_admin = ?, can_import = ?, can_manage_officers = ?, can_backups = ?, read_only = ?, updated_at = ? WHERE username = ?",
+    p.admin ? 1 : 0, extra(p.canImport), extra(p.canManageOfficers), extra(p.canBackups), readOnly ? 1 : 0, now(), username,
   );
 }
 
@@ -161,8 +169,8 @@ export async function checkPassword(db: DB, user: unknown, password: unknown): P
 }
 
 export async function listOfficers(db: DB) {
-  return db.all<{ username: string; name: string; must_change_password: number; two_factor: number; created_at: number; can_import: number; can_manage_officers: number; can_backups: number; is_admin: number }>(
-    `SELECT o.username, o.name, o.must_change_password, o.created_at, o.can_import, o.can_manage_officers, o.can_backups, o.is_admin,
+  return db.all<{ username: string; name: string; must_change_password: number; two_factor: number; created_at: number; can_import: number; can_manage_officers: number; can_backups: number; is_admin: number; read_only: number }>(
+    `SELECT o.username, o.name, o.must_change_password, o.created_at, o.can_import, o.can_manage_officers, o.can_backups, o.is_admin, o.read_only,
        (EXISTS (SELECT 1 FROM officer_two_factor t WHERE t.username = o.username AND t.confirmed = 1)
         OR EXISTS (SELECT 1 FROM officer_passkeys p WHERE p.username = o.username)) AS two_factor
      FROM officers o ORDER BY o.is_admin DESC, o.name COLLATE NOCASE`,

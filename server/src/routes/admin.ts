@@ -132,7 +132,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch?: FetchFn, 
         "messages",
         "Messages",
         `${flash(c)}
-        <div class="card"><h2>Send a council message</h2>
+        ${c.get("officer").readOnly ? "" : `<div class="card"><h2>Send a council message</h2>
         <form method="post" action="/admin/messages">
           <label for="t">Title</label><input id="t" name="title" required maxlength="80">
           <label for="b">Message</label><textarea id="b" name="body" rows="4" required maxlength="2000"></textarea>
@@ -140,7 +140,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch?: FetchFn, 
           <label for="a">From</label><input id="a" name="author" placeholder="Grand Knight" value="${esc(c.get("officer").name)}">
           <label><input type="checkbox" name="push" value="1" checked style="width:auto"> Send a notification to everyone's phone ${appPushConfigured() || androidPushConfigured() ? "" : "<span class='bad'>(push not configured)</span>"}</label>
           <button type="submit">Post message</button>
-        </form></div>
+        </form></div>`}
 
         <div class="card"><h2>Recent messages</h2><table>${msgs
           .map((m) => `<tr><td>${esc(when(m.created_at))}</td><td><strong>${esc(m.title)}</strong><br><span class="muted">${esc(String(m.body).slice(0, 140))}</span></td>
