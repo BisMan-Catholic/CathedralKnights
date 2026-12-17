@@ -18,6 +18,10 @@ jobs:
     with:
       version: ${{ inputs.version }}
       working-directory: ios
+      # The Mac upload is optional until the macOS platform is set up in App Store Connect.
+      targets: |
+        CathedralKnights iOS
+        CathedralKnightsMac macOS optional
     secrets: inherit
 
   screenshots:

@@ -1,6 +1,10 @@
 import SwiftUI
-import UIKit
 import WebKit
+#if os(iOS)
+import UIKit
+#else
+import AppKit
+#endif
 
 /// Officers tab: the council's officer dashboard (the server's /admin), shown only to members the roster marks as
 /// officers.
@@ -38,20 +42,22 @@ struct OfficersView: View {
                 }
             }
             .navigationTitle("Officers")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .leadingBar) {
                     if browser.canGoBack {
                         Button { browser.goBack() } label: { Label("Back", systemImage: "chevron.backward") }
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .trailingBar) {
                     Button { browser.reload() } label: { Label("Reload", systemImage: "arrow.clockwise") }
                 }
             }
+            #if os(iOS)
             .sheet(item: $browser.download) { file in
                 ShareSheet(items: [file.url]).ignoresSafeArea()
             }
+            #endif
             .task { browser.loadIfNeeded() }
         }
     }
@@ -72,7 +78,8 @@ enum OfficersLinkPolicy {
     }
 }
 
-/// A downloaded file, offered with the share sheet so he can save it to Files or send it.
+/// A downloaded file. On iPhone and iPad it's offered with the share sheet so he can save it to Files or send it; on
+/// the Mac it goes to the Downloads folder, as a browser's would, and Finder shows it.
 struct DownloadedFile: Identifiable {
     let url: URL
     var id: URL { url }
@@ -131,7 +138,13 @@ final class OfficersBrowser {
         if !hasLoaded { loadError = error.localizedDescription }
     }
 
-    fileprivate func downloaded(_ url: URL) { download = DownloadedFile(url: url) }
+    fileprivate func downloaded(_ url: URL) {
+        #if os(iOS)
+        download = DownloadedFile(url: url)
+        #else
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+        #endif
+    }
 }
 
 @MainActor
@@ -143,7 +156,7 @@ private final class OfficersWebDelegate: NSObject, WKNavigationDelegate, WKUIDel
         guard let browser, let url = navigationAction.request.url else { return .cancel }
         if OfficersLinkPolicy.staysInTab(url, home: browser.home) { return .allow }
         // Only a link he tapped leaves the app; anything else trying to load another site is ignored.
-        if navigationAction.navigationType == .linkActivated { _ = await UIApplication.shared.open(url) }
+        if navigationAction.navigationType == .linkActivated { Platform.open(url) }
         return .cancel
     }
 
@@ -161,13 +174,33 @@ private final class OfficersWebDelegate: NSObject, WKNavigationDelegate, WKUIDel
     }
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
-        // A fresh folder for each file, so a name never clashes with an earlier download.
-        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let name = (suggestedFilename as NSString).lastPathComponent
-        let url = folder.appending(path: name.isEmpty ? "download" : name)
+        let url = Self.destination(for: name.isEmpty ? "download" : name)
         destinations[ObjectIdentifier(download)] = url
         return url
+    }
+
+    /// Where a download is saved. On iPhone and iPad, a fresh temporary folder for each file, so a name never clashes
+    /// with an earlier download, before the share sheet offers it. On the Mac, the Downloads folder, with a number
+    /// added to the name when a file of that name is already there, as Safari does.
+    nonisolated static func destination(for name: String) -> URL {
+        let files = FileManager.default
+        #if os(iOS)
+        let folder = files.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try? files.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appending(path: name)
+        #else
+        let folder = files.urls(for: .downloadsDirectory, in: .userDomainMask).first ?? files.temporaryDirectory
+        let stem = (name as NSString).deletingPathExtension
+        let ext = (name as NSString).pathExtension
+        var url = folder.appending(path: name)
+        var number = 2
+        while files.fileExists(atPath: url.path(percentEncoded: false)) {
+            url = folder.appending(path: ext.isEmpty ? "\(stem) \(number)" : "\(stem) \(number).\(ext)")
+            number += 1
+        }
+        return url
+        #endif
     }
 
     func downloadDidFinish(_ download: WKDownload) {
@@ -181,7 +214,7 @@ private final class OfficersWebDelegate: NSObject, WKNavigationDelegate, WKUIDel
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard let browser, let url = navigationAction.request.url else { return nil }
-        if OfficersLinkPolicy.staysInTab(url, home: browser.home) { webView.load(navigationAction.request) } else { UIApplication.shared.open(url) }
+        if OfficersLinkPolicy.staysInTab(url, home: browser.home) { webView.load(navigationAction.request) } else { Platform.open(url) }
         return nil
     }
 
@@ -207,6 +240,7 @@ private final class OfficersWebDelegate: NSObject, WKNavigationDelegate, WKUIDel
 /// Shows a web page's confirm() and alert() questions as the system's own alerts.
 @MainActor
 enum PageDialog {
+    #if os(iOS)
     static func confirm(_ message: String, from webView: WKWebView) async -> Bool {
         guard let presenter = presenter(for: webView) else { return false }
         return await withCheckedContinuation { done in
@@ -232,8 +266,29 @@ enum PageDialog {
         while let next = top?.presentedViewController { top = next }
         return top
     }
+    #else
+    static func confirm(_ message: String, from webView: WKWebView) async -> Bool {
+        await ask(message, buttons: ["OK", "Cancel"], from: webView) == .alertFirstButtonReturn
+    }
+
+    static func alert(_ message: String, from webView: WKWebView) async {
+        _ = await ask(message, buttons: ["OK"], from: webView)
+    }
+
+    /// The question as a sheet on the app's window (or on its own when there's no window).
+    private static func ask(_ message: String, buttons: [String], from webView: WKWebView) async -> NSApplication.ModalResponse {
+        let alert = NSAlert()
+        alert.messageText = message
+        for title in buttons { alert.addButton(withTitle: title) }
+        guard let window = webView.window else { return alert.runModal() }
+        return await withCheckedContinuation { done in
+            alert.beginSheetModal(for: window) { done.resume(returning: $0) }
+        }
+    }
+    #endif
 }
 
+#if os(iOS)
 /// The system share sheet, for saving a downloaded file to Files or sending it.
 private struct ShareSheet: UIViewControllerRepresentable {
     let items: [Any]
@@ -242,3 +297,4 @@ private struct ShareSheet: UIViewControllerRepresentable {
     }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
+#endif

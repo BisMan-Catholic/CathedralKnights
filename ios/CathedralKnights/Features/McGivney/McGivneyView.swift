@@ -94,9 +94,9 @@ struct McGivneyView: View {
                 }
                 .padding()
             }
-            .sheet(item: $safariURL) { SafariView(url: $0).ignoresSafeArea() }
+            .safariSheet(item: $safariURL)
             .navigationTitle("Blessed Michael McGivney")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
         }
     }
 

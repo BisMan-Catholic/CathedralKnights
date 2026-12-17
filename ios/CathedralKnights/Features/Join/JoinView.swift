@@ -27,7 +27,7 @@ struct JoinView: View {
                 .padding()
             }
             .navigationTitle("Join")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
         }
     }
 

@@ -1,4 +1,6 @@
+#if os(iOS)
 import PassKit
+#endif
 import SwiftUI
 
 /// Membership card: sign in with member number + last name, see the card in-app (works offline),
@@ -34,20 +36,20 @@ struct SignInView: View {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
                     Image(systemName: "person.text.rectangle.fill").font(.largeTitle).foregroundStyle(Theme.navy)
-                    Text("Add your card to Apple Wallet").font(.title3.bold())
-                    Text("Enter your member number and last name as the Council has them. Members whose dues are current get their Council card, and Sir Knights of the 4th Degree also get their Assembly card.")
+                    Text(Platform.isMac ? "See your membership card" : "Add your card to Apple Wallet").font(.title3.bold())
+                    Text(Platform.isMac
+                         ? "Enter your member number and last name as the Council has them. Members whose dues are current see their Council card here, and Sir Knights of the 4th Degree also see their Assembly card. Apple Wallet cards are added from the app on iPhone."
+                         : "Enter your member number and last name as the Council has them. Members whose dues are current get their Council card, and Sir Knights of the 4th Degree also get their Assembly card.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 6)
             }
             Section {
                 TextField("Member number", text: $memberNumber)
-                    .keyboardType(.numberPad)
-                    .textContentType(.oneTimeCode) // stops contact autofill suggestions
+                    .numberKeyboard()
                     .focused($focused)
                 TextField("Last name", text: $lastName)
-                    .textContentType(.familyName)
-                    .textInputAutocapitalization(.words)
+                    .wordCapitalization()
             } footer: {
                 Text("Your member number is on the membership card the Council emails you each year as a PDF (or your printed card, if you asked for one). The Financial Secretary can also look it up for you.")
             }
@@ -69,7 +71,7 @@ struct SignInView: View {
                 .disabled(memberNumber.filter(\.isNumber).count < 5 || lastName.isEmpty || busy)
             }
         }
-        .sheet(item: $safariURL) { SafariView(url: $0).ignoresSafeArea() }
+        .safariSheet(item: $safariURL)
     }
 
     private func signIn() async {
@@ -90,26 +92,19 @@ struct MemberCardScreen: View {
     @Environment(AppModel.self) private var model
     let member: MemberProfile
     @State private var page: PassKind = .council
+    #if os(iOS)
     @State private var passes: [PKPass] = []
     @State private var inWallet: [PKPass] = []
     @State private var loading = false
     @State private var walletError: String?
+    #endif
     @State private var safariURL: URL?
     @State private var confirmSignOut = false
 
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
-                TabView(selection: $page) {
-                    ForEach(member.passes, id: \.self) { kind in
-                        MemberCardFace(member: member, kind: kind, supremeKnight: model.config?.council.supremeKnight ?? "Patrick E. Kelly")
-                            .padding(.horizontal)
-                            .tag(kind)
-                    }
-                }
-                .tabViewStyle(.page(indexDisplayMode: member.passes.count > 1 ? .always : .never))
-                .indexViewStyle(.page(backgroundDisplayMode: .always))
-                .frame(height: 300)
+                cards
 
                 status
 
@@ -127,12 +122,44 @@ struct MemberCardScreen: View {
         }
         .refreshable { await model.refreshMember(); refreshWalletState() }
         .task { refreshWalletState() }
-        .sheet(item: $safariURL) { SafariView(url: $0).ignoresSafeArea() }
+        #if os(macOS)
+        .toolbar {
+            ToolbarItem(placement: .trailingBar) {
+                Button { Task { await model.refreshMember() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+            }
+        }
+        #endif
+        .safariSheet(item: $safariURL)
         .confirmationDialog("Sign out of your membership card?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign Out", role: .destructive) { Task { await model.signOut() } }
         } message: {
             Text("Cards already in Apple Wallet stay there.")
         }
+    }
+
+    /// The cards, side by side as Wallet shows them: swiped on iPhone and iPad, one under the other on the Mac.
+    @ViewBuilder private var cards: some View {
+        let supremeKnight = model.config?.council.supremeKnight ?? "Patrick E. Kelly"
+        #if os(iOS)
+        TabView(selection: $page) {
+            ForEach(member.passes, id: \.self) { kind in
+                MemberCardFace(member: member, kind: kind, supremeKnight: supremeKnight)
+                    .padding(.horizontal)
+                    .tag(kind)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: member.passes.count > 1 ? .always : .never))
+        .indexViewStyle(.page(backgroundDisplayMode: .always))
+        .frame(height: 300)
+        #else
+        VStack(spacing: 18) {
+            ForEach(member.passes, id: \.self) { kind in
+                MemberCardFace(member: member, kind: kind, supremeKnight: supremeKnight)
+            }
+        }
+        .frame(maxWidth: 460)
+        .padding(.horizontal)
+        #endif
     }
 
     private var status: some View {
@@ -146,12 +173,23 @@ struct MemberCardScreen: View {
         }
     }
 
+    #if os(macOS)
+    private var walletSection: some View {
+        Label("To add your card to Apple Wallet, open Cathedral Knights on your iPhone.", systemImage: "wallet.pass")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal)
+    }
+
+    private func refreshWalletState() {}
+    #else
     @ViewBuilder private var walletSection: some View {
         VStack(spacing: 10) {
             let missing = member.passes.count - inWallet.count
             if missing <= 0, let pass = inWallet.first {
                 Button {
-                    if let url = pass.passURL { UIApplication.shared.open(url) }
+                    if let url = pass.passURL { Platform.open(url) }
                 } label: {
                     Label("View in Apple Wallet", systemImage: "wallet.pass.fill").frame(maxWidth: .infinity)
                 }
@@ -204,6 +242,7 @@ struct MemberCardScreen: View {
             walletError = error.localizedDescription
         }
     }
+    #endif
 }
 
 /// In-app rendering of the card, matching the Wallet pass layout.

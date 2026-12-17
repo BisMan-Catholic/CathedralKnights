@@ -1,4 +1,4 @@
-import UIKit
+import SwiftUI
 import UserNotifications
 
 /// Holds the APNs device token until it can be sent (with the member session if signed in).
@@ -21,6 +21,7 @@ final class PushRegistration {
     }
 }
 
+#if os(iOS)
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     /// Set by the App so notification taps can navigate.
     @MainActor static var model: AppModel?
@@ -55,7 +56,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         await MainActor.run {
             guard let model = AppDelegate.model else { return }
             if let meeting, response.actionIdentifier == "JOIN" || (info["eventId"] != nil && model.events.first(where: { $0.meetingUrl == meeting })?.isJoinable() == true) {
-                UIApplication.shared.open(meeting)
+                Platform.open(meeting)
             } else if let messageID {
                 model.focusedMessageID = messageID
                 model.selectedTab = .messages
@@ -66,3 +67,4 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
     }
 }
+#endif
