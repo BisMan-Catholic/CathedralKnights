@@ -48,10 +48,24 @@ enum BundledStickerImage {
     static var PalmSundayBreakfast: Data? { load("PalmSundayBreakfast") }
 
     private static func load(_ resource: String) -> Data? {
+        // Prefer single .b64; fall back to concatenated _a + _b parts for large assets.
+        if let data = decodeSingle(resource) {
+            return data
+        }
+        guard let a = readB64String("\(resource)_a"),
+              let b = readB64String("\(resource)_b") else { return nil }
+        let combined = a + b
+        return Data(base64Encoded: combined)
+    }
+
+    private static func decodeSingle(_ resource: String) -> Data? {
+        guard let b64 = readB64String(resource) else { return nil }
+        return Data(base64Encoded: b64)
+    }
+
+    private static func readB64String(_ resource: String) -> String? {
         guard let url = Bundle.main.url(forResource: resource, withExtension: "b64"),
-              let b64 = try? String(contentsOf: url, encoding: .utf8)
-                .filter({ !$0.isWhitespace }),
-              let data = Data(base64Encoded: b64) else { return nil }
-        return data
+              let raw = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        return raw.filter { !$0.isWhitespace }
     }
 }
