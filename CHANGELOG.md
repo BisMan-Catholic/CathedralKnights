@@ -4,6 +4,12 @@ All notable changes to Cathedral Knights are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - Unreleased
+
+### Added
+- Cathedral Knights for Apple Watch (watchOS 10 or later), included with the iPhone app: the next events (tap one for when and where), the newest officers' messages, and your card's name, member number, degree and dues, sent from your iPhone once you've signed in there
+- *Next Event* and *Next Meeting* complications for the watch face
+
 ## [1.4.0] - Unreleased
 
 ### Added
@@ -75,6 +81,7 @@ First release.
 - Arrange the tabs from Home
 - iPhone and iPad
 
+[1.5.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.5.0
 [1.4.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.4.0
 [1.3.1]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.3.1
 [1.3.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.3.0
