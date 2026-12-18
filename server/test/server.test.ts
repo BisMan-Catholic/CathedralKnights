@@ -7,6 +7,7 @@ import { unzipSync, strFromU8 } from "fflate";
 import { createHash, createVerify, generateKeyPairSync, randomBytes } from "node:crypto";
 import type { DB } from "../src/db.js";
 import { openSqlite as openDb } from "../src/platform/node-sqlite.js";
+import { setGraceDays } from "../src/roster.js";
 import { parseRoster, syncRoster, cardValidUntil, duesCurrent, getMember, memberToRow, officerTitles } from "../src/roster.js";
 import { runBackup, type BackupStore } from "../src/backup.js";
 import { expandCalendar, mergeCalendars } from "../src/feeds/calendar.js";
@@ -1676,6 +1677,58 @@ describe("API + Wallet", () => {
       expect(lines[1]).toMatch(/^1000002,/);
       expect(lines[2]).toMatch(/^1000001,/);
       expect((await app.request("/admin/roster.csv?only=1000001")).status).not.toBe(200);
+    });
+
+    it("lets an admin set the dues grace period on the Settings tab, which keeps cards good into January", async () => {
+      const { cookie: admin } = await officer();
+      // An Apple card is out, so saving the grace period sends it again.
+      const { token } = await (await verify("1000001", "Sample")).json();
+      expect((await app.request("/api/members/passes/council", { headers: { authorization: `Bearer ${token}` } })).status).toBe(200);
+      const before = (await db.get<{ updated_at: number }>("SELECT updated_at FROM passes WHERE member_number = '1000001'"))!.updated_at;
+
+      const page = await (await app.request("/admin/settings", { headers: { cookie: admin } })).text();
+      expect(page).toContain('href="/admin/settings" aria-current="page"');
+      expect(page).toContain("No grace period.");
+      expect(page).toContain("Cards paid through 2026 are good until December 31, 2026 at 11:59");
+      expect(page).toContain('action="/admin/settings/grace"');
+
+      const bad = await post("/admin/settings/grace", admin, { grace_days: "400" });
+      expect(decodeURIComponent(bad.headers.get("location")!)).toContain("whole number of days from 0 to 180");
+
+      vi.setSystemTime(Date.now() + 60_000);
+      const saved = await post("/admin/settings/grace", admin, { grace_days: "31" });
+      expect(saved.status).toBe(302);
+      expect(decodeURIComponent(saved.headers.get("location")!)).toContain("Grace period set to 31 days.");
+      expect((await db.get<{ value: string }>("SELECT value FROM dashboard_settings WHERE key = 'dues_grace_days'"))!.value).toBe("31");
+      expect((await db.get<{ updated_at: number }>("SELECT updated_at FROM passes WHERE member_number = '1000001'"))!.updated_at).toBeGreaterThan(before);
+      expect(await (await app.request("/admin/settings", { headers: { cookie: admin } })).text()).toContain("Cards paid through 2026 are good until January 31, 2027 at 11:59");
+
+      // Cards carry the new date.
+      const pass = unzipSync(new Uint8Array(await (await app.request("/api/members/passes/council", { headers: { authorization: `Bearer ${token}` } })).arrayBuffer()));
+      expect(JSON.parse(strFromU8(pass["pass.json"])).expirationDate).toBe("2027-01-31T23:59:59-06:00");
+
+      // In January a member paid through 2026 can still sign in, and the Overview counts him as in the grace period.
+      vi.setSystemTime(new Date("2027-01-15T18:00:00Z"));
+      expect((await (await verify("1000001", "Sample")).json()).token).toBeTruthy();
+      const { cookie: later } = await officer(); // a month on, the earlier sign-in has timed out
+      const overview = await (await app.request("/admin", { headers: { cookie: later } })).text();
+      expect(overview).toContain("in the dues grace period");
+      expect(overview).toContain("paid for 2027");
+      expect(await (await app.request("/admin/settings", { headers: { cookie: later } })).text()).toContain("Cards paid through 2026 are good until January 31, 2027");
+
+      // After the grace period, he can't.
+      vi.setSystemTime(new Date("2027-02-01T07:00:00Z"));
+      expect((await (await verify("1000001", "Sample")).json()).token).toBeUndefined();
+
+      // Another officer can see the setting but not change it.
+      vi.setSystemTime(new Date("2027-01-15T18:05:00Z"));
+      const sam = await secondOfficer((await officer()).cookie);
+      const samPage = await (await app.request("/admin/settings", { headers: { cookie: sam } })).text();
+      expect(samPage).toContain("Only an admin can change it.");
+      expect(samPage).not.toContain('action="/admin/settings/grace"');
+      expect(decodeURIComponent((await post("/admin/settings/grace", sam, { grace_days: "0" })).headers.get("location")!)).toContain("Only an admin");
+      expect((await db.get<{ value: string }>("SELECT value FROM dashboard_settings WHERE key = 'dues_grace_days'"))!.value).toBe("31");
+      setGraceDays(undefined);
     });
   });
 

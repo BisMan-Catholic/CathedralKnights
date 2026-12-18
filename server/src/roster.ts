@@ -274,12 +274,24 @@ export function officerTitles(m: Member): string[] {
 // Overview ask for it for every member).
 const validUntilCache = new Map<string, number>();
 
+/** The grace period set on the dashboard's Settings tab, put in effect for each request (see settings.ts). */
+let graceDaysSetting: number | undefined;
+
+export function setGraceDays(days: number | undefined): void {
+  graceDaysSetting = days;
+}
+
+/** Days after Dec 31 of the paid-through year that a card stays valid: the Settings tab's, or else DUES_GRACE_DAYS. */
+export function graceDays(): number {
+  return graceDaysSetting ?? config.dues.graceDays;
+}
+
 export function cardValidUntil(m: Pick<Member, "duesPaidThrough">): Date {
-  const key = `${config.council.timeZone}|${config.dues.graceDays}|${m.duesPaidThrough}`;
+  const key = `${config.council.timeZone}|${graceDays()}|${m.duesPaidThrough}`;
   let ms = validUntilCache.get(key);
   if (ms === undefined) {
     const endOfYear = zonedToUtc(m.duesPaidThrough + 1, 1, 1, 0, 0, 0, config.council.timeZone);
-    ms = endOfYear.getTime() + config.dues.graceDays * 86_400_000 - 1000;
+    ms = endOfYear.getTime() + graceDays() * 86_400_000 - 1000;
     validUntilCache.set(key, ms);
   }
   return new Date(ms);

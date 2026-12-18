@@ -103,7 +103,7 @@ cathedralknights.church (eCatholic) ──ics/rss──▶ server ◀──roste
 ### Membership cards and dues
 
 - Members sign in with **member number + last name**. Both must match the roster.
-- A card is issued only when dues are current. Paid through `2026` → *Dues paid to December 31, 2026*, and the card is valid until the end of that day (Central). `DUES_GRACE_DAYS` can extend that.
+- A card is issued only when dues are current. Paid through `2026` → *Dues paid to December 31, 2026*, and the card is valid until the end of that day (Central), plus the dues grace period. An admin sets the grace period on the dashboard's **Settings** tab (31 days keeps cards good through January 31, while the new year's dues are recorded); saving it sends every card its new date. Until it's set there, `DUES_GRACE_DAYS` (0) applies.
 - When an officer records 2027 dues on the Roster tab, the server pushes the update and the card in Wallet changes to *December 31, 2027* on its own, with a "thank you, Brother" notification.
 - Unpaid cards show as expired. Members removed from the roster or marked inactive get their cards voided.
 - Officers tick **Council officer** on a member's page and tick each office he holds, like Grand Knight and Trustee, or type any other under *Other offices* (the roster's `officer` and `officer_title` columns; an import can list several offices in `officer_title`, separated by commas or semicolons). His offices take the place of *Member* above his name on the council card, in Apple and Google Wallet, or just his highest office when they don't all fit, and all of them are on the back as *Council offices*. The member page shows a preview of his card beside the Details form, redrawn as the form changes.

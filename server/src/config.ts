@@ -55,7 +55,7 @@ function build() {
     dues: {
       /**
        * Days after Dec 31 of the paid-through year that a card is still treated as valid.
-       * 0 means a 2026 card expires at the end of Dec 31, 2026.
+       * 0 means a 2026 card expires at the end of Dec 31, 2026. The dashboard's Settings tab overrides it.
        */
       graceDays: Number(env("DUES_GRACE_DAYS", "0")),
     },
