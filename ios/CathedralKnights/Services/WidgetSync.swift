@@ -16,9 +16,13 @@ enum WidgetSync {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    /// The signed-in member's card details, or nil after signing out so the widgets stop showing them.
+    /// The signed-in member's card details, or nil after signing out so the widgets and the Apple Watch
+    /// app stop showing them.
     static func publish(member: MemberProfile?) {
         let shared = member.map(WidgetMember.init)
+        #if os(iOS)
+        WatchSync.shared.send(member: shared)
+        #endif
         guard WidgetStore.load().member != shared else { return }
         WidgetStore.update { $0.member = shared }
         WidgetCenter.shared.reloadAllTimelines()

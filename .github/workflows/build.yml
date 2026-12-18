@@ -18,8 +18,9 @@ jobs:
     with:
       # The app (with the App Clip inside) lives in ios/, next to the server.
       working-directory: ios
-      # The iPhone app (with its tests) and the Mac app.
+      # The iPhone app (with its tests and the Apple Watch app inside), the Watch app on its own, and the Mac app.
       targets: |
         CathedralKnights iOS
+        CathedralKnightsWatch watchOS
         CathedralKnightsMac macOS
       test: true

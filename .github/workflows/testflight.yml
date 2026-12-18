@@ -22,6 +22,8 @@ jobs:
       targets: |
         CathedralKnights iOS
         CathedralKnightsMac macOS optional
+      # The Apple Watch app ships inside the iPhone app; stop the upload if it's missing.
+      embedded-watch-app: true
     secrets: inherit
 
   screenshots:
