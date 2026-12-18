@@ -7,10 +7,11 @@ before changing anything.
 ## Layout
 
 - `ios/`: the app, built with XcodeGen from `ios/project.yml` (schemes
-  `CathedralKnights`, with the App Clip and unit tests, `CathedralKnightsMac`,
-  the Mac app and its widgets with the same bundle ID, and `Screenshots` and
-  `MacScreenshots`, with the App Store screenshot UI tests, kept apart so Build
-  doesn't need the live server). Every shared workflow runs with `working-directory: ios`;
+  `CathedralKnights`, with the App Clip, the Apple Watch app and unit tests,
+  `CathedralKnightsWatch`, the Watch app and its complications on their own,
+  `CathedralKnightsMac`, the Mac app and its widgets with the same bundle ID, and
+  `Screenshots`, `WatchScreenshots` and `MacScreenshots`, with the App Store
+  screenshot UI tests, kept apart so Build doesn't need the live server). Every shared workflow runs with `working-directory: ios`;
   `fastlane/` and the docs stay at the top of the repo.
 - `server/`: TypeScript (Hono) API on Cloudflare Workers + D1, in the
   council's Cloudflare account (or Docker with SQLite). Feeds to JSON,
@@ -42,7 +43,13 @@ cd server && npm ci && npm run typecheck && npm test
 
 - The app supports iOS 17 and later, not just 27, so older phones in the
   council still work. The Mac app needs macOS 15, the first that lets it
-  share the `group.` App Group with its widgets.
+  share the `group.` App Group with its widgets. The Apple Watch app needs
+  watchOS 10, which pairs with iOS 17.
+- The Watch app ships inside the iPhone app and never signs in: the iPhone
+  sends it the member's card details (`WatchSync`, `WidgetShared/WatchContext.swift`),
+  never the session. Its complications are the Lock Screen widgets'
+  code (`CathedralKnightsWidgets/LockScreenWidgets.swift`). Keep the Officers
+  tab off the Watch.
 - The Mac app compiles the iPhone app's sources: keep iPhone-only APIs
   (UIKit, PassKit, Wallet, the share sheet) behind `#if os(iOS)` and use the
   helpers in `CathedralKnights/Services/Platform.swift`.

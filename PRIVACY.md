@@ -12,6 +12,8 @@ Cathedral Knights is the app of Knights of Columbus Council 6540, for its member
 
 **Widgets.** The app shares a copy of the calendar, the newest officers' messages and, when you're signed in, your name, member number, degree and dues with its own widgets, in storage only Cathedral Knights can read on your device. The widgets also fetch the public calendar and messages from the council's server, without any personal information. Signing out removes your card details from the widgets.
 
+**Apple Watch.** When you're signed in, the iPhone app sends the same card details (name, member number, degree, council and dues) to Cathedral Knights on your paired Apple Watch, directly between your own devices. It never sends your sign-in, so the watch can't sign in to the council's server. The watch keeps those details, with a copy of the calendar and messages, in storage only Cathedral Knights can read on it, for the app and its complications. It fetches the public calendar and messages from the council's server, without any personal information. Signing out on the iPhone removes your card details from the watch.
+
 **Notifications.** Event reminders are scheduled on your device and never leave it. If you allow notifications, your device's notification token is sent to the council's server, with your member number when you're signed in, so officers' announcements reach you.
 
 **Tap to Join.** Tap to Join, in the app and in the App Clip, opens the registration forms on the council's website (cathedralknights.church). What you enter there goes to the council through that website, not through the app or the council's server.

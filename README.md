@@ -9,6 +9,7 @@
   <a href="https://github.com/BisMan-Catholic/CathedralKnights/actions/workflows/validate.yml"><img src="https://github.com/BisMan-Catholic/CathedralKnights/actions/workflows/validate.yml/badge.svg" alt="Validate"></a>
   <img src="https://img.shields.io/badge/iOS-17%2B-blue" alt="iOS 17+">
   <img src="https://img.shields.io/badge/macOS-15%2B-blue" alt="macOS 15+">
+  <img src="https://img.shields.io/badge/watchOS-10%2B-blue" alt="watchOS 10+">
   <img src="https://img.shields.io/badge/price-free-brightgreen" alt="Free">
 </p>
 
@@ -28,6 +29,7 @@ Members get:
 - **Tap to Join**: an App Clip that opens from an NFC tag or QR code and takes a prospect straight to the council's registration form, and a *Tap to Join* button that opens the online council meeting while it's on
 - **Officers**: for members the roster marks as council officers, a tab that opens the officers' dashboard. Officers sign in there with their own dashboard account and passkey or code, as in a browser, and *Download CSV* saves to Files
 - **Widgets**: *Next Event* (the next event, the next three, or the week), *Council Message*, *Membership Card* (tap to open it in Apple Wallet) and *Council at a Glance* (upcoming events, the newest message and your dues) on the Home Screen, including the tall extra-large size on iOS 27; on the Lock Screen, *Next Meeting* counts the days to the next council meeting and *Next Event* shows what's next
+- **On Apple Watch**: included with the iPhone app. The next events (tap one for when and where), the newest officers' messages, and your card's name, member number, degree and dues, which your iPhone sends once you've signed in there. On the watch face, *Next Event* and *Next Meeting* complications. Your Apple Wallet card is in Wallet on the watch too
 - **On the Mac**: the same app in a window with a sidebar, included with the iPhone app. Add to Calendar puts events straight into Calendar, Download CSV on the Officers tab saves to Downloads, and the widgets go on the desktop or in Notification Center. Apple Wallet cards are added from the iPhone
 
 The website stays the source for events and news. The app reads its calendar feed (`/icalendar1.ics`) and news RSS,
@@ -38,7 +40,7 @@ posted on both sites with the same title and start time shows once, as the counc
 reminders until a member turns them on.
 
 ```
-ios/       SwiftUI app + "Join the Knights" App Clip (XcodeGen project)
+ios/       SwiftUI app + "Join the Knights" App Clip, Apple Watch and Mac apps (XcodeGen project)
 server/    TypeScript (Hono) API: feeds → JSON, Wallet pass signing + updates, push, officer dashboard
            Runs on Cloudflare Workers + D1 (src/worker.ts) or in Docker with SQLite (src/index.ts)
 branding/  Council logo, seal and app icon
@@ -56,6 +58,8 @@ lives in this repo. (It used to be kept in the private repo
 4. Choose which events to be reminded about, and allow notifications for officers' announcements.
 5. Add the council's widgets to your Home Screen or Lock Screen: touch and hold an empty spot, tap **Edit** › **Add Widget**, and search for Cathedral Knights. On a Mac, Control-click the desktop, choose **Edit Widgets** and search for Cathedral Knights.
 
+On Apple Watch, install Cathedral Knights from the Watch app on your iPhone if it isn't there already, then sign in on your iPhone to see your card. Add *Next Event* or *Next Meeting* to a watch face: touch and hold the face, tap **Edit**, and pick a complication from Cathedral Knights.
+
 Not a Knight yet? Tap **Join** (or scan the council's Tap to Join tag or QR code) to open the council's registration form. A Brother Knight follows up with next steps.
 
 ## Privacy
@@ -66,6 +70,7 @@ Cathedral Knights has no ads, analytics or tracking. Signing in checks your memb
 
 - iPhone or iPad with iOS or iPadOS 17 or later, so older phones in the council still work
 - Mac with macOS 15 or later, for the Mac app
+- Apple Watch with watchOS 10 or later, paired with an iPhone that has the app, for the Watch app
 - A member number, to sign in for the membership card and dues
 
 ## Support
