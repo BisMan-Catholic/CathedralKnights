@@ -14,6 +14,7 @@ import { parseNews } from "../src/feeds/news.js";
 import { htmlToText } from "../src/util/html.js";
 import { createApp } from "../src/app.js";
 import { initConfig } from "../src/config.js";
+import { androidOrigin } from "../src/passkeys.js";
 import { fcmTokenIsDead, resetFcmToken } from "../src/push/fcm.js";
 import { NOT_A_GUEST } from "../src/push/apns.js";
 import { buildPassJson } from "../src/passes/membership.js";
@@ -356,7 +357,7 @@ describe("API + Wallet", () => {
     initConfig(process.env);
     try {
       expect(await (await app.request("/.well-known/assetlinks.json")).json()).toEqual([{
-        relation: ["delegate_permission/common.handle_all_urls"],
+        relation: ["delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"],
         target: { namespace: "android_app", package_name: "com.bismancatholic.cathedralknights", sha256_cert_fingerprints: ["AA:BB", "CC:DD"] },
       }]);
     } finally {
@@ -725,6 +726,11 @@ describe("API + Wallet", () => {
       expect(opts.user.id).not.toContain("lee");
       // A response made for another website, or for an old request, is refused.
       expect((await json("/admin/account/passkeys", cookie, key.create(opts.challenge, "https://evil.example"))).status).toBe(400);
+      // So is one from an Android app that isn't the council's (no signing key set, or another key).
+      const appKey = "AB:".repeat(31) + "AB";
+      const appOrigin = androidOrigin(appKey)!;
+      const o1 = await (await json("/admin/account/passkeys/options", cookie)).json();
+      expect((await json("/admin/account/passkeys", cookie, key.create(o1.challenge, appOrigin))).status).toBe(400);
       const again = await (await json("/admin/account/passkeys/options", cookie)).json();
       const added = await json("/admin/account/passkeys", cookie, key.create(again.challenge));
       expect(added.status).toBe(200);
@@ -743,6 +749,15 @@ describe("API + Wallet", () => {
       const req = await (await json("/admin/two-factor/passkey/options", next.cookie)).json();
       expect(req.allowCredentials).toEqual([{ type: "public-key", id: key.id }]);
       expect((await json("/admin/two-factor/passkey", next.cookie, await key.get(req.challenge, { origin: "https://evil.example" }))).status).toBe(401);
+      // The Android app's Officers tab reports the app's signing key as the origin; it's accepted once that key is set.
+      try {
+        initConfig({ ...process.env, ANDROID_CERT_SHA256: `CC:DD, ${appKey}` });
+        const viaApp = await signIn("lee", "lees own password");
+        const appReq = await (await json("/admin/two-factor/passkey/options", viaApp.cookie)).json();
+        expect(await (await json("/admin/two-factor/passkey", viaApp.cookie, await key.get(appReq.challenge, { origin: appOrigin }))).json()).toEqual({ redirect: "/admin" });
+      } finally {
+        initConfig(process.env);
+      }
       const req2 = await (await json("/admin/two-factor/passkey/options", next.cookie)).json();
       const assertion = await key.get(req2.challenge);
       const ok = await json("/admin/two-factor/passkey", next.cookie, assertion);
