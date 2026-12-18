@@ -91,7 +91,10 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
     }
 
     /// Closing the window quits, as for most single-window Mac apps. The widgets keep updating on their own.
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    /// Not in screenshot mode, where the tests reopen the window from the Window menu if it isn't showing.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        !ProcessInfo.processInfo.arguments.contains("-screenshots")
+    }
 
     func application(_ application: NSApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
