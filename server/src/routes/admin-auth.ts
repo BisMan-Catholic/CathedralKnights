@@ -15,7 +15,7 @@ import {
   addPasskey, findPasskey, hasSecondStep, passkeyUsed, passkeysFor, removeAuthenticator, removePasskey, secondSteps, setMainMethod, setPermissions,
   adminCount, MIN_ADMINS, readyAdminCount, setSharedLogin, sharedLoginOn,
 } from "../officers.js";
-import { newChallenge, PASSKEY_SCRIPT, userHandle, verifyAssertion, verifyRegistration } from "../passkeys.js";
+import { androidOrigin, newChallenge, PASSKEY_SCRIPT, userHandle, verifyAssertion, verifyRegistration } from "../passkeys.js";
 import { rateLimiter } from "../util/cache.js";
 import { esc, page } from "../util/html.js";
 import { clientIp } from "./api.js";
@@ -39,10 +39,17 @@ const SETUP_PATHS = [
 const PENDING_SECONDS = 10 * 60;
 
 const isHttps = (c: Context) => new URL(c.req.url).protocol === "https:" || c.req.header("x-forwarded-proto") === "https";
-/** The website a passkey belongs to: this server's host name, and the origin the browser reports. */
+/**
+ * The website a passkey belongs to: this server's host name, and the origin the browser reports. The Android app's
+ * Officers tab reports its signing key instead; assetlinks.json is what lets it use this website's passkeys.
+ */
 function relyingParty(c: Context) {
   const u = new URL(c.req.url);
-  return { rpId: u.hostname, origin: `${isHttps(c) ? "https:" : u.protocol}//${u.host}` };
+  return {
+    rpId: u.hostname,
+    origin: `${isHttps(c) ? "https:" : u.protocol}//${u.host}`,
+    appOrigins: config.android.certFingerprints.map(androidOrigin).filter((o): o is string => o !== null),
+  };
 }
 const passkeyName = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 40) || "Passkey";
 const shortDate = (s: number) => zoneFormatter(config.council.timeZone, { dateStyle: "medium" }).format(new Date(s * 1000));

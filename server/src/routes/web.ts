@@ -118,13 +118,16 @@ export function webRoutes(db: DB, googleFetch?: FetchFn) {
     });
   });
 
-  /** Lets the Android app open /card, /messages, /events and /dues links itself. */
+  /**
+   * Lets the Android app open /card, /messages, /events and /dues links itself, and use this website's passkeys and
+   * saved passwords in its Officers tab.
+   */
   web.get("/.well-known/assetlinks.json", (c) => {
     const { packageName, certFingerprints } = config.android;
     return c.json(
       certFingerprints.length
         ? [{
-            relation: ["delegate_permission/common.handle_all_urls"],
+            relation: ["delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"],
             target: { namespace: "android_app", package_name: packageName, sha256_cert_fingerprints: certFingerprints },
           }]
         : [],
