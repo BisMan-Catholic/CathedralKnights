@@ -13,6 +13,14 @@ struct CathedralKnightsMacApp: App {
 
     private static let screenshots = ProcessInfo.processInfo.arguments.contains("-screenshots")
 
+    /// For the App Store screenshots the window is larger, so it fills more of the Mac App Store's 2880 by 1800
+    /// frame, but never larger than the screen: the CI Mac's screen can be as small as 1024 by 768, and a window
+    /// bigger than the screen may not show where the screenshot tests can see it.
+    private static var windowSize: CGSize {
+        guard screenshots, let screen = NSScreen.main?.visibleFrame.size else { return CGSize(width: 1100, height: 760) }
+        return CGSize(width: max(760, min(1440, screen.width - 40)), height: max(520, min(900, screen.height - 40)))
+    }
+
     var body: some Scene {
         let model = model
         Window("Cathedral Knights", id: "main") {
@@ -31,8 +39,7 @@ struct CathedralKnightsMacApp: App {
                     if let url = activity.webpageURL { model.handleIncoming(url) }
                 }
         }
-        // Larger for the App Store screenshots, so the window fills more of the Mac App Store's 2880 by 1800 frame.
-        .defaultSize(width: Self.screenshots ? 1440 : 1100, height: Self.screenshots ? 900 : 760)
+        .defaultSize(Self.windowSize)
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.refreshAll() } }
         }

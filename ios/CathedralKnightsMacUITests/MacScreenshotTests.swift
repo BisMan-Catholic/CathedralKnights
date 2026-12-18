@@ -18,7 +18,8 @@ final class MacScreenshotTests: XCTestCase {
         // Screenshot mode, and a fresh window at the screenshot size rather than one restored from an earlier run.
         app.launchArguments = ["-screenshots", "-ApplePersistenceIgnoreState", "YES"]
         app.launch()
-        app.activate()
+        dismissCrashDialogs()
+        showWindow(of: app)
 
         snap("01-Home", after: app.staticTexts["Next up"].firstMatch, in: app)
 
@@ -60,6 +61,35 @@ final class MacScreenshotTests: XCTestCase {
 
     // MARK: - Helpers
 
+    /// Closes "… quit unexpectedly" dialogs left on the CI Mac by other apps, such as an iPhone simulator that
+    /// crashed during the iPhone screenshots, so they don't cover the window.
+    @MainActor
+    private func dismissCrashDialogs() {
+        for id in ["com.apple.problemreporter", "com.apple.UserNotificationCenter", "com.apple.CoreServicesUIAgent"] {
+            let reporter = XCUIApplication(bundleIdentifier: id)
+            guard reporter.state != .notRunning else { continue }
+            for _ in 0..<5 {
+                let button = reporter.buttons.matching(NSPredicate(format: "label IN %@", ["Ignore", "OK", "Close"])).firstMatch
+                guard button.waitForExistence(timeout: 1) else { break }
+                button.click()
+            }
+        }
+    }
+
+    /// Brings the app forward and makes sure its window is open, reopening it from the Window menu if needed.
+    @MainActor
+    private func showWindow(of app: XCUIApplication) {
+        app.activate()
+        if app.windows.firstMatch.waitForExistence(timeout: 15) { return }
+        let windowMenu = app.menuBars.menuBarItems["Window"].firstMatch
+        if windowMenu.exists {
+            windowMenu.click()
+            let item = app.menuBars.menuItems["Cathedral Knights"].firstMatch
+            if item.waitForExistence(timeout: 2) { item.click() } else { app.typeKey(.escape, modifierFlags: []) }
+        }
+        _ = app.windows.firstMatch.waitForExistence(timeout: 10)
+    }
+
     /// Clicks a section in the sidebar. SwiftUI's sidebar list is an outline on the Mac; fall back to any
     /// text with the section's name if it shows up another way.
     @MainActor
@@ -81,14 +111,24 @@ final class MacScreenshotTests: XCTestCase {
         field.typeText(text)
     }
 
-    /// Captures the app's window alone (not the whole desktop) once the screen has loaded.
+    /// Captures the app's window alone once the screen has loaded. With no window there's nothing worth
+    /// uploading, so the test fails and attaches what it could see instead of a picture of the desktop.
     @MainActor
     private func snap(_ name: String, after element: XCUIElement, in app: XCUIApplication) {
+        dismissCrashDialogs()
+        app.activate()
         _ = element.waitForExistence(timeout: 12)
         sleep(2) // let images and animations settle
         let window = app.windows.firstMatch
-        let screenshot = window.exists ? window.screenshot() : XCUIScreen.main.screenshot()
-        let attachment = XCTAttachment(screenshot: screenshot)
+        guard window.exists, window.frame.width > 100 else {
+            XCTFail("\(name): the Cathedral Knights window isn't showing (app state \(app.state.rawValue))")
+            let tree = XCTAttachment(string: app.debugDescription)
+            tree.name = "\(name) accessibility tree.txt"
+            tree.lifetime = .keepAlways
+            add(tree)
+            return
+        }
+        let attachment = XCTAttachment(screenshot: window.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
