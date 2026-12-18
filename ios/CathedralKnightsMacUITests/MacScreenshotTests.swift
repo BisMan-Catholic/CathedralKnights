@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 /// Captures the Mac App Store screenshots against the live server, like the iPhone and iPad ones in
@@ -66,8 +67,10 @@ final class MacScreenshotTests: XCTestCase {
     @MainActor
     private func dismissCrashDialogs() {
         for id in ["com.apple.problemreporter", "com.apple.UserNotificationCenter", "com.apple.CoreServicesUIAgent"] {
+            // Ask AppKit first: XCUIApplication raises an exception that fails the test when the app
+            // isn't on this Mac at all, and the problem reporter isn't on every macOS version.
+            guard !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty else { continue }
             let reporter = XCUIApplication(bundleIdentifier: id)
-            guard reporter.state != .notRunning else { continue }
             for _ in 0..<5 {
                 let button = reporter.buttons.matching(NSPredicate(format: "label IN %@", ["Ignore", "OK", "Close"])).firstMatch
                 guard button.waitForExistence(timeout: 1) else { break }
