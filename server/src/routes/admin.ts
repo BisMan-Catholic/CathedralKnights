@@ -12,6 +12,7 @@ import { safeEq } from "../officers.js";
 import { esc } from "../util/html.js";
 import { type AdminEnv, mountOfficerAuth, officerPage } from "./admin-auth.js";
 import { rosterRoutes } from "./admin-roster.js";
+import { settingsRoutes } from "./admin-settings.js";
 import { zoneFormatter } from "../util/time.js";
 
 export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch?: FetchFn, backups?: BackupStore) {
@@ -60,6 +61,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch?: FetchFn, 
         <div class="card"><h2>Roster</h2><div class="stats">
           ${stat(a.members, "active members")}
           ${stat(a.paid, `paid for ${a.year}`)}
+          ${a.inGrace ? stat(a.inGrace, "in the dues grace period") : ""}
           ${stat(a.behind, "behind on dues")}
           ${stat(a.fourth, "4th degree")}
           ${stat(a.recurring, "recurring dues")}
@@ -75,7 +77,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch?: FetchFn, 
           ${stat(usd(a.credit), "in credit")}
           ${stat(a.duesStatus[2][1], "owe 2 years or more")}
         </div>
-          ${bars([...a.duesStatus, ["Recurring dues", a.recurring]], a.members)}
+          ${bars([...a.duesStatus, ...(a.inGrace ? [["In the grace period", a.inGrace] as [string, number]] : []), ["Recurring dues", a.recurring]], a.members)}
           ${a.duesByMonth.length ? `<h3>Dues recorded by month</h3>${bars(a.duesByMonth)}
           <h3>Balances paid down by month</h3>${bars(a.paidDownByMonth, undefined, usd)}
           <p class="muted">From the roster's change history, which starts ${esc(zoneFormatter(config.council.timeZone, { dateStyle: "medium" }).format(new Date(a.trendSince * 1000)))}. Balance drops count dashboard edits and imports.</p>` : ""}
@@ -123,6 +125,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch?: FetchFn, 
   });
 
   rosterRoutes(admin, db, apns, googleFetch, backups);
+  settingsRoutes(admin, db, apns, googleFetch);
 
   admin.get("/messages", async (c) => {
     const msgs = await db.all("SELECT * FROM messages ORDER BY created_at DESC LIMIT 20");
