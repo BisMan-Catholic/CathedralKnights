@@ -36,6 +36,10 @@ android {
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
+    // The NDK that strips the libraries' native code and writes its debug symbols into the release bundle for Play.
+    // Without one the build finds, the bundle carries no symbols and Play warns. This version is on GitHub's
+    // Ubuntu and macOS runners; elsewhere Gradle installs it.
+    ndkVersion = "29.0.14206865"
 
     defaultConfig {
         // Never changes after the first Play Store release.
