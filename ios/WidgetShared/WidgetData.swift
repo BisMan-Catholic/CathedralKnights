@@ -123,6 +123,11 @@ struct WidgetSnapshot: Codable, Sendable {
 /// nothing is shared and the widgets show what they fetch themselves.
 enum WidgetStore {
     static var appGroupID: String? {
+        #if os(macOS)
+        // The Mac screenshot tests run the app signed ad hoc, without the App Group, and macOS then asks
+        // whether the app may read another app's data, holding the app on that prompt with no window.
+        if ProcessInfo.processInfo.arguments.contains("-screenshots") { return nil }
+        #endif
         let id = Bundle.main.object(forInfoDictionaryKey: "CKAppGroupID") as? String
         return id?.isEmpty == false ? id : nil
     }
