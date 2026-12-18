@@ -14,6 +14,7 @@ All notable changes to Cathedral Knights for Android are written here. The forma
 - Dues: when your dues are paid through, recurring payments, and paying online.
 - Blessed Michael McGivney and Catholic Resources tabs.
 - Join, with the registration links, and a QR code and invite link for members.
+- Officers tab, only for members the roster marks as council officers, for the officers' pages on the council server, signed in with their own officer account and passkey or code, with downloads saved where they choose.
 - Home screen widgets: Next Event, Council Message, Member Card and Council Overview.
 - Arrange Tabs.
 

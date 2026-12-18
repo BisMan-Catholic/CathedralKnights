@@ -42,6 +42,19 @@ class ModelsTest {
         assertFalse(m.isFourthDegree)
         assertEquals("Third", m.degreeTitle)
         assertNull(m.nextRecurringPayment)
+        assertFalse(m.isOfficer)
+        assertNull(m.officerTitle)
+    }
+
+    @Test
+    fun decodesOfficer() {
+        val text = """{"memberNumber":"1234567","name":"J. Smith","firstName":"John","lastName":"Smith","degree":3,
+            "councilNumber":"6540","assemblyNumber":null,"duesPaidThrough":2026,"validUntil":"2026-12-31T23:59:59.000Z",
+            "duesCurrent":true,"passes":["council"],"guest":false,"officer":true,"officerTitle":"Grand Knight, Trustee",
+            "officerTitles":["Grand Knight","Trustee"]}"""
+        val m = json.decodeFromString<MemberProfile>(text)
+        assertTrue(m.isOfficer)
+        assertEquals("Grand Knight, Trustee", m.officerTitle)
     }
 
     @Test

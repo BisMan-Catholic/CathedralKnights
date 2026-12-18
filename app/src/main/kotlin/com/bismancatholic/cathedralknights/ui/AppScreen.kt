@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocalLibrary
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Church
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -58,6 +59,7 @@ val AppTab.icon: ImageVector
         AppTab.MCGIVNEY -> Icons.Filled.Church
         AppTab.RESOURCES -> Icons.Filled.LocalLibrary
         AppTab.JOIN -> Icons.Filled.PersonAdd
+        AppTab.OFFICERS -> Icons.Filled.Shield
     }
 
 /** The whole app: the tab bar (the first four tabs in the member's order, then More), and pages over it. */
@@ -87,9 +89,11 @@ fun AppScreen(model: AppModel) {
         }
     }
 
-    val bar = state.tabOrder.take(AppTab.BAR_SLOTS)
-    val more = state.tabOrder.drop(AppTab.BAR_SLOTS)
-    val selected = state.selectedTab
+    val tabs = state.visibleTabs
+    val bar = tabs.take(AppTab.BAR_SLOTS)
+    val more = tabs.drop(AppTab.BAR_SLOTS)
+    // Officers goes away when he signs out or the roster stops marking him an officer.
+    val selected = state.selectedTab.takeIf { it in tabs } ?: AppTab.HOME
     val inMore = selected !in bar
 
     BackHandler(enabled = selected != AppTab.HOME || showMore) {
@@ -131,6 +135,7 @@ fun AppScreen(model: AppModel) {
                     AppTab.MCGIVNEY -> McGivneyScreen()
                     AppTab.RESOURCES -> ResourcesScreen(state)
                     AppTab.JOIN -> JoinScreen(state)
+                    AppTab.OFFICERS -> OfficersScreen()
                 }
             }
         }
@@ -170,7 +175,8 @@ private fun MoreScreen(tabs: List<AppTab>, state: AppState, model: AppModel, onO
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TabOrderEditor(state: AppState, model: AppModel, onDone: () -> Unit) {
-    val order = state.tabOrder
+    // Only the tabs he can see; Officers stays out of a non-officer's list.
+    val order = state.visibleTabs
     fun move(from: Int, to: Int) {
         if (to !in order.indices) return
         model.setTabOrder(order.toMutableList().apply { add(to, removeAt(from)) })

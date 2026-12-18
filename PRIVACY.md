@@ -16,6 +16,8 @@ Cathedral Knights is the app of Knights of Columbus Council 6540, for its member
 
 **Catholic Resources.** The Resources tab shows the council website's resources page, with feeds and players from other sites embedded in it, as a web page would. No cookies or site data are kept once you leave the tab.
 
+**Officers tab.** Members the roster marks as council officers see an Officers tab, which opens the officers' pages on the council's server. Signing in there needs the officer's own officer account, with its password and passkey or code; signing in to the app doesn't open it. Like a browser, the app keeps that sign-in on the phone, apart from the Resources tab, until the server signs the officer out after being left idle. Files an officer downloads there are saved only where he chooses on the phone.
+
 **Join.** The Join tab opens the registration forms on the council's website (cathedralknights.church). What you enter there goes to the council through that website, not through the app or the council's server.
 
 **Who sees your information.** Only the council's officers, for council business. It's stored with the council's hosting provider, Cloudflare, and passed to Google only as needed to deliver notifications and keep your Google Wallet cards up to date. Nothing is sold or shared with anyone else, and the developer doesn't use it.

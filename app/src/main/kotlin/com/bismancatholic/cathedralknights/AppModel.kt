@@ -54,6 +54,10 @@ data class AppState(
     val nextEvent: CalendarEvent? get() = upcomingEvents.firstOrNull()
     val joinableMeeting: CalendarEvent? get() = events.firstOrNull { it.isJoinable() }
     val unreadMessages: Int get() = messages.count { it.id > lastSeenMessageId }
+    /** Signed in, and marked on the roster as a council officer. */
+    val isOfficer: Boolean get() = signedIn && member?.isOfficer == true
+    /** The tabs he sees, in his order: Officers only for officers. */
+    val visibleTabs: List<AppTab> get() = AppTab.visible(tabOrder, isOfficer)
 }
 
 /** The app's state and the things a member can do. Mirrors AppModel in the iOS app. */
@@ -270,8 +274,10 @@ class AppModel(private val context: Context) {
     fun showTabEditor(show: Boolean) = _state.update { it.copy(showTabEditor = show) }
 
     fun setTabOrder(order: List<AppTab>) {
-        local.tabOrder = order
-        _state.update { it.copy(tabOrder = order) }
+        // A member who isn't an officer arranges a list without Officers; it's kept, at the end, for if he becomes one.
+        val full = AppTab.normalized(order.map { it.name })
+        local.tabOrder = full
+        _state.update { it.copy(tabOrder = full) }
     }
 
     // Unread messages
@@ -327,7 +333,11 @@ class AppModel(private val context: Context) {
     private fun store(token: String?, member: MemberProfile?) {
         secure.set(TOKEN, token)
         local.member = member
-        _state.update { it.copy(member = member, signedIn = token != null && member != null) }
+        _state.update {
+            val updated = it.copy(member = member, signedIn = token != null && member != null)
+            // Signing out, or no longer being marked an officer, takes the Officers tab away.
+            if (updated.selectedTab in updated.visibleTabs) updated else updated.copy(selectedTab = AppTab.HOME)
+        }
         WidgetStore.update(context) { it.copy(member = member?.let(::widgetMember)) }
     }
 

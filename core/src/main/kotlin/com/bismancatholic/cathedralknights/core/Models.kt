@@ -208,8 +208,13 @@ data class MemberProfile(
     val recurringDues: Boolean? = null,
     /** The card's verification page, shown as the QR code on the in-app card. Missing from older servers. */
     val verifyUrl: String? = null,
+    /** A council officer, marked on the roster: the app shows him the Officers tab. Missing from older servers. */
+    val officer: Boolean? = null,
+    /** His offices, like "Grand Knight, Trustee". Missing from older servers and for members who aren't officers. */
+    val officerTitle: String? = null,
 ) {
     val paysRecurringDues: Boolean get() = recurringDues ?: false
+    val isOfficer: Boolean get() = officer ?: false
     val isFourthDegree: Boolean get() = degree == 4 && assemblyNumber != null
     val degreeTitle: String get() = listOf("", "First", "Second", "Third", "Fourth").getOrElse(degree) { "" }
 

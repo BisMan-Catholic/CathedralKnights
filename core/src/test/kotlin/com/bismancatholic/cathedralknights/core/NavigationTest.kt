@@ -2,6 +2,7 @@ package com.bismancatholic.cathedralknights.core
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
 class NavigationTest {
@@ -10,6 +11,42 @@ class NavigationTest {
         val order = AppTab.normalized(listOf("DUES", "HOME", "DUES", "GONE"))
         assertEquals(listOf(AppTab.DUES, AppTab.HOME), order.take(2))
         assertEquals(AppTab.entries.size, order.size)
+    }
+
+    @Test
+    fun officersTabOnlyForOfficers() {
+        val order = AppTab.normalized(listOf("OFFICERS", "HOME"))
+        assertEquals(listOf(AppTab.OFFICERS, AppTab.HOME), order.take(2))
+        assertEquals(AppTab.HOME, AppTab.visible(order, isOfficer = false).first())
+        assertFalse(AppTab.OFFICERS in AppTab.visible(order, isOfficer = false))
+        assertEquals(order, AppTab.visible(order, isOfficer = true))
+        // A saved order from before Officers existed puts it last.
+        assertEquals(AppTab.OFFICERS, AppTab.normalized(listOf("HOME", "JOIN")).last())
+    }
+
+    @Test
+    fun officersLinkPolicy() {
+        val home = "https://cathedralknights.app/admin"
+        val p = OfficersLinkPolicy
+        assertEquals(OfficersLinkPolicy.Action.Load, p.action("https://cathedralknights.app/admin/roster", home, tapped = true))
+        assertEquals(OfficersLinkPolicy.Action.Load, p.action("https://CathedralKnights.app/v/abc", home, tapped = false))
+        assertEquals(OfficersLinkPolicy.Action.Load, p.action("about:blank", home, tapped = false))
+        assertEquals(OfficersLinkPolicy.Action.OpenOutside("https://example.com/a"), p.action("https://example.com/a", home, tapped = true))
+        assertEquals(OfficersLinkPolicy.Action.Ignore, p.action("https://example.com/a", home, tapped = false))
+        assertEquals(OfficersLinkPolicy.Action.Ignore, p.action("http://cathedralknights.app/admin", home, tapped = false))
+        assertEquals(OfficersLinkPolicy.Action.OpenOutside("mailto:gk@example.com"), p.action("mailto:gk@example.com", home, tapped = true))
+        assertEquals(OfficersLinkPolicy.Action.Ignore, p.action(null, home, tapped = true))
+    }
+
+    @Test
+    fun officersDownloadNames() {
+        val p = OfficersLinkPolicy
+        assertEquals("roster-shown-2026-12-17.csv", p.fileName("attachment; filename=\"roster-shown-2026-12-17.csv\"", "https://x/admin/roster.csv"))
+        assertEquals("pending.csv", p.fileName("attachment; filename=pending.csv", "https://x/a"))
+        assertEquals("Mitglieder.csv", p.fileName("attachment; filename*=UTF-8''Mitglieder.csv", "https://x/a"))
+        assertEquals("roster.csv", p.fileName(null, "https://x/admin/roster.csv?only=1"))
+        assertEquals("evil.csv", p.fileName("attachment; filename=\"../../evil.csv\"", "https://x/a"))
+        assertEquals("download", p.fileName(null, "https://x/"))
     }
 
     @Test

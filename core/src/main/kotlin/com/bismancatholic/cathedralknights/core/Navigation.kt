@@ -11,7 +11,10 @@ enum class AppTab(val title: String) {
     DUES("Dues"),
     MCGIVNEY("McGivney"),
     RESOURCES("Resources"),
-    JOIN("Join");
+    JOIN("Join"),
+
+    /** The officers' page on the council server, only for members the roster marks as officers. */
+    OFFICERS("Officers");
 
     companion object {
         /** How many tabs fit in the bottom bar before the rest go under More. */
@@ -24,6 +27,9 @@ enum class AppTab(val title: String) {
             val kept = saved.mapNotNull { name -> entries.firstOrNull { it.name == name } }.distinct()
             return kept + entries.filter { it !in kept }
         }
+
+        /** The tabs this member sees, in his order: Officers only for officers, and it goes away when he signs out. */
+        fun visible(order: List<AppTab>, isOfficer: Boolean): List<AppTab> = order.filter { it != OFFICERS || isOfficer }
     }
 }
 
@@ -110,5 +116,50 @@ object ResourcesLinkPolicy {
         fun site(u: String) = runCatching { URI(u).host?.lowercase()?.removePrefix("www.") }.getOrNull()
         val a = site(url) ?: return false
         return a == site(home)
+    }
+}
+
+/** What the Officers tab does with a link or page load in its web view. */
+object OfficersLinkPolicy {
+    sealed interface Action {
+        /** A page of the council's server: stays in the tab, where the officer is signed in. */
+        data object Load : Action
+        /** Another site, or mail and phone links: handed to another app. */
+        data class OpenOutside(val url: String) : Action
+        data object Ignore : Action
+    }
+
+    /** Pages of the council's server (the same host as [home], over https) stay in the tab. */
+    fun staysInTab(url: String?, home: String): Boolean {
+        val uri = url?.let { runCatching { URI(it) }.getOrNull() } ?: return false
+        return when (uri.scheme?.lowercase()) {
+            "about", "blob", "data" -> true
+            "https" -> uri.host != null && uri.host.equals(runCatching { URI(home).host }.getOrNull(), ignoreCase = true)
+            else -> false
+        }
+    }
+
+    /**
+     * @param tapped the officer tapped a link. Only a tap leaves the app; anything else trying to load another site
+     *   is ignored.
+     */
+    fun action(url: String?, home: String, tapped: Boolean): Action = when {
+        staysInTab(url, home) -> Action.Load
+        tapped && url != null && runCatching { URI(url).scheme }.getOrNull() != null -> Action.OpenOutside(url)
+        else -> Action.Ignore
+    }
+
+    /** The name to save a download under (like Download CSV), from its Content-Disposition, else its address. */
+    fun fileName(contentDisposition: String?, url: String): String {
+        val header = contentDisposition.orEmpty()
+        val encoded = Regex("""filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)""").find(header)?.groupValues?.get(1)
+            ?.let { runCatching { java.net.URLDecoder.decode(it.trim(), "UTF-8") }.getOrNull() }
+        val plain = Regex("""filename\s*=\s*"([^"]*)"""").find(header)?.groupValues?.get(1)
+            ?: Regex("""filename\s*=\s*([^;"]+)""").find(header)?.groupValues?.get(1)?.trim()
+        val fromUrl = runCatching { URI(url).path }.getOrNull()?.substringAfterLast('/')
+        // Only the last part of a name, so a download never names a folder.
+        val name = listOf(encoded, plain, fromUrl).firstOrNull { !it.isNullOrBlank() }
+            ?.substringAfterLast('/')?.substringAfterLast('\\')?.trim()
+        return if (name.isNullOrEmpty() || name == "." || name == "..") "download" else name
     }
 }
