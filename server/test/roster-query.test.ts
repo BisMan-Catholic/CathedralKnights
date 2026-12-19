@@ -85,13 +85,8 @@ describe("roster query", () => {
 
     expect(options.activeMembers).toBe(4);
     expect(options.guests).toBe(1);
-    expect(options.typeClasses).toEqual([
-      "",
-      "Associate, Honorary Life",
-      "Associate, R",
-      "Honorary",
-      "Insurance, Honorary",
-    ]);
+    expect(options.types).toEqual(["", "Associate", "Insurance"]);
+    expect(options.classes).toEqual(["", "Honorary", "Honorary Life", "R"]);
     expect(options.paidYears).toEqual([2027, 2026, 2025]);
   });
 
@@ -115,13 +110,17 @@ describe("roster query", () => {
     expect((await queryRoster(db, rosterFilters({ group: "inactive" }))).members.map((m) => m.memberNumber)).toEqual(["1000004"]);
   });
 
-  it("matches the admin roster type and class labels", async () => {
+  it("filters Type and Class separately, by the labels the roster shows", async () => {
     await seed();
 
-    expect((await queryRoster(db, rosterFilters({ type: "Associate, R" }))).members.map((m) => m.memberNumber)).toEqual(["1000001"]);
-    expect((await queryRoster(db, rosterFilters({ type: "Insurance, Honorary" }))).members.map((m) => m.memberNumber)).toEqual(["1000002"]);
-    expect((await queryRoster(db, rosterFilters({ type: "Associate, Honorary Life" }))).members.map((m) => m.memberNumber)).toEqual(["1000003"]);
-    expect((await queryRoster(db, rosterFilters({ type: "Honorary" }))).members.map((m) => m.memberNumber)).toEqual(["1000005"]);
+    const numbers = async (params: Record<string, string>) => (await queryRoster(db, rosterFilters(params))).members.map((m) => m.memberNumber);
+    expect(await numbers({ type: "Associate" })).toEqual(["1000001", "1000003"]);
+    expect(await numbers({ type: "Insurance" })).toEqual(["1000002"]);
+    expect(await numbers({ type: "(none)" })).toEqual(["1000005", "1000006"]);
+    expect(await numbers({ class: "Honorary" })).toEqual(["1000002", "1000005"]);
+    expect(await numbers({ class: "Honorary Life" })).toEqual(["1000003"]);
+    expect(await numbers({ class: "(none)" })).toEqual(["1000006"]);
+    expect(await numbers({ type: "Associate", class: "R" })).toEqual(["1000001"]);
   });
 
   it("combines column filters and supports year ranges", async () => {
@@ -165,7 +164,7 @@ describe("roster query", () => {
     expect((await queryRoster(db, rosterFilters({ size: "2", page: "99" }))).page).toBe(3);
   });
 
-  it("sorts by type/class and exports all filtered results, not only one page", async () => {
+  it("sorts by Type or by Class and exports all filtered results, not only one page", async () => {
     await seed();
 
     const filters = rosterFilters({ group: "member", size: "2", page: "1", sort: "3" });
@@ -174,7 +173,9 @@ describe("roster query", () => {
 
     expect(page.members).toHaveLength(2);
     expect(all).toHaveLength(4);
-    expect(all.map((m) => m.memberNumber)).toEqual(["1000003", "1000001", "1000002", "1000006"]);
+    expect(all.map((m) => m.memberNumber)).toEqual(["1000001", "1000003", "1000002", "1000006"]);
+    expect((await listFilteredRoster(db, rosterFilters({ group: "member", sort: "4" }))).map((m) => m.memberNumber))
+      .toEqual(["1000002", "1000003", "1000001", "1000006"]);
   });
 
   it("does not interpolate user input into SQL expressions", () => {

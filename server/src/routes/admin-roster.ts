@@ -228,14 +228,17 @@ function pendingForm(p: Partial<PendingMember>, action: string, button: string):
 
 /** The roster table's columns, in order, and how each one sorts. */
 const COLUMNS: { label: string; type: "num" | "text" }[] = [
-  { label: "Number", type: "num" }, { label: "Name", type: "text" }, { label: "Degree", type: "num" }, { label: "Type, class", type: "text" },
+  { label: "Number", type: "num" }, { label: "Name", type: "text" }, { label: "Degree", type: "num" }, { label: "Type", type: "text" }, { label: "Class", type: "text" },
   { label: "Since", type: "num" }, { label: "Paid through", type: "num" }, { label: "Recurring", type: "text" }, { label: "Balance", type: "num" },
 ];
+
+/** Menu choices for the Type or Class filter: each value on the roster, then None when some members have none. */
+const namedOptions = (values: string[]) => values.filter(Boolean).sort().map((v) => [v, v]).concat(values.includes("") ? [["", "None"]] : []);
 
 /** A filter menu for one roster column. */
 function filterSelect(col: number, what: string, options: string[][], hasNone = false, selected = ""): string {
   const kind = what === "balance" ? ' data-kind="balance"' : "";
-  const names = ["number", "name", "degree", "type", "since", "paid", "recurring", "balance"];
+  const names = ["number", "name", "degree", "type", "class", "since", "paid", "recurring", "balance"];
   return `<select name="${names[col]}" data-col="${col}"${kind}${hasNone ? ' data-any="1"' : ""} aria-label="Filter by ${esc(what)}"><option value=""${selected === "" ? " selected" : ""}>Any</option>${options
     .map(([v, label]) => {
       const value = hasNone && v === "" ? "(none)" : v;
@@ -316,7 +319,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
     ]);
 
     const { members, total, page: currentPage, pages, size } = result;
-    const { activeMembers, guests, typeClasses, paidYears } = options;
+    const { activeMembers, guests, types, classes, paidYears } = options;
 
     const rosterUrl = (overrides: Partial<typeof filters> = {}, path = "/admin/roster") => {
       const values = { ...filters, ...overrides };
@@ -334,7 +337,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
 
     const hasFilters = Boolean(
       filters.q || filters.group || filters.number || filters.name ||
-      filters.degree || filters.type || filters.since || filters.paid ||
+      filters.degree || filters.type || filters.class || filters.since || filters.paid ||
       filters.recurring || filters.balance
     );
 
@@ -353,10 +356,6 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
           ? ["guest", m.degree === 4 ? "fourth" : ""].filter(Boolean).join(" ")
           : ["member", m.officer ? "officer" : "", behind ? "behind" : "paid", m.degree === 4 ? "fourth" : "", m.recurringDues ? "recurring" : "", (m.duesAssessmentBalance ?? 0) > 0 ? "owes" : ""].filter(Boolean).join(" ");
 
-      const typeClass = [
-        m.memberType && memberTypeName(m.memberType),
-        m.memberClass && memberClassName(m.memberClass),
-      ].filter(Boolean).join(", ");
 
       const since = m.firstDegreeDate.slice(0, 4);
       const balance = m.duesAssessmentBalance;
@@ -365,7 +364,8 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
         <td>${esc(m.memberNumber)}</td>
         <td><a href="/admin/roster/${esc(m.memberNumber)}"><strong>${esc(cardName(m))}</strong></a>${m.guest ? ` <span class="badge">Guest, Council ${esc(m.councilNumber)}</span>` : ""}${officerTitles(m).map((t) => ` <span class="badge">${esc(t)}</span>`).join("")}${honoraryLifeNeedsCheck(m) ? ` <span class="badge warn" title="Honorary Life members should be paid through ${currentDuesYear()}">Check Honorary Life</span>` : ""}</td>
         <td>${m.degree}</td>
-        <td>${esc(typeClass)}</td>
+        <td>${m.memberType ? esc(memberTypeName(m.memberType)) : ""}</td>
+        <td>${m.memberClass ? esc(memberClassName(m.memberClass)) : ""}</td>
         <td>${esc(since)}</td>
         ${m.guest ? '<td class="muted">Guest</td>' : `<td${behind && m.active ? ' class="bad"' : ""}>${m.duesPaidThrough}</td>`}
         <td>${m.recurringDues ? "Yes" : ""}</td>
@@ -407,11 +407,12 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
       <th><input name="number" data-col="0" data-match="starts" inputmode="numeric" placeholder="Starts with" aria-label="Filter by member number" value="${esc(filters.number)}" autocomplete="off"></th>
       <th><input name="name" data-col="1" data-match="text" placeholder="Contains" aria-label="Filter by name" value="${esc(filters.name)}" autocomplete="off"></th>
       <th>${filterSelect(2, "degree", [["1", "1st"], ["2", "2nd"], ["3", "3rd"], ["4", "4th"]], false, filters.degree)}</th>
-      <th>${filterSelect(3, "type and class", typeClasses.filter(Boolean).sort().map((t) => [t, t]).concat(typeClasses.includes("") ? [["", "None"]] : []), true, filters.type)}</th>
-      <th><input name="since" data-col="4" data-match="range" placeholder="2000 or 1990-2010" aria-label="Filter by year joined" value="${esc(filters.since)}" autocomplete="off"></th>
-      <th>${filterSelect(5, "paid through year", paidYears.map(String).map((y) => [y, y]), false, filters.paid)}</th>
-      <th>${filterSelect(6, "recurring dues", [["yes", "Yes"], ["no", "No"]], false, filters.recurring)}</th>
-      <th>${filterSelect(7, "balance", [["owes", "Owes"], ["zero", "$0.00"], ["none", "Blank"]], false, filters.balance)}</th>
+      <th>${filterSelect(3, "type", namedOptions(types), true, filters.type)}</th>
+      <th>${filterSelect(4, "class", namedOptions(classes), true, filters.class)}</th>
+      <th><input name="since" data-col="5" data-match="range" placeholder="2000 or 1990-2010" aria-label="Filter by year joined" value="${esc(filters.since)}" autocomplete="off"></th>
+      <th>${filterSelect(6, "paid through year", paidYears.map(String).map((y) => [y, y]), false, filters.paid)}</th>
+      <th>${filterSelect(7, "recurring dues", [["yes", "Yes"], ["no", "No"]], false, filters.recurring)}</th>
+      <th>${filterSelect(8, "balance", [["owes", "Owes"], ["zero", "$0.00"], ["none", "Blank"]], false, filters.balance)}</th>
     </tr>`;
 
     const pageLinks = `<nav class="row roster-pagination" aria-label="Roster pages" style="align-items:center;justify-content:space-between">
@@ -445,7 +446,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
           </div>
           <div class="scroll"><table class="roster"><thead><tr>${COLUMNS.map(sortHeader).join("")}</tr>
             ${filterRow}</thead>
-          <tbody>${rows || '<tr><td colspan="8">No matching members. Adjust your filters or add a member.</td></tr>'}</tbody></table></div>
+          <tbody>${rows || '<tr><td colspan="9">No matching members. Adjust your filters or add a member.</td></tr>'}</tbody></table></div>
         </form>
         ${ROSTER_FILTER_SCRIPT}
         <p class="muted"><span id="count">${total} matching ${total === 1 ? "member" : "members"} · ${activeMembers} active members${guests ? ` and ${plural(guests, "guest")}` : ""}</span></p>
