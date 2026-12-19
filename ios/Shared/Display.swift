@@ -51,6 +51,7 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
     case monthlyGroups(MonthlyGroups)
     case event(Event)
     case join(Join)
+    case picture(Picture)
 
     struct Meeting: Codable, Hashable, Sendable {
         let id: String
@@ -133,6 +134,15 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
         let url: URL
         /// A QR code uploaded on the Slides tab. Without one, the TV makes a QR code for `url`.
         let qrImageUrl: URL?
+        /// The Knights' meeting logo, the same one as on the meeting slide.
+        let logoUrl: URL?
+    }
+
+    /// A whole slide made somewhere else (a flyer, a slide from another app), uploaded on the Slides tab.
+    struct Picture: Codable, Hashable, Sendable {
+        let id: String
+        let title: String
+        let imageUrl: URL
     }
 
     var id: String {
@@ -143,6 +153,7 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
         case let .monthlyGroups(s): s.id
         case let .event(s): s.id
         case let .join(s): s.id
+        case let .picture(s): s.id
         }
     }
 
@@ -154,7 +165,8 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
         case let .weeklyGroups(s): s.days.flatMap { $0.items.compactMap(\.imageUrl) }
         case let .monthlyGroups(s): s.items.compactMap(\.imageUrl)
         case let .event(s): [s.imageUrl].compactMap { $0 }
-        case let .join(s): [s.qrImageUrl].compactMap { $0 }
+        case let .join(s): [s.qrImageUrl, s.logoUrl].compactMap { $0 }
+        case let .picture(s): [s.imageUrl]
         }
     }
 
@@ -169,6 +181,7 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
         case "monthlyGroups": self = .monthlyGroups(try MonthlyGroups(from: decoder))
         case "event": self = .event(try Event(from: decoder))
         case "join": self = .join(try Join(from: decoder))
+        case "picture": self = .picture(try Picture(from: decoder))
         default: throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unknown slide type \(type)"))
         }
     }
@@ -183,6 +196,7 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
         case let .monthlyGroups(s): try c.encode("monthlyGroups", forKey: .type); try s.encode(to: encoder)
         case let .event(s): try c.encode("event", forKey: .type); try s.encode(to: encoder)
         case let .join(s): try c.encode("join", forKey: .type); try s.encode(to: encoder)
+        case let .picture(s): try c.encode("picture", forKey: .type); try s.encode(to: encoder)
         }
     }
 }

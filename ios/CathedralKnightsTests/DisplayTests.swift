@@ -20,7 +20,8 @@ final class DisplayTests: XCTestCase {
        {"weekday":"Wednesday","items":[{"title":"Reasonable Faith","time":"6:00 PM","location":""}]},
        {"weekday":"Thursday","items":[{"title":"The Breach","time":"6:30 AM","location":""}]}]},
       {"type":"somethingNew","id":"later","whatever":true},
-      {"type":"join","id":"join","heading":"Calling all Cathedral Men!","body":"Become a member today.","url":"https://app.example.test/join","qrImageUrl":"https://app.example.test/api/display/uploads/joinQr?v=1"}]}
+      {"type":"join","id":"join","heading":"Calling all Cathedral Men!","body":"Become a member today.","url":"https://app.example.test/join","qrImageUrl":"https://app.example.test/api/display/uploads/joinQr?v=1","logoUrl":"https://app.example.test/api/display/uploads/meetingLogo?v=1"},
+      {"type":"picture","id":"picture-3","title":"Fish Fry","imageUrl":"https://app.example.test/api/display/pictures/3?v=1"}]}
     """
 
     private func response() throws -> DisplayResponse {
@@ -29,7 +30,7 @@ final class DisplayTests: XCTestCase {
 
     func testDecodesSlidesAndSkipsTypesItDoesNotKnow() throws {
         let r = try response()
-        XCTAssertEqual(r.slides.map(\.id), ["meeting-1", "award-knightOfMonth-2027-01", "award-knightOfYear-2026", "weekly-groups", "join"])
+        XCTAssertEqual(r.slides.map(\.id), ["meeting-1", "award-knightOfMonth-2027-01", "award-knightOfYear-2026", "weekly-groups", "join", "picture-3"])
         guard case let .award(knight) = r.slides[1] else { return XCTFail("not an award") }
         XCTAssertEqual(knight.displayName, "Knight Sample Person")
         XCTAssertEqual(knight.text, "Brother Knight Sample Person has been chosen as the January 2027 Knight of the Month!")
@@ -39,12 +40,15 @@ final class DisplayTests: XCTestCase {
         guard case let .meeting(meeting) = r.slides[0] else { return XCTFail("not the meeting") }
         XCTAssertNil(meeting.imageUrl)
         XCTAssertEqual(r.slides[3].imageURLs.map(\.lastPathComponent), ["forge.jpeg"])
-        XCTAssertEqual(r.slides[4].imageURLs.first?.path, "/api/display/uploads/joinQr")
+        XCTAssertEqual(r.slides[4].imageURLs.map(\.path), ["/api/display/uploads/joinQr", "/api/display/uploads/meetingLogo"])
+        guard case let .picture(picture) = r.slides[5] else { return XCTFail("not the picture slide") }
+        XCTAssertEqual(picture.title, "Fish Fry")
+        XCTAssertEqual(r.slides[5].imageURLs.map(\.path), ["/api/display/pictures/3"])
     }
 
     func testKeepsTheWeekOnOnePageAndSplitsBoxesEvenly() throws {
         let pages = DisplayPage.pages(from: try response().slides)
-        XCTAssertEqual(pages.map(\.id), ["meeting-1", "award-knightOfMonth-2027-01", "award-knightOfYear-2026", "weekly-groups", "join"])
+        XCTAssertEqual(pages.map(\.id), ["meeting-1", "award-knightOfMonth-2027-01", "award-knightOfYear-2026", "weekly-groups", "join", "picture-3"])
         guard case let .weeklyGroups(week) = pages[3].slide else { return XCTFail("not the week") }
         XCTAssertEqual(week.days.map(\.weekday), ["Monday", "Tuesday", "Wednesday", "Thursday"])
         XCTAssertEqual(DisplayPage.chunks(Array(1...7)), [[1, 2, 3], [4, 5], [6, 7]])

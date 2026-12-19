@@ -14,7 +14,8 @@ struct SlideView: View {
         case let .weeklyGroups(s): WeeklyGroupsSlide(slide: s, images: images, councilNumber: councilNumber)
         case let .monthlyGroups(s): MonthlyGroupsSlide(slide: s, images: images, councilNumber: councilNumber)
         case let .event(s): EventSlide(slide: s, image: s.imageUrl.flatMap { images[$0] })
-        case let .join(s): JoinSlide(slide: s, qrImage: s.qrImageUrl.flatMap { images[$0] })
+        case let .join(s): JoinSlide(slide: s, qrImage: s.qrImageUrl.flatMap { images[$0] }, logo: s.logoUrl.flatMap { images[$0] })
+        case let .picture(s): PictureSlide(slide: s, image: images[s.imageUrl])
         }
     }
 }
@@ -44,6 +45,67 @@ private extension Font {
     }
 }
 
+/// The screen's margins, the same on every slide.
+private enum Margins {
+    static let horizontal: CGFloat = 120
+    static let vertical: CGFloat = 70
+    /// The width left between the side margins on the TV's 1920-point-wide screen.
+    static let width: CGFloat = 1920 - 2 * horizontal
+}
+
+private struct SlideScaleKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 1
+}
+
+private extension EnvironmentValues {
+    /// How much smaller a slide's type and pictures are drawn so all of it fits on the screen (1 is full size).
+    var slideScale: CGFloat {
+        get { self[SlideScaleKey.self] }
+        set { self[SlideScaleKey.self] = newValue }
+    }
+}
+
+/// The slides' serif type, made smaller with the rest of the slide when it has to fit.
+private struct SlideFont: ViewModifier {
+    @Environment(\.slideScale) var scale
+    let size: CGFloat
+    var weight: Font.Weight = .regular
+    var italic = false
+
+    func body(content: Content) -> some View {
+        let font = Font.system(size: size * scale, weight: weight, design: .serif)
+        content.font(italic ? font.italic() : font)
+    }
+}
+
+private extension View {
+    func slideFont(_ size: CGFloat, weight: Font.Weight = .regular, italic: Bool = false) -> some View {
+        modifier(SlideFont(size: size, weight: weight, italic: italic))
+    }
+}
+
+/// Fits a slide inside the screen's margins: the full size when it all shows, else smaller steps until it does.
+/// Long award posts and busy weeks get smaller type and pictures instead of running off the screen.
+private struct FitOnSlide<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            content.environment(\.slideScale, 1)
+            content.environment(\.slideScale, 0.92)
+            content.environment(\.slideScale, 0.84)
+            content.environment(\.slideScale, 0.76)
+            content.environment(\.slideScale, 0.68)
+            content.environment(\.slideScale, 0.6)
+            content.environment(\.slideScale, 0.52)
+            content.environment(\.slideScale, 0.44)
+            content.environment(\.slideScale, 0.36)
+        }
+        .padding(.horizontal, Margins.horizontal)
+        .padding(.vertical, Margins.vertical)
+    }
+}
+
 /// The council's shield (with its Council 6540 ribbon), `size` points tall.
 struct Emblem: View {
     var size: CGFloat
@@ -57,46 +119,50 @@ struct Emblem: View {
 }
 
 private struct SponsorFooter: View {
+    @Environment(\.slideScale) var scale
     let councilNumber: String
     var body: some View {
-        HStack(spacing: 28) {
+        HStack(spacing: 28 * scale) {
             Text("Sponsored by:")
-            Emblem(size: 110)
+            Emblem(size: 110 * scale)
             Text(councilNumber.isEmpty ? "the Knights of Columbus" : "Council \(councilNumber)")
         }
-        .font(.slide(36))
+        .slideFont(36)
         .foregroundStyle(Theme.gold)
     }
 }
 
 /// A rounded navy box with a soft gold glow, for each day's groups.
 private struct GlowBox<Content: View>: View {
+    @Environment(\.slideScale) var scale
     var width: CGFloat = 480
-    var minHeight: CGFloat = 330
+    var minHeight: CGFloat = 0
     var padding: CGFloat = 36
     @ViewBuilder var content: Content
     var body: some View {
         content
             .multilineTextAlignment(.center)
-            .padding(padding)
+            .padding(padding * scale)
             .frame(width: width)
-            .frame(minHeight: minHeight, alignment: .top)
+            .frame(minHeight: minHeight * scale, alignment: .top)
             .background(Theme.navy, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Theme.gold.opacity(0.55), lineWidth: 3))
             .shadow(color: Theme.gold.opacity(0.55), radius: 26)
     }
 }
 
-/// A group's logo, fit inside its box, or nothing while it loads.
+/// A logo, fit inside `maxHeight` points (made smaller with the slide), or nothing while it loads.
 private struct Logo: View {
+    @Environment(\.slideScale) var scale
     let image: UIImage?
+    var maxWidth: CGFloat = .infinity
     var maxHeight: CGFloat
     var body: some View {
         if let image {
             Image(uiImage: image)
                 .resizable()
                 .scaledToFit()
-                .frame(maxHeight: maxHeight)
+                .frame(maxWidth: maxWidth == .infinity ? .infinity : maxWidth * scale, maxHeight: maxHeight * scale)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .accessibilityHidden(true)
         }
@@ -130,38 +196,46 @@ private struct MeetingSlide: View {
     var body: some View {
         ZStack {
             NavyGoldBackground()
-            HStack(spacing: 80) {
-                VStack(alignment: .leading, spacing: 44) {
+            FitOnSlide { Content(slide: slide, logo: logo) }
+        }
+    }
+
+    private struct Content: View {
+        @Environment(\.slideScale) var scale
+        let slide: DisplaySlide.Meeting
+        let logo: UIImage?
+
+        var body: some View {
+            HStack(spacing: 80 * scale) {
+                VStack(alignment: .leading, spacing: 44 * scale) {
                     Text(slide.heading)
-                        .font(.slide(100))
+                        .slideFont(100)
                     Text("Day:  \(slide.date)")
                     Text("Meeting Time:  \(slide.time)")
                     if !slide.location.isEmpty {
                         Text(slide.location)
-                            .font(.slide(48))
+                            .slideFont(48)
                             .opacity(0.9)
                     }
                 }
-                .font(.slide(62))
+                .slideFont(62)
                 .foregroundStyle(Theme.gold)
-                .lineLimit(2)
-                .minimumScaleFactor(0.6)
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if let logo {
                     Image(uiImage: logo)
                         .resizable()
                         .scaledToFit()
-                        .frame(maxWidth: 620, maxHeight: 620)
+                        .frame(maxWidth: 620 * scale, maxHeight: 620 * scale)
                         .accessibilityHidden(true)
                 } else {
-                    Emblem(size: 460)
+                    Emblem(size: 460 * scale)
                 }
             }
-            .padding(.horizontal, 140)
         }
     }
 }
 
+/// The winner's photo beside the post's words, like the Upcoming Event slide.
 private struct AwardSlide: View {
     let slide: DisplaySlide.Award
     let image: UIImage?
@@ -170,47 +244,52 @@ private struct AwardSlide: View {
     var body: some View {
         ZStack {
             Theme.navy.ignoresSafeArea()
-            HStack(spacing: 60) {
-                Emblem(size: 560)
-                    .frame(width: 460)
-                VStack(spacing: 22) {
-                    VStack(spacing: 4) {
+            FitOnSlide { Content(slide: slide, image: image) }
+        }
+    }
+
+    private struct Content: View {
+        @Environment(\.slideScale) var scale
+        let slide: DisplaySlide.Award
+        let image: UIImage?
+
+        var body: some View {
+            HStack(spacing: 70 * scale) {
+                if slide.imageUrl != nil {
+                    Photo(image: image, maxWidth: 680 * scale, maxHeight: 900 * scale)
+                } else {
+                    Emblem(size: 520 * scale)
+                }
+                VStack(alignment: .leading, spacing: 24 * scale) {
+                    VStack(alignment: .leading, spacing: 4 * scale) {
                         Text(slide.heading)
-                        if !slide.period.isEmpty { Text(slide.period) }
+                            .slideFont(80)
+                        if !slide.period.isEmpty {
+                            Text(slide.period)
+                                .slideFont(56)
+                                .opacity(0.9)
+                        }
                     }
-                    .font(.slide(80))
                     .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    if slide.imageUrl != nil {
-                        Photo(image: image, maxWidth: 1000, maxHeight: slide.period.isEmpty ? 620 : 540)
-                            .frame(minHeight: image == nil ? 540 : nil)
-                    }
-                    // The post's own words, or just the name when the post had no text.
+                    // The post's own words, all of them, or just the name when the post had no text.
                     if let text = slide.text, !text.isEmpty {
                         Text(text)
-                            .font(.slide(slide.imageUrl == nil ? 64 : 46))
+                            .slideFont(46)
                             .foregroundStyle(Theme.gold)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(4)
-                            .minimumScaleFactor(0.5)
                     } else if let name = slide.displayName {
                         Text(name)
-                            .font(.slide(slide.imageUrl == nil ? 84 : 60))
+                            .slideFont(70)
                             .foregroundStyle(Theme.gold)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.5)
                     }
                     if let note = slide.note {
                         Text(note)
-                            .font(.slide(30))
+                            .slideFont(32)
                             .foregroundStyle(.white.opacity(0.9))
                     }
                 }
-                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 60)
         }
     }
 }
@@ -220,47 +299,55 @@ private struct WeeklyGroupsSlide: View {
     let images: [URL: UIImage]
     let councilNumber: String
 
-    /// Every day on one slide: the boxes share the screen's width.
-    private var boxWidth: CGFloat {
-        let count = CGFloat(max(slide.days.count, 1))
-        return min(480, (1640 - (count - 1) * 28) / count)
-    }
-
     var body: some View {
         ZStack {
             NavyGoldBackground()
+            FitOnSlide { Content(slide: slide, images: images, councilNumber: councilNumber) }
+        }
+    }
+
+    private struct Content: View {
+        @Environment(\.slideScale) var scale
+        let slide: DisplaySlide.WeeklyGroups
+        let images: [URL: UIImage]
+        let councilNumber: String
+
+        /// Every day on one slide: the boxes share the width between the margins.
+        private var boxWidth: CGFloat {
+            let count = CGFloat(max(slide.days.count, 1))
+            return min(480, (Margins.width - (count - 1) * 24) / count)
+        }
+
+        var body: some View {
             VStack(spacing: 0) {
-                Text(slide.heading).font(.slide(84))
-                Text(slide.subheading).font(.slide(48))
-                Spacer(minLength: 24)
-                HStack(alignment: .top, spacing: 28) {
+                Text(slide.heading).slideFont(84)
+                Text(slide.subheading).slideFont(48)
+                Spacer(minLength: 30 * scale)
+                HStack(alignment: .top, spacing: 24) {
                     ForEach(slide.days, id: \.weekday) { day in
-                        GlowBox(width: boxWidth, minHeight: 420, padding: 18) {
-                            VStack(spacing: 14) {
+                        GlowBox(width: boxWidth, minHeight: 300, padding: 18) {
+                            VStack(spacing: 14 * scale) {
                                 Text(day.weekday)
-                                    .font(.slide(40))
+                                    .slideFont(40)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.6)
                                 ForEach(Array(day.items.enumerated()), id: \.offset) { _, item in
-                                    VStack(spacing: 6) {
-                                        Logo(image: item.imageUrl.flatMap { images[$0] }, maxHeight: day.items.count > 1 ? 130 : 200)
-                                        Text(item.title).font(.slide(28))
-                                        Text(item.time).font(.slide(26).italic())
+                                    VStack(spacing: 6 * scale) {
+                                        Logo(image: item.imageUrl.flatMap { images[$0] }, maxHeight: day.items.count > 1 ? 130 : 190)
+                                        Text(item.title).slideFont(28)
+                                        Text(item.time).slideFont(26, italic: true)
                                     }
-                                    .lineLimit(2)
-                                    .minimumScaleFactor(0.6)
                                 }
                             }
                             .foregroundStyle(Theme.gold)
                         }
                     }
                 }
-                Spacer(minLength: 24)
+                Spacer(minLength: 30 * scale)
                 SponsorFooter(councilNumber: councilNumber)
             }
             .foregroundStyle(Theme.gold)
-            .padding(.vertical, 50)
-            .padding(.horizontal, 80)
+            .multilineTextAlignment(.center)
         }
     }
 }
@@ -273,40 +360,46 @@ private struct MonthlyGroupsSlide: View {
     var body: some View {
         ZStack {
             NavyGoldBackground()
+            FitOnSlide { Content(slide: slide, images: images, councilNumber: councilNumber) }
+        }
+    }
+
+    private struct Content: View {
+        @Environment(\.slideScale) var scale
+        let slide: DisplaySlide.MonthlyGroups
+        let images: [URL: UIImage]
+        let councilNumber: String
+
+        var body: some View {
             VStack(spacing: 0) {
-                Text(slide.heading).font(.slide(84))
-                Text(slide.subheading).font(.slide(48))
-                Spacer(minLength: 24)
-                HStack(alignment: .top, spacing: 70) {
+                Text(slide.heading).slideFont(84)
+                Text(slide.subheading).slideFont(48)
+                Spacer(minLength: 30 * scale)
+                HStack(alignment: .top, spacing: 60) {
                     ForEach(Array(slide.items.enumerated()), id: \.offset) { _, item in
-                        GlowBox(minHeight: 420, padding: 28) {
-                            VStack(spacing: 14) {
-                                Logo(image: item.imageUrl.flatMap { images[$0] }, maxHeight: 220)
+                        GlowBox(width: 480, minHeight: 300, padding: 28) {
+                            VStack(spacing: 14 * scale) {
+                                Logo(image: item.imageUrl.flatMap { images[$0] }, maxHeight: 210)
                                 Text(item.when)
-                                    .font(.slide(36))
+                                    .slideFont(36)
                                 Text(item.title)
-                                    .font(.slide(40))
+                                    .slideFont(40)
                                     .foregroundStyle(.white)
-                                    .lineLimit(3)
-                                    .minimumScaleFactor(0.6)
                                 Text(item.time)
-                                    .font(.slide(34).italic())
+                                    .slideFont(34, italic: true)
                                 Text("Next: \(item.next)")
-                                    .font(.slide(28))
+                                    .slideFont(28)
                                     .foregroundStyle(.white.opacity(0.85))
-                                    .lineLimit(2)
-                                    .minimumScaleFactor(0.7)
                             }
                             .foregroundStyle(Theme.gold)
                         }
                     }
                 }
-                Spacer(minLength: 24)
+                Spacer(minLength: 30 * scale)
                 SponsorFooter(councilNumber: councilNumber)
             }
             .foregroundStyle(Theme.gold)
-            .padding(.vertical, 50)
-            .padding(.horizontal, 100)
+            .multilineTextAlignment(.center)
         }
     }
 }
@@ -360,42 +453,92 @@ private struct EventSlide: View {
     }
 }
 
+/// The Knights' meeting logo and the join words beside a QR code big enough to scan from across the room.
 private struct JoinSlide: View {
     let slide: DisplaySlide.Join
     /// The QR code uploaded on the Slides tab, once it has loaded.
     let qrImage: UIImage?
+    /// The Knights' meeting logo, the same one as on the meeting slide, once it has loaded.
+    let logo: UIImage?
 
     var body: some View {
         ZStack {
             Theme.navy.ignoresSafeArea()
-            Emblem(size: 760).opacity(0.15)
-            VStack(spacing: 44) {
-                Text(slide.heading)
-                    .font(.slide(84))
-                Text(slide.body)
-                    .font(.slide(56))
-                    .multilineTextAlignment(.center)
-                Group {
-                    if let qrImage {
-                        Image(uiImage: qrImage)
-                            .interpolation(.none)
+            FitOnSlide { Content(slide: slide, qrImage: qrImage, logo: logo) }
+        }
+    }
+
+    private struct Content: View {
+        @Environment(\.slideScale) var scale
+        let slide: DisplaySlide.Join
+        let qrImage: UIImage?
+        let logo: UIImage?
+
+        var body: some View {
+            HStack(spacing: 90 * scale) {
+                VStack(alignment: .leading, spacing: 36 * scale) {
+                    if let logo {
+                        Image(uiImage: logo)
                             .resizable()
                             .scaledToFit()
-                            .accessibilityLabel("QR code to join")
-                    } else if slide.qrImageUrl == nil {
-                        QRCodeView(url: slide.url)
-                    } else {
-                        Color.white
+                            .frame(maxWidth: 700 * scale, maxHeight: 300 * scale, alignment: .leading)
+                            .accessibilityHidden(true)
+                    } else if slide.logoUrl == nil {
+                        Emblem(size: 260 * scale)
                     }
+                    Text(slide.heading)
+                        .slideFont(84)
+                    Text(slide.body)
+                        .slideFont(54)
                 }
-                .frame(width: 280, height: 280)
-                    .padding(18)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 12))
-                Text("Scan to join today!")
-                    .font(.slide(34))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(spacing: 28 * scale) {
+                    Group {
+                        if let qrImage {
+                            Image(uiImage: qrImage)
+                                .interpolation(.none)
+                                .resizable()
+                                .scaledToFit()
+                                .accessibilityLabel("QR code to join")
+                        } else if slide.qrImageUrl == nil {
+                            QRCodeView(url: slide.url)
+                        } else {
+                            Color.white
+                        }
+                    }
+                    .frame(width: 560 * scale, height: 560 * scale)
+                    .padding(24 * scale)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 16))
+                    Text("Scan to join today!")
+                        .slideFont(44)
+                        .foregroundStyle(Theme.gold)
+                }
             }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 160)
+        }
+    }
+}
+
+/// A whole slide made somewhere else, shown as large as fits inside the margins.
+private struct PictureSlide: View {
+    let slide: DisplaySlide.Picture
+    let image: UIImage?
+
+    var body: some View {
+        ZStack {
+            Theme.navy.ignoresSafeArea()
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, Margins.horizontal)
+                    .padding(.vertical, Margins.vertical)
+                    .accessibilityLabel(slide.title)
+            } else {
+                Emblem(size: 360).opacity(0.2)
+            }
         }
     }
 }
