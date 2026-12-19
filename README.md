@@ -109,19 +109,20 @@ The Android app lives in [`android/`](android/), with its own [README](android/R
 The Apple TV app loops slides that the server builds from what officers already post on the website, so nothing is
 made twice:
 
-- **Next Council Meeting:** the next calendar event named "Council Meeting" (not the officers' meeting).
+- **Next Council Meeting:** the next calendar event named "Council Meeting" (not the officers' meeting), with a logo uploaded on the Slides tab or else the meeting's picture on the website.
 - **Knight and Family of the Month, Knight and Family of the Year:** news posts whose titles say so, such as
   "January 2027 Knight of the Month announced" or "2026 Knight of the Year announced". The name comes from the
-  post's sentence ("… has been chosen as …", "… is the …", "Congratulations to …"), and the photo from the post, in
+  post's sentence ("… has been chosen as …", "… is the …", "Congratulations to …"), the slide shows the post's own words, and the photo comes from the post, in
   either place eCatholic keeps it (in the post's text, or as its featured image). Winners are saved, so a Knight of
   the Year stays up after the post leaves the 20-post news feed. A month's award shows until two months after its
   month, a year's award through the next year.
-- **Weekly and monthly groups:** events that repeat every week or every month, with their day and time.
+- **Weekly and monthly groups:** events that repeat every week (all on one slide, under their day) or every month, each with its day, time and logo from its event page.
 - **Upcoming events:** the next six one-time events, each with the picture from its page on the website.
-- **Calling all Cathedral Men!:** a QR code for `/join`.
+- **Calling all Cathedral Men!:** a QR code uploaded on the Slides tab, or else one the TV makes for `/join`.
 
 On the dashboard's **Slides** tab, officers set how many seconds each slide stays up (5 to 120) and turn each kind of
-slide on or off, with a preview that plays the loop as the TV shows it. Every officer can see the tab; read-only
+slide on or off, upload the join slide's QR code and the meeting slide's logo (PNG or JPEG, up to 1 MB), and watch a
+preview that plays the loop as the TV shows it. Every officer can see the tab; read-only
 officers can't change it. Until it's saved, `DISPLAY_SLIDE_SECONDS` (12) and `DISPLAY_JOIN_SLIDE` apply.
 `DISPLAY_REFRESH_SECONDS` (900) sets how often the TV asks for new slides, so a change reaches it within about 15
 minutes.

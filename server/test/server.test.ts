@@ -1762,10 +1762,32 @@ describe("API + Wallet", () => {
       expect(after).toContain("Turned off: Knight of the Month");
       expect(after).not.toContain('name="show" value="join" checked');
 
+      // Pictures for the slides: the join slide's QR code, PNG or JPEG only.
+      const upload = (cookie: string, kind: string, bytes: Uint8Array, name = "qr.png") => {
+        const fd = new FormData();
+        fd.append("file", new File([bytes], name, { type: "image/png" }));
+        return app.request(`/admin/slides/upload/${kind}`, { method: "POST", headers: { cookie }, body: fd });
+      };
+      const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+      expect(decodeURIComponent((await upload(admin, "joinQr", new TextEncoder().encode("<svg onload=alert(1)>"), "qr.svg")).headers.get("location")!)).toContain("isn't a PNG or JPEG");
+      expect(decodeURIComponent((await upload(admin, "joinQr", png)).headers.get("location")!)).toContain("Saved the join slide qr code");
+      await save(admin, "slide_seconds=20&show=meeting&show=weeklyGroups&show=join");
+      const withQr = (await (await app.request("/api/display")).json()).slides.at(-1);
+      expect(withQr.type).toBe("join");
+      expect(withQr.qrImageUrl).toMatch(/^https:\/\/app\.example\.test\/api\/display\/uploads\/joinQr\?v=\d+$/);
+      const served = await app.request("/api/display/uploads/joinQr");
+      expect(served.headers.get("content-type")).toBe("image/png");
+      expect(new Uint8Array(await served.arrayBuffer())).toEqual(png);
+      expect((await app.request("/api/display/uploads/nope")).status).toBe(404);
+      await post("/admin/slides/upload/joinQr/delete", admin);
+      expect((await app.request("/api/display/uploads/joinQr")).status).toBe(404);
+      await save(admin, "slide_seconds=20&show=meeting&show=weeklyGroups");
+
       // A read-only officer sees the tab but can't save.
       await post("/admin/officers/sam/permissions", admin, { readonly: "1" });
       expect((await app.request("/admin/slides", { headers: { cookie: sam } })).status).toBe(200);
       expect((await save(sam, "slide_seconds=30&show=join")).status).toBe(403);
+      expect((await upload(sam, "meetingLogo", png)).status).toBe(403);
       expect((await (await app.request("/api/display")).json()).slideSeconds).toBe(20);
     });
   });

@@ -5,7 +5,7 @@ import type { DB } from "../src/db.js";
 import { openSqlite as openDb } from "../src/platform/node-sqlite.js";
 import { describeRepeat, expandCalendar } from "../src/feeds/calendar.js";
 import { parseNews, parseNewsEntries } from "../src/feeds/news.js";
-import { awardDisplayName, awardName, awardsFromEntry, buildSlides, latestAwards, pagePicture, pagePictures, saveAwards } from "../src/feeds/display.js";
+import { awardDisplayName, awardName, awardsFromEntry, buildSlides, latestAwards, pagePicture, pagePictures, picturePages, saveAwards } from "../src/feeds/display.js";
 import { createApp } from "../src/app.js";
 import { initConfig } from "../src/config.js";
 
@@ -67,7 +67,8 @@ describe("pictures on website pages", () => {
     const html = `<header><img src="https://files.example.test/1/pictures/2021/7/apple-touch-icon.png?t=1"></header>
       <main><img alt="The Foxhole" src="https://files.example.test/1/pictures/2026/12/The%20Foxhole.jpeg?t=2"></main>`;
     expect(pagePicture(html, "https://example.test/events/the-foxhole")).toBe("https://files.example.test/1/pictures/2026/12/The%20Foxhole.jpeg?t=2");
-    expect(pagePicture(`<img src="/pictures/2026/12/shield-1024-2.png">`, "https://example.test/events/x")).toBeNull();
+    // An event's own picture counts, even the council's shield (the meeting's logo).
+    expect(pagePicture(`<img src="/pictures/2026/12/shield-1024-2.png">`, "https://example.test/events/x")).toBe("https://example.test/pictures/2026/12/shield-1024-2.png");
     expect(pagePicture(`<img src="/images/spacer.gif">`, "https://example.test/events/x")).toBeNull();
   });
 
@@ -119,6 +120,9 @@ describe("display slides", () => {
   const pictures = new Map<string, string | null>([
     ["https://example.test/news/january-2027-knight-of-the-month-announced", "https://files.example.test/pictures/2026/12/sample.jpeg"],
     ["https://example.test/events/4th-sunday-of-advent-breakfast", "https://files.example.test/pictures/2026/12/breakfast.jpeg"],
+    ["https://example.test/events/the-forge", "https://files.example.test/pictures/2026/12/forge.jpeg"],
+    ["https://example.test/events/men-s-movie-night", "https://files.example.test/pictures/2026/12/movie.jpeg"],
+    ["https://example.test/events/monthly-council-meeting", "https://files.example.test/pictures/2026/12/shield.png"],
   ]);
   const slides = buildSlides(events, latest, pictures, { timeZone: "America/Chicago", councilName: "Council", councilNumber: "0000", joinUrl: "https://app.example.test/join", now: NOW });
 
@@ -128,12 +132,17 @@ describe("display slides", () => {
 
   it("shows the next council meeting, not the officers' meeting", () => {
     const m = slides[0];
-    expect(m.type === "meeting" && m).toMatchObject({ heading: "Next Council Meeting", date: "Thursday, January 21, 2027", time: "7:00 PM" });
+    expect(m.type === "meeting" && m).toMatchObject({ heading: "Next Council Meeting", date: "Thursday, January 21, 2027", time: "7:00 PM", imageUrl: "https://files.example.test/pictures/2026/12/shield.png" });
+    // A logo uploaded on the Slides tab comes first.
+    const uploaded = buildSlides(events, [], pictures, { timeZone: "America/Chicago", councilName: "C", councilNumber: "0", joinUrl: "https://app.example.test/join", joinQrImageUrl: "https://app.example.test/api/display/uploads/joinQr?v=1", meetingLogoUrl: "https://app.example.test/api/display/uploads/meetingLogo?v=1", now: NOW });
+    expect(uploaded[0]).toMatchObject({ type: "meeting", imageUrl: "https://app.example.test/api/display/uploads/meetingLogo?v=1" });
+    expect(uploaded.at(-1)).toMatchObject({ type: "join", qrImageUrl: "https://app.example.test/api/display/uploads/joinQr?v=1" });
   });
 
   it("uses the full-size picture from the post's page, else the feed's", () => {
     const knight = slides.find((s) => s.type === "award" && s.kind === "knightOfMonth");
-    expect(knight).toMatchObject({ heading: "Knight of the Month", period: "January 2027", displayName: "Knight Sample Person", imageUrl: "https://files.example.test/pictures/2026/12/sample.jpeg" });
+    expect(knight).toMatchObject({ heading: "Knight of the Month", period: "January 2027", displayName: "Knight Sample Person", imageUrl: "https://files.example.test/pictures/2026/12/sample.jpeg",
+      text: "Brother Knight Sample Person has been chosen as the January Knight of the Month!" });
     const family = slides.find((s) => s.type === "award" && s.kind === "familyOfMonth");
     expect(family).toMatchObject({ imageUrl: "https://example.test/thumb/pictures-news/2026/12/sample%20family.png" });
     const year = slides.find((s) => s.type === "award" && s.kind === "knightOfYear");
@@ -143,23 +152,34 @@ describe("display slides", () => {
   it("lays out this week's groups by day from Monday", () => {
     const w = slides.find((s) => s.type === "weeklyGroups");
     expect(w?.type === "weeklyGroups" && w.days).toEqual([
-      { weekday: "Monday", items: [{ title: "The Forge", time: "7:00 PM", location: "" }] },
-      { weekday: "Wednesday", items: [{ title: "Reasonable Faith", time: "6:00 PM", location: "" }, { title: "Dads in Prayer", time: "8:30 PM", location: "" }] },
-      { weekday: "Saturday", items: [{ title: "The Foxhole", time: "6:30 AM", location: "Basement Room #3" }] },
+      { weekday: "Monday", items: [{ title: "The Forge", time: "7:00 PM", location: "", imageUrl: "https://files.example.test/pictures/2026/12/forge.jpeg" }] },
+      { weekday: "Wednesday", items: [{ title: "Reasonable Faith", time: "6:00 PM", location: "", imageUrl: null }, { title: "Dads in Prayer", time: "8:30 PM", location: "", imageUrl: null }] },
+      { weekday: "Saturday", items: [{ title: "The Foxhole", time: "6:30 AM", location: "Basement Room #3", imageUrl: null }] },
     ]);
   });
 
   it("lists monthly gatherings with when they happen", () => {
     const m = slides.find((s) => s.type === "monthlyGroups");
-    expect(m?.type === "monthlyGroups" && m.items.map((i) => [i.title, i.when, i.time])).toEqual([
-      ["1st Wed. Votive Mass for St. Joseph", "1st Wednesday of the month", "6:45 AM"],
-      ["Men's Movie Night", "4th Sunday of the month", "7:30 PM"],
+    expect(m?.type === "monthlyGroups" && m.items.map((i) => [i.title, i.when, i.time, i.imageUrl])).toEqual([
+      ["1st Wed. Votive Mass for St. Joseph", "1st Wednesday of the month", "6:45 AM", null],
+      ["Men's Movie Night", "4th Sunday of the month", "7:30 PM", "https://files.example.test/pictures/2026/12/movie.jpeg"],
     ]);
   });
 
   it("gives one-time events their picture and a short description", () => {
     const e = slides.find((s) => s.type === "event");
     expect(e).toMatchObject({ title: "4th Sunday of Advent Breakfast", date: "Sunday, December 20, 2026", time: "6:00 AM", imageUrl: "https://files.example.test/pictures/2026/12/breakfast.jpeg", summary: "Help serve breakfast after every Mass. Sign up to volunteer." });
+  });
+
+  it("asks for each group's, the meeting's and each event's page once", () => {
+    const pages = picturePages(events, latest, {}, NOW);
+    expect(pages).toContain("https://example.test/events/monthly-council-meeting");
+    expect(pages).toContain("https://example.test/events/the-forge");
+    expect(pages).toContain("https://example.test/events/men-s-movie-night");
+    expect(pages).toContain("https://example.test/events/4th-sunday-of-advent-breakfast");
+    expect(pages).not.toContain("https://example.test/events/monthly-officer-meeting");
+    expect(new Set(pages).size).toBe(pages.length);
+    expect(picturePages(events, latest, { weeklyGroups: false }, NOW)).not.toContain("https://example.test/events/the-forge");
   });
 
   it("drops a month award once its month is long past", () => {
