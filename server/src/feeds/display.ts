@@ -4,7 +4,7 @@ import { decodeEntities } from "../util/html.js";
 import { zoneFormatter } from "../util/time.js";
 import type { CalendarEvent } from "./calendar.js";
 import type { NewsEntry } from "./news.js";
-import type { SlideKind } from "../settings.js";
+import { SLIDE_KINDS, type SlideKind } from "../settings.js";
 
 /**
  * The Apple TV display: a loop of slides built from what officers already post on the website, so
@@ -243,6 +243,8 @@ export interface DisplayOptions {
   joinQrImageUrl?: string | null;
   /** The meeting slide's logo, uploaded on the Slides tab. Without it the slide uses the meeting's picture on the website. */
   meetingLogoUrl?: string | null;
+  /** Picture slides uploaded on the Slides tab and turned on, in upload order, each placed after a kind of slide. */
+  pictureSlides?: PictureSlide[];
   /** Kinds of slide turned off on the dashboard's Slides tab. Missing kinds are shown. */
   show?: Partial<Record<SlideKind, boolean>>;
   now?: Date;
@@ -254,7 +256,54 @@ export type Slide =
   | { type: "weeklyGroups"; id: string; heading: string; subheading: string; days: { weekday: string; items: { title: string; time: string; location: string; imageUrl: string | null }[] }[] }
   | { type: "monthlyGroups"; id: string; heading: string; subheading: string; items: { title: string; when: string; time: string; next: string; location: string; imageUrl: string | null }[] }
   | { type: "event"; id: string; title: string; date: string; time: string; location: string; summary: string; imageUrl: string | null; start: string }
-  | { type: "join"; id: string; heading: string; body: string; url: string; qrImageUrl: string | null };
+  | { type: "join"; id: string; heading: string; body: string; url: string; qrImageUrl: string | null; logoUrl: string | null }
+  | { type: "picture"; id: string; title: string; imageUrl: string };
+
+/** Where a picture slide goes in the loop: first, last, or after the slides of one kind. */
+export type PicturePlacement = "start" | SlideKind | "end";
+export interface PictureSlide {
+  id: string;
+  title: string;
+  imageUrl: string;
+  after: PicturePlacement;
+}
+
+/** Which kind of slide a built slide is, for placing picture slides. */
+function slideKind(s: Slide): SlideKind | null {
+  switch (s.type) {
+    case "award":
+      return s.kind;
+    case "picture":
+      return null;
+    default:
+      return s.type;
+  }
+}
+
+/**
+ * Puts each picture slide after the slides of the kind it was placed after. When that kind shows nothing right now
+ * (turned off, or nothing on the website), it goes where those slides would have been.
+ */
+export function placePictureSlides(slides: Slide[], pictures: PictureSlide[]): Slide[] {
+  const rank = (p: PicturePlacement) => (p === "start" ? -1 : p === "end" ? SLIDE_KINDS.length : SLIDE_KINDS.indexOf(p));
+  const out = [...slides];
+  // Later placements first, so earlier inserts don't move the spots of later ones; same placement keeps upload order.
+  const groups = new Map<number, PictureSlide[]>();
+  for (const p of pictures) {
+    const r = rank(p.after);
+    if (r < -1) continue;
+    groups.set(r, [...(groups.get(r) ?? []), p]);
+  }
+  for (const r of [...groups.keys()].sort((a, b) => b - a)) {
+    let at = 0;
+    out.forEach((s, i) => {
+      const k = slideKind(s);
+      if (k !== null && SLIDE_KINDS.indexOf(k) <= r) at = i + 1;
+    });
+    out.splice(at, 0, ...groups.get(r)!.map((p): Slide => ({ type: "picture", id: `picture-${p.id}`, title: p.title, imageUrl: p.imageUrl })));
+  }
+  return out;
+}
 
 /** The council meeting the meeting slide is about: the next event named Council Meeting, not the officers'. */
 export const isCouncilMeeting = (e: CalendarEvent) => /council\s+meeting/i.test(e.title) && !/officer/i.test(e.title);
@@ -273,7 +322,7 @@ export function picturePages(events: CalendarEvent[], awards: Award[], show: Par
   };
   const pages = [
     ...awards.filter((a) => !a.textImageUrl && on(a.kind)).map((a) => a.link),
-    ...(on("meeting") ? upcoming.filter(isCouncilMeeting).slice(0, 1).map((e) => e.url ?? "") : []),
+    ...(on("meeting") || on("join") ? upcoming.filter(isCouncilMeeting).slice(0, 1).map((e) => e.url ?? "") : []),
     ...(on("weeklyGroups") ? firstOf((e) => e.repeat?.frequency === "weekly" && e.category !== "meeting") : []),
     ...(on("monthlyGroups") ? firstOf((e) => e.repeat?.frequency === "monthly" && e.category !== "meeting") : []),
     ...(on("event") ? upcoming.filter((e) => !e.recurring && e.category !== "meeting").slice(0, 6).map((e) => e.url ?? "") : []),
@@ -343,11 +392,14 @@ export function buildSlides(events: CalendarEvent[], awards: Award[], pictures: 
   const on = (kind: SlideKind) => opts.show?.[kind] !== false;
 
   const picture = (e: CalendarEvent) => (e.url && pictures.get(e.url)) || null;
-  const meeting = on("meeting") && upcoming.find(isCouncilMeeting);
+  const nextMeeting = upcoming.find(isCouncilMeeting);
+  // The Knights' meeting logo, on the meeting slide and the join slide: uploaded on the Slides tab, or the meeting's picture on the website.
+  const meetingLogo = opts.meetingLogoUrl ?? (nextMeeting ? picture(nextMeeting) : null);
+  const meeting = on("meeting") && nextMeeting;
   if (meeting) {
     slides.push({
       type: "meeting", id: `meeting-${meeting.id}`, heading: "Next Council Meeting", date: date(meeting.start), time: time(meeting),
-      location: meeting.location, start: meeting.start, imageUrl: opts.meetingLogoUrl ?? picture(meeting),
+      location: meeting.location, start: meeting.start, imageUrl: meetingLogo,
     });
   }
 
@@ -445,7 +497,8 @@ export function buildSlides(events: CalendarEvent[], awards: Award[], pictures: 
       body: `Become a member or transfer into Council ${opts.councilNumber} today.`,
       url: opts.joinUrl,
       qrImageUrl: opts.joinQrImageUrl ?? null,
+      logoUrl: meetingLogo,
     });
   }
-  return slides;
+  return opts.pictureSlides?.length ? placePictureSlides(slides, opts.pictureSlides) : slides;
 }

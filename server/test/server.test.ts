@@ -1789,11 +1789,40 @@ describe("API + Wallet", () => {
       expect((await app.request("/api/display/uploads/joinQr")).status).toBe(404);
       await save(admin, "slide_seconds=20&show=meeting&show=weeklyGroups");
 
+      // Picture slides: added, placed, turned off and removed.
+      const addPicture = (cookie: string, bytes: Uint8Array, after: string, name = "Fish Fry.png") => {
+        const fd = new FormData();
+        fd.append("file", new File([bytes], name, { type: "image/png" }));
+        fd.append("after", after);
+        return app.request("/admin/slides/pictures", { method: "POST", headers: { cookie }, body: fd });
+      };
+      expect(decodeURIComponent((await addPicture(admin, new TextEncoder().encode("<svg>"), "start", "x.svg")).headers.get("location")!)).toContain("isn't a PNG or JPEG");
+      expect(decodeURIComponent((await addPicture(admin, png, "meeting")).headers.get("location")!)).toContain("Added the picture slide Fish Fry");
+      let types = (await (await app.request("/api/display")).json()).slides.map((s: { type: string }) => s.type);
+      expect(types.indexOf("picture")).toBe(types.lastIndexOf("meeting") + 1);
+      const pictureSlide = (await (await app.request("/api/display")).json()).slides.find((s: { type: string }) => s.type === "picture");
+      expect(pictureSlide).toMatchObject({ title: "Fish Fry" });
+      expect(pictureSlide.imageUrl).toMatch(/^https:\/\/app\.example\.test\/api\/display\/pictures\/\d+\?v=\d+$/);
+      const id = pictureSlide.imageUrl.match(/pictures\/(\d+)/)[1];
+      const picture = await app.request(`/api/display/pictures/${id}`);
+      expect(picture.headers.get("content-type")).toBe("image/png");
+      expect(new Uint8Array(await picture.arrayBuffer())).toEqual(png);
+      expect((await app.request("/api/display/pictures/999")).status).toBe(404);
+      expect(await (await app.request("/admin/slides", { headers: { cookie: admin } })).text()).toContain("Fish Fry");
+      await post(`/admin/slides/pictures/${id}`, admin, { after: "end" });
+      types = (await (await app.request("/api/display")).json()).slides.map((s: { type: string }) => s.type);
+      expect(types).not.toContain("picture");
+      await post(`/admin/slides/pictures/${id}`, admin, { after: "start", shown: "1" });
+      expect((await (await app.request("/api/display")).json()).slides[0].type).toBe("picture");
+      await post(`/admin/slides/pictures/${id}/delete`, admin);
+      expect((await app.request(`/api/display/pictures/${id}`)).status).toBe(404);
+
       // A read-only officer sees the tab but can't save.
       await post("/admin/officers/sam/permissions", admin, { readonly: "1" });
       expect((await app.request("/admin/slides", { headers: { cookie: sam } })).status).toBe(200);
       expect((await save(sam, "slide_seconds=30&show=join")).status).toBe(403);
       expect((await upload(sam, "meetingLogo", png)).status).toBe(403);
+      expect((await addPicture(sam, png, "end")).status).toBe(403);
       expect((await (await app.request("/api/display")).json()).slideSeconds).toBe(20);
     });
   });
