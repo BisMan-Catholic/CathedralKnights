@@ -4,7 +4,7 @@ _Last updated: December 2026_
 
 Cathedral Knights is the app of Knights of Columbus Council 6540, for its members, their families and men interested in joining. It has no ads, no analytics, no tracking and no third-party SDKs. The council's own server, hosted on Cloudflare in the council's account, provides the calendar, news, messages and membership cards.
 
-**Without signing in.** The calendar, news and officers' messages come from the council's and the parish's public websites. The app sends no personal information to see them.
+**Without signing in.** The calendar, news and officers' messages come from the council's and the parish's public websites. The app sends no personal information to see them. So the Apple TV display can keep showing them, the council's server keeps a copy of the Knight and Family of the Month and of the Year announcements from the council's website news (who was chosen and a link to their photo there). It also keeps the pictures officers upload for the display (a QR code, a logo and picture slides).
 
 **Signing in.** You sign in with your member number and last name, which the server checks against the council's roster. The roster (name and any clergy title, member number, degree and degree dates, council and assembly numbers, membership type and class, years of service, when your dues are paid through, your dues and assessments balance, whether you're a guest from another council, and your council offices if you're an officer) comes from the council's own records; the app doesn't collect it. Signing in creates a random session code, kept in your device's keychain and, with your member number, on the council's server until you sign out.
 

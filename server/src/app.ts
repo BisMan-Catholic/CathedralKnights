@@ -6,6 +6,7 @@ import { config } from "./config.js";
 import type { BackupStore } from "./backup.js";
 import type { DB } from "./db.js";
 import { noPush, type ApnsTransport } from "./push/apns.js";
+import { applySettings } from "./settings.js";
 import type { FetchFn } from "./push/fcm.js";
 import { adminRoutes } from "./routes/admin.js";
 import { apiRoutes } from "./routes/api.js";
@@ -32,10 +33,15 @@ export function createApp(db: DB, opts: AppOptions = {}) {
   if (opts.log) app.use(logger());
   app.use(secureHeaders({ crossOriginResourcePolicy: false }));
   app.get("/healthz", (c) => c.json({ ok: true }));
+  // Settings from the dashboard (the dues grace period) apply to every card, sign-in and page.
+  app.use(async (_c, next) => {
+    await applySettings(db);
+    await next();
+  });
   app.route("/", iconRoutes());
   app.route("/api", apiRoutes({ db, apns, fetchText, googleFetch: opts.googleFetch }));
   app.route("/wallet", walletRoutes(db));
-  app.route("/admin", adminRoutes(db, apns, opts.googleFetch, opts.backups));
+  app.route("/admin", adminRoutes(db, apns, opts.googleFetch, opts.backups, fetchText));
   app.route("/", webRoutes(db, opts.googleFetch));
   app.onError((err, c) => {
     if (err instanceof HTTPException) return err.getResponse();

@@ -86,24 +86,61 @@ cathedralknights.church (eCatholic) ──ics/rss──▶ server ◀──roste
                         APNs (messages + Wallet) │  │ /api, /wallet, /join, /card, /admin
                                                  ▼  │
                                   iPhone app · App Clip · Apple Wallet · Safari
+                                  Android app · Google Wallet
 ```
+
+The Android app lives in [`android/`](android/), with its own [README](android/README.md).
 
 | URL on the server | What it is |
 |---|---|
 | `/api/*` | JSON for the app (events, news, messages, member sign-in, passes, join, push registration) |
+| `/api/display` | The Apple TV display's slides, built from the website (see [Apple TV display](#apple-tv-display)) |
 | `/wallet/v1/*` | Apple Wallet web service, so cards update themselves |
 | `/wallet/google/*` | Emblems for Google Wallet cards, which Google fetches |
 | `/card` | Get the Wallet card from Safari, or Google Wallet on an Android phone (no app needed) |
 | `/join` | Tap to Join target for NFC tags / QR codes; opens the App Clip on iPhone, a web form elsewhere |
 | `/v/<serial>` | Page an officer sees when scanning the QR code on a card ("In good standing") |
 | `/.well-known/assetlinks.json` | Lets the Android app open `/card`, `/messages`, `/events` and `/dues` links itself |
-| `/admin` | Officer dashboard: **Overview** (roster, Wallet, app and Tap to Join counts, and Tap to Join requests), **Roster** (add and edit members, record dues, the waiting list, change history, import and backups), **Messages** (post messages with push), and officer accounts (see [Officer accounts](#officer-accounts)) |
+| `/admin` | Officer dashboard: **Overview** (roster, Wallet, app and Tap to Join counts, and Tap to Join requests), **Roster** (add and edit members, record dues, the waiting list, change history, import and backups), **Messages** (post messages with push), **Slides** (what the Apple TV display shows, with a preview), and officer accounts (see [Officer accounts](#officer-accounts)) |
 | `/admin/roster/sync` | Old Sync roster from the Membership repo; turns itself off once officers edit the roster on the dashboard |
+
+### Apple TV display
+
+The Apple TV app loops slides that the server builds from what officers already post on the website, so nothing is
+made twice:
+
+- **Next Council Meeting:** the next calendar event named "Council Meeting" (not the officers' meeting), with the meeting's picture on the website or a logo from the Slides tab's pictures.
+- **Knight and Family of the Month, Knight and Family of the Year:** news posts whose titles say so, such as
+  "January 2027 Knight of the Month announced" or "2026 Knight of the Year announced". The name comes from the
+  post's sentence ("… has been chosen as …", "… is the …", "Congratulations to …"), the slide shows the post's own words, and the photo comes from the post, in
+  either place eCatholic keeps it (in the post's text, or as its featured image). Winners are saved, so a Knight of
+  the Year stays up after the post leaves the 20-post news feed. A month's award shows until two months after its
+  month, a year's award through the next year.
+- **Weekly and monthly groups:** events that repeat every week (all on one slide, under their day) or every month, each with its day, time and logo from its event page.
+- **Upcoming events:** the next six one-time events, each with the picture from its page on the website.
+- **Calling all Cathedral Men!:** the council meeting logo and a large QR code that the TV makes for `/join`, or one from the Slides tab's pictures.
+- **Custom slides:** slides officers make on the Slides tab, with their own text, pictures and QR codes, or a whole slide made somewhere else (like a flyer or a slide from Proclaim), each placed first, last or after a kind of slide.
+
+The dashboard's **Slides** tab has three tabs of its own:
+
+- **Edit:** a layout editor for each kind of slide and each custom slide. Officers drag and resize its parts (text,
+  pictures, a QR code, the group boxes) and change their words, size, color and alignment. Words in braces, like
+  `{date}` or `{heading}`, fill in from the website. Reset brings back the standard layout. Below it, officers set
+  how many seconds each slide stays up (5 to 120) and turn each kind of slide on or off.
+- **Preview:** the loop as the TV shows it.
+- **Pictures:** up to 40 pictures (PNG or JPEG, up to 1.4 MB each; whole slides look best at 1920 × 1080 pixels) that
+  the editor picks from, each showing which slides use it.
+
+The server sends each slide's layout filled in with its content, and the TV and the preview draw it the same way:
+parts placed by percentages of the screen, each part's text made smaller until it fits. Every officer can see the
+tab; read-only officers can't change it. Until it's saved, `DISPLAY_SLIDE_SECONDS` (12) and `DISPLAY_JOIN_SLIDE` apply.
+`DISPLAY_REFRESH_SECONDS` (900) sets how often the TV asks for new slides, so a change reaches it within about 15
+minutes.
 
 ### Membership cards and dues
 
 - Members sign in with **member number + last name**. Both must match the roster.
-- A card is issued only when dues are current. Paid through `2026` → *Dues paid to December 31, 2026*, and the card is valid until the end of that day (Central). `DUES_GRACE_DAYS` can extend that.
+- A card is issued only when dues are current. Paid through `2026` → *Dues paid to December 31, 2026*, and the card is valid until the end of that day (Central), plus the dues grace period. An admin sets the grace period on the dashboard's **Settings** tab (31 days keeps cards good through January 31, while the new year's dues are recorded); saving it sends every card its new date. Until it's set there, `DUES_GRACE_DAYS` (0) applies.
 - When an officer records 2027 dues on the Roster tab, the server pushes the update and the card in Wallet changes to *December 31, 2027* on its own, with a "thank you, Brother" notification.
 - Unpaid cards show as expired. Members removed from the roster or marked inactive get their cards voided.
 - Officers tick **Council officer** on a member's page and tick each office he holds, like Grand Knight and Trustee, or type any other under *Other offices* (the roster's `officer` and `officer_title` columns; an import can list several offices in `officer_title`, separated by commas or semicolons). His offices take the place of *Member* above his name on the council card, in Apple and Google Wallet, or just his highest office when they don't all fit, and all of them are on the back as *Council offices*. The member page shows a preview of his card beside the Details form, redrawn as the form changes.

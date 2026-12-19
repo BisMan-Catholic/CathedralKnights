@@ -32,8 +32,36 @@ function firstImage(html: string, website: string): string | null {
   }
 }
 
-/** Parses the eCatholic news RSS (images live only inside the escaped description HTML). */
-export function parseNews(xml: string, website: string): NewsItem[] {
+/** One post from the feed, with the full text and picture details the Apple TV display needs. */
+export interface NewsEntry {
+  item: NewsItem;
+  /** The whole post as plain text (the item's summary is cut short). */
+  text: string;
+  /** The first picture inside the post's text: how older posts carry their photo. */
+  textImageUrl: string | null;
+  /** The post's featured image (media:content): how newer posts carry their photo. eCatholic serves a smaller copy here. */
+  featuredImageUrl: string | null;
+}
+
+/** media:content's url, when it's an image with an absolute or site-relative http(s) address. */
+function featuredImage(it: Record<string, unknown>, website: string): string | null {
+  const raw = it["media:content"];
+  const media = (Array.isArray(raw) ? raw : [raw]).find((m) => m && typeof m === "object") as Record<string, unknown> | undefined;
+  const url = media?.["@_url"];
+  if (typeof url !== "string" || !url.trim()) return null;
+  const medium = String(media?.["@_medium"] ?? "image");
+  const type = String(media?.["@_type"] ?? "image/");
+  if (medium !== "image" && !type.startsWith("image/")) return null;
+  try {
+    const abs = new URL(decodeEntities(url).trim(), `${website.replace(/\/$/, "")}/`);
+    return abs.protocol === "https:" || abs.protocol === "http:" ? abs.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Parses the eCatholic news RSS into posts with their full text and both kinds of picture. */
+export function parseNewsEntries(xml: string, website: string): NewsEntry[] {
   const parser = new XMLParser({ ignoreAttributes: false, processEntities: true, htmlEntities: true });
   const doc = parser.parse(xml);
   const raw = doc?.rss?.channel?.item ?? [];
@@ -43,13 +71,27 @@ export function parseNews(xml: string, website: string): NewsItem[] {
     const html = unescapeHtml(String(it.description ?? ""));
     const guid = typeof it.guid === "object" && it.guid ? String((it.guid as Record<string, unknown>)["#text"]) : String(it.guid ?? it.link);
     const date = new Date(String(it["dc:date"] ?? it.pubDate ?? ""));
+    const text = htmlToText(html);
+    const textImageUrl = firstImage(html, website);
+    const featuredImageUrl = featuredImage(it, website);
     return {
-      id: guid,
-      title: decodeEntities(String(it.title ?? "")).trim(),
-      link: String(it.link ?? ""),
-      published: Number.isNaN(date.getTime()) ? new Date(0).toISOString() : date.toISOString(),
-      imageUrl: firstImage(html, website),
-      summary: preview(htmlToText(html)),
+      item: {
+        id: guid,
+        title: decodeEntities(String(it.title ?? "")).trim(),
+        link: String(it.link ?? ""),
+        published: Number.isNaN(date.getTime()) ? new Date(0).toISOString() : date.toISOString(),
+        // Older posts put the photo in the text; newer ones (December 2026 on) only set it as the featured image.
+        imageUrl: textImageUrl ?? featuredImageUrl,
+        summary: preview(text),
+      },
+      text,
+      textImageUrl,
+      featuredImageUrl,
     };
   });
+}
+
+/** Parses the eCatholic news RSS (older posts keep the photo in the text, newer ones as the featured image). */
+export function parseNews(xml: string, website: string): NewsItem[] {
+  return parseNewsEntries(xml, website).map((e) => e.item);
 }

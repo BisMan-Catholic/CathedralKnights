@@ -12,6 +12,8 @@ import {
 const db = openSqlite(":memory:");
 
 afterEach(async () => {
+  await db.run("DELETE FROM pass_registrations");
+  await db.run("DELETE FROM passes");
   await db.run("DELETE FROM members");
 });
 
@@ -73,8 +75,9 @@ describe("roster query", () => {
     });
 
     expect(filters.page).toBe(1);
-    expect(filters.size).toBe(25);
+    expect(filters.size).toBe(10);
     expect(filters.sort).toBe(1);
+    expect(rosterFilters({ size: "10" }).size).toBe(10);
     expect(filters.dir).toBe("asc");
   });
 
@@ -85,13 +88,8 @@ describe("roster query", () => {
 
     expect(options.activeMembers).toBe(4);
     expect(options.guests).toBe(1);
-    expect(options.typeClasses).toEqual([
-      "",
-      "Associate, Honorary Life",
-      "Associate, R",
-      "Honorary",
-      "Insurance, Honorary",
-    ]);
+    expect(options.types).toEqual(["", "Associate", "Insurance"]);
+    expect(options.classes).toEqual(["", "Honorary", "Honorary Life", "R"]);
     expect(options.paidYears).toEqual([2027, 2026, 2025]);
   });
 
@@ -115,13 +113,17 @@ describe("roster query", () => {
     expect((await queryRoster(db, rosterFilters({ group: "inactive" }))).members.map((m) => m.memberNumber)).toEqual(["1000004"]);
   });
 
-  it("matches the admin roster type and class labels", async () => {
+  it("filters Type and Class separately, by the labels the roster shows", async () => {
     await seed();
 
-    expect((await queryRoster(db, rosterFilters({ type: "Associate, R" }))).members.map((m) => m.memberNumber)).toEqual(["1000001"]);
-    expect((await queryRoster(db, rosterFilters({ type: "Insurance, Honorary" }))).members.map((m) => m.memberNumber)).toEqual(["1000002"]);
-    expect((await queryRoster(db, rosterFilters({ type: "Associate, Honorary Life" }))).members.map((m) => m.memberNumber)).toEqual(["1000003"]);
-    expect((await queryRoster(db, rosterFilters({ type: "Honorary" }))).members.map((m) => m.memberNumber)).toEqual(["1000005"]);
+    const numbers = async (params: Record<string, string>) => (await queryRoster(db, rosterFilters(params))).members.map((m) => m.memberNumber);
+    expect(await numbers({ type: "Associate" })).toEqual(["1000001", "1000003"]);
+    expect(await numbers({ type: "Insurance" })).toEqual(["1000002"]);
+    expect(await numbers({ type: "(none)" })).toEqual(["1000005", "1000006"]);
+    expect(await numbers({ class: "Honorary" })).toEqual(["1000002", "1000005"]);
+    expect(await numbers({ class: "Honorary Life" })).toEqual(["1000003"]);
+    expect(await numbers({ class: "(none)" })).toEqual(["1000006"]);
+    expect(await numbers({ type: "Associate", class: "R" })).toEqual(["1000001"]);
   });
 
   it("combines column filters and supports year ranges", async () => {
@@ -165,7 +167,7 @@ describe("roster query", () => {
     expect((await queryRoster(db, rosterFilters({ size: "2", page: "99" }))).page).toBe(3);
   });
 
-  it("sorts by type/class and exports all filtered results, not only one page", async () => {
+  it("sorts by Type or by Class and exports all filtered results, not only one page", async () => {
     await seed();
 
     const filters = rosterFilters({ group: "member", size: "2", page: "1", sort: "3" });
@@ -174,7 +176,32 @@ describe("roster query", () => {
 
     expect(page.members).toHaveLength(2);
     expect(all).toHaveLength(4);
-    expect(all.map((m) => m.memberNumber)).toEqual(["1000003", "1000001", "1000002", "1000006"]);
+    expect(all.map((m) => m.memberNumber)).toEqual(["1000001", "1000003", "1000002", "1000006"]);
+    expect((await listFilteredRoster(db, rosterFilters({ group: "member", sort: "4" }))).map((m) => m.memberNumber))
+      .toEqual(["1000002", "1000003", "1000001", "1000006"]);
+  });
+
+  it("shows, sorts and filters where each member's card is: Apple Wallet, Google Wallet, both or neither", async () => {
+    await seed();
+    // 1000001 in Apple Wallet, 1000002 started Add to Google Wallet, 1000003 both; 1000005 downloaded a card that's on no device.
+    for (const [serial, member, google] of [["s1", "1000001", 0], ["s2", "1000002", 1], ["s3", "1000003", 1], ["s5", "1000005", 0]] as const) {
+      await db.run("INSERT INTO passes (serial, member_number, kind, auth_token, updated_at, google_saved) VALUES (?, ?, 'council', 't', 0, ?)", serial, member, google);
+    }
+    for (const serial of ["s1", "s3"]) {
+      await db.run("INSERT INTO pass_registrations (device_id, pass_type, serial, push_token, created_at) VALUES ('d', 'p', ?, 'x', 0)", serial);
+    }
+
+    const numbers = async (params: Record<string, string>) => (await queryRoster(db, rosterFilters(params))).members.map((m) => m.memberNumber);
+    expect(await numbers({ wallet: "apple" })).toEqual(["1000001", "1000003"]);
+    expect(await numbers({ wallet: "google" })).toEqual(["1000002", "1000003"]);
+    expect(await numbers({ wallet: "both" })).toEqual(["1000003"]);
+    expect(await numbers({ wallet: "either" })).toEqual(["1000001", "1000002", "1000003"]);
+    expect(await numbers({ wallet: "none" })).toEqual(["1000005", "1000006"]);
+    expect(await numbers({ sort: "9" })).toEqual(["1000001", "1000003", "1000002", "1000005", "1000006"]);
+
+    const page = await queryRoster(db, rosterFilters({}));
+    expect(page.wallets.get("1000003")).toEqual({ apple: true, google: true });
+    expect(page.wallets.get("1000005")).toEqual({ apple: false, google: false });
   });
 
   it("does not interpolate user input into SQL expressions", () => {

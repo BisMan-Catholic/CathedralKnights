@@ -23,6 +23,7 @@
     "fflate": "^0.8.4",
     "hono": "^5.0.1",
     "node-forge": "^1.4.4",
+    "qrcode-generator": "2.0.4",
     "rrule": "^2.8.1",
     "zod": "^4.6.7"
   },

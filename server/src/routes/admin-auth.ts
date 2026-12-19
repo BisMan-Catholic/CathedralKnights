@@ -13,13 +13,14 @@ import {
   otpauthUrl, remainingBackupCodes, removeOfficer, replaceBackupCodes, resetOfficerPassword, setOwnPassword, sha256,
   startTwoFactor, resetTwoFactor, twoFactorFor, twoFactorOn, validUsername, verifyPassword, verifySecondStep, mainUsername,
   addPasskey, findPasskey, hasSecondStep, passkeyUsed, passkeysFor, removeAuthenticator, removePasskey, secondSteps, setMainMethod, setPermissions,
-  adminCount, MIN_ADMINS, readyAdminCount, setSharedLogin, sharedLoginOn,
+  adminCount, MIN_ADMINS, readyAdminCount, setSharedLogin, sharedLoginOn, canOpenTab, isLimitedTab, LIMITED_TABS, type LimitedTab, parseHiddenTabs,
 } from "../officers.js";
-import { newChallenge, PASSKEY_SCRIPT, userHandle, verifyAssertion, verifyRegistration } from "../passkeys.js";
+import { androidOrigin, newChallenge, PASSKEY_SCRIPT, userHandle, verifyAssertion, verifyRegistration } from "../passkeys.js";
 import { rateLimiter } from "../util/cache.js";
 import { esc, page } from "../util/html.js";
 import { clientIp } from "./api.js";
 import { zoneFormatter } from "../util/time.js";
+import { assetUrl } from "./icons.js";
 
 export type AdminEnv = { Variables: { officer: Officer; sessionHash: string } };
 
@@ -39,10 +40,17 @@ const SETUP_PATHS = [
 const PENDING_SECONDS = 10 * 60;
 
 const isHttps = (c: Context) => new URL(c.req.url).protocol === "https:" || c.req.header("x-forwarded-proto") === "https";
-/** The website a passkey belongs to: this server's host name, and the origin the browser reports. */
+/**
+ * The website a passkey belongs to: this server's host name, and the origin the browser reports. The Android app's
+ * Officers tab reports its signing key instead; assetlinks.json is what lets it use this website's passkeys.
+ */
 function relyingParty(c: Context) {
   const u = new URL(c.req.url);
-  return { rpId: u.hostname, origin: `${isHttps(c) ? "https:" : u.protocol}//${u.host}` };
+  return {
+    rpId: u.hostname,
+    origin: `${isHttps(c) ? "https:" : u.protocol}//${u.host}`,
+    appOrigins: config.android.certFingerprints.map(androidOrigin).filter((o): o is string => o !== null),
+  };
 }
 const passkeyName = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 40) || "Passkey";
 const shortDate = (s: number) => zoneFormatter(config.council.timeZone, { dateStyle: "medium" }).format(new Date(s * 1000));
@@ -55,23 +63,48 @@ const ok = (s: string) => (s ? `<div class="card ok">${esc(s)}</div>` : "");
 const bad = (s: string) => (s ? `<p class="bad" role="alert">${esc(s)}</p>` : "");
 
 /** The council shield beside the title in the header. */
-const LOGO = '<img class="logo" src="/logo.svg" alt="" width="41" height="48">';
+const LOGO = `<img class="logo" src="${assetUrl("logo.svg")}" alt="" width="41" height="48">`;
 
 /** Page for a signed-out visitor (sign-in, the code step). */
 const outsidePage = (title: string, body: string) =>
   page(`Officer ${title.toLowerCase()}`, `<header><div class="brand">${LOGO}<div><small>Council ${esc(config.council.number)} · Officers</small><h1>${esc(title)}</h1></div></div></header><main>${body}</main>`, NOINDEX);
 
+/** What the Officers tab calls each tab its permissions can take away. */
+const TAB_LABELS: Record<LimitedTab, string> = { overview: "Overview", roster: "Roster", messages: "Messages", slides: "Slides", settings: "Settings" };
+
+/** Which tab that permissions can take away a dashboard address belongs to. */
+export function tabOfPath(path: string): LimitedTab | null {
+  const p = path.replace(/^\/admin/, "") || "/";
+  if (p === "/" || p === "/join.csv" || p.startsWith("/join/")) return "overview";
+  if (p.startsWith("/roster") || p === "/pending.csv") return "roster";
+  if (p.startsWith("/messages")) return "messages";
+  if (p.startsWith("/slides")) return "slides";
+  if (p.startsWith("/settings")) return "settings";
+  return null;
+}
+
+/** The first tab an officer can open, where the dashboard opens for them. */
+export function firstTab(o: Officer): { href: string; label: string } {
+  const order: [LimitedTab, string, string][] = [["overview", "/admin", "Overview"], ["roster", "/admin/roster", "Roster"], ["messages", "/admin/messages", "Messages"], ["slides", "/admin/slides", "Slides"], ["settings", "/admin/settings", "Settings"]];
+  const open = order.find(([t]) => canOpenTab(o, t));
+  if (open) return { href: open[1], label: open[2] };
+  return o.canManageOfficers ? { href: "/admin/officers", label: "Officers" } : { href: "/admin/account", label: "Account" };
+}
+
 /** Page shell for a signed-in officer: header with Sign out, then tabs. */
-export type Tab = "overview" | "roster" | "messages" | "officers" | "account";
+export type Tab = "overview" | "roster" | "messages" | "slides" | "officers" | "settings" | "account";
 
 export function officerPage(o: Officer, tab: Tab, title: string, body: string): string {
   const tabs = [
     ["overview", "/admin", "Overview"],
     ["roster", "/admin/roster", "Roster"],
     ["messages", "/admin/messages", "Messages"],
+    ["slides", "/admin/slides", "Slides"],
     ...(o.canManageOfficers ? [["officers", "/admin/officers", "Officers"]] : []),
+    ["settings", "/admin/settings", "Settings"],
     ["account", "/admin/account", "Account"],
   ]
+    .filter(([key]) => !isLimitedTab(key) || canOpenTab(o, key))
     .map(([key, href, label]) => `<a href="${href}"${key === tab ? ' aria-current="page"' : ""}>${label}</a>`)
     .join("");
   // Every tab uses the whole width of the screen. The roster and member pages need it for their columns; the other tabs
@@ -303,6 +336,13 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     if (s.officer.readOnly && !["GET", "HEAD"].includes(c.req.method) && !c.req.path.startsWith("/admin/account/")) {
       return c.html(officerPage(s.officer, "overview", "Read only", `<div class="card"><p>Ask an admin if you need a change made.</p><p><a href="/admin">Back to the dashboard</a></p></div>`), 403);
     }
+    // Tabs taken away on the Officers tab: their pages and buttons refuse, and the dashboard opens on a tab they have.
+    const tab = tabOfPath(c.req.path);
+    if (tab && !canOpenTab(s.officer, tab)) {
+      const home = firstTab(s.officer);
+      if (c.req.path === "/admin" || c.req.path === "/admin/") return c.redirect(home.href, 303);
+      return c.html(officerPage(s.officer, "account", "Not available", `<div class="card"><p>Your officer account can't open this tab. Ask an admin if you need it.</p><p><a href="${home.href}">Go to ${home.label}</a></p></div>`), 403);
+    }
     return next();
   });
 
@@ -531,6 +571,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
         <td><form method="post" action="/admin/officers/${u}/permissions">
           ${o.admin ? box("admin", r.is_admin, "Admin (every permission)") : ""}
           ${box("readonly", r.read_only, "Read only")}${box("import", r.can_import, "Import roster")}${box("backups", r.can_backups, "Backups")}${box("manage", r.can_manage_officers, "Manage officers")}
+          ${r.is_admin ? "" : `<fieldset style="border:0;padding:0;margin:8px 0 0"><legend class="muted" style="padding:0">Tabs they can open</legend>${LIMITED_TABS.map((t) => `<label style="font-weight:400;margin:4px 0"><input type="checkbox" name="tab" value="${t}"${parseHiddenTabs(r.hidden_tabs).includes(t) ? "" : " checked"} style="width:auto"> ${TAB_LABELS[t]}</label>`).join("")}<input type="hidden" name="tabs_shown" value="1"></fieldset>`}
           <button class="btn secondary" style="margin:4px 0 0;padding:6px 10px;font-size:14px">Save</button></form></td>
         <td class="actions">
           <form method="post" action="/admin/officers/${u}/reset"><button class="btn secondary" ${askFirst(`Give ${r.name} a new temporary password? They'll be signed out.`)}>New password</button></form>
@@ -553,6 +594,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
       <strong>Import roster</strong> lets an officer import a roster file on the Roster tab. <strong>Backups</strong> lets them see the nightly backups there, back up now, download a backup and restore one.
       <strong>Manage officers</strong> lets them use this tab for officers who aren't admins: add officers, give new temporary passwords, reset two-step, remove officers and set these permissions.
       <strong>Read only</strong> lets them see everything but change nothing: no edits, dues, messages or other permissions. It takes the place of the others.
+      <strong>Tabs they can open</strong> picks which of Overview, Roster, Messages, Slides and Settings an officer has; the others leave their menu. Account is always there, Officers comes with Manage officers, and admins open every tab.
       Every other officer can see the roster and dues, edit members and post messages.</p></div>`);
   }
 
@@ -624,7 +666,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     const o = c.get("officer");
     const target = await targetOf(c);
     if (!target) return c.redirect("/admin/officers", 303);
-    const f = await c.req.parseBody();
+    const f = await c.req.parseBody({ all: true });
     // Only an admin can make or unmake an admin.
     const makeAdmin = o.admin ? f.admin === "1" : false;
     if (target.admin && !makeAdmin) {
@@ -635,13 +677,17 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     const canBackups = f.backups === "1";
     const canManageOfficers = f.manage === "1";
     const readOnly = !makeAdmin && f.readonly === "1";
-    await setPermissions(db, target.username, { admin: makeAdmin, canImport, canManageOfficers, canBackups, readOnly });
+    const ticked = new Set((Array.isArray(f.tab) ? f.tab : f.tab === undefined ? [] : [f.tab]).map(String));
+    // The tab boxes are on the form only for officers who aren't admins; without them, keep the tabs as they were.
+    const hiddenTabs = f.tabs_shown === "1" ? LIMITED_TABS.filter((t) => !ticked.has(t)) : undefined;
+    await setPermissions(db, target.username, { admin: makeAdmin, canImport, canManageOfficers, canBackups, readOnly, hiddenTabs });
     const list = [canImport && "import the roster", canBackups && "use backups", canManageOfficers && "manage officers"].filter(Boolean);
     const said = makeAdmin
       ? `${target.name} is an admin now, with every permission.`
       : readOnly ? `${target.name} is read only now: they can see everything but can't make changes.`
       : list.length ? `${target.name} can now ${list.join(" and ")}.` : `${target.name} has no extra permissions now.`;
-    return c.redirect(`/admin/officers?ok=${encodeURIComponent(said)}`, 303);
+    const tabsNote = !makeAdmin && hiddenTabs?.length ? ` They can't open ${hiddenTabs.map((t) => TAB_LABELS[t]).join(", ")}.` : "";
+    return c.redirect(`/admin/officers?ok=${encodeURIComponent(said + tabsNote)}`, 303);
   });
 
   admin.post("/officers/:username/reset", async (c) => {
