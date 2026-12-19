@@ -15,7 +15,7 @@ struct DisplayView: View {
                     .id(page.id)
                     .transition(.opacity)
             } else {
-                StartView(failed: model.loadFailed)
+                StartView(failed: model.loadFailed, empty: model.loaded)
             }
             if model.paused {
                 PausedBadge()
@@ -46,6 +46,8 @@ struct DisplayView: View {
 /// Before the first slides arrive.
 private struct StartView: View {
     var failed: Bool
+    /// The server answered with no slides.
+    var empty: Bool
 
     var body: some View {
         VStack(spacing: 40) {
@@ -55,6 +57,10 @@ private struct StartView: View {
                 .foregroundStyle(Theme.gold)
             if failed {
                 Text("Can't reach the council's server right now. Trying again in a minute.")
+                    .font(.system(size: 34))
+                    .foregroundStyle(.white.opacity(0.85))
+            } else if empty {
+                Text("No slides to show right now.")
                     .font(.system(size: 34))
                     .foregroundStyle(.white.opacity(0.85))
             } else {
