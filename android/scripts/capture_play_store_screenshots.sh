@@ -72,13 +72,25 @@ run_capture_test() {
     adb shell pm clear "$APPLICATION_ID"
     if ! output="$(adb shell am instrument -w "$APPLICATION_ID.test/androidx.test.runner.AndroidJUnitRunner" 2>&1)"; then
         printf '%s\n' "$output" >&2
+        save_failure_details
         return 1
     fi
     printf '%s\n' "$output"
     if [[ "$output" != *"OK (1 test)"* || "$output" == *"FAILURES!!!"* ]]; then
         echo "Screenshot instrumentation test did not report success." >&2
+        save_failure_details
         return 1
     fi
+}
+
+# What the emulator showed and logged when the test failed, kept with the run's assets so the cause can be seen.
+save_failure_details() {
+    local debug_dir="$OUTPUT_DIR/failure"
+    mkdir -p "$debug_dir"
+    adb exec-out screencap -p > "$debug_dir/screen.png" || true
+    adb logcat -d > "$debug_dir/logcat.txt" || true
+    adb shell dumpsys activity activities > "$debug_dir/activities.txt" || true
+    echo "Saved the emulator's screen and log to $debug_dir." >&2
 }
 
 pull_screenshot_set() {
