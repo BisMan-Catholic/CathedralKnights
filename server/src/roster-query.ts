@@ -13,11 +13,19 @@ export interface RosterFilters {
   paid: string;
   recurring: string;
   balance: string;
+  wallet: string;
   sort: number;
   dir: "asc" | "desc";
   page: number;
   size: number;
 }
+
+/**
+ * Whether a member's card is in Apple Wallet (a device registered it, and Apple tells the server when it's removed) or
+ * in Google Wallet (he started Add to Google Wallet; Google doesn't say whether he finished).
+ */
+const IN_APPLE = `EXISTS (SELECT 1 FROM passes wp JOIN pass_registrations wr ON wr.serial = wp.serial WHERE wp.member_number = members.member_number)`;
+const IN_GOOGLE = `EXISTS (SELECT 1 FROM passes wp WHERE wp.member_number = members.member_number AND wp.google_saved = 1)`;
 
 const SORT_COLUMNS = [
   "CAST(member_number AS INTEGER)",
@@ -39,6 +47,7 @@ const SORT_COLUMNS = [
   "CASE WHEN guest = 1 THEN NULL ELSE dues_paid_through END",
   "recurring_dues",
   "dues_assessment_balance",
+  `CASE WHEN ${IN_APPLE} AND ${IN_GOOGLE} THEN 'Apple and Google' WHEN ${IN_APPLE} THEN 'Apple' WHEN ${IN_GOOGLE} THEN 'Google' ELSE '' END`,
 ] as const;
 
 /** The Type and Class columns, named as the roster shows them (an A or D member is Associate, H is Honorary). */
@@ -65,6 +74,7 @@ export function rosterFilters(params: Record<string, string | undefined>): Roste
     paid: params.paid ?? "",
     recurring: params.recurring ?? "",
     balance: params.balance ?? "",
+    wallet: params.wallet ?? "",
     sort: Number.isInteger(sort) && sort >= 0 && sort < SORT_COLUMNS.length ? sort : 1,
     dir: params.dir === "desc" ? "desc" : "asc",
     page: integer(params.page, 1),
@@ -206,6 +216,24 @@ export function rosterWhere(filters: RosterFilters): { sql: string; args: SqlArg
     conditions.push("dues_assessment_balance IS NULL");
   }
 
+  switch (filters.wallet) {
+    case "apple":
+      conditions.push(IN_APPLE);
+      break;
+    case "google":
+      conditions.push(IN_GOOGLE);
+      break;
+    case "both":
+      conditions.push(`${IN_APPLE} AND ${IN_GOOGLE}`);
+      break;
+    case "either":
+      conditions.push(`(${IN_APPLE} OR ${IN_GOOGLE})`);
+      break;
+    case "none":
+      conditions.push(`NOT ${IN_APPLE} AND NOT ${IN_GOOGLE}`);
+      break;
+  }
+
   return { sql: conditions.join(" AND "), args };
 }
 
@@ -244,8 +272,16 @@ export async function queryRosterOptions(db: DB): Promise<RosterOptions> {
   };
 }
 
+/** Where a member's card is: Apple Wallet, Google Wallet (started), both or neither. */
+export interface WalletUse {
+  apple: boolean;
+  google: boolean;
+}
+
 export interface RosterPage {
   members: Member[];
+  /** By member number, for the members on this page. */
+  wallets: Map<string, WalletUse>;
   total: number;
   page: number;
   size: number;
@@ -275,8 +311,8 @@ export async function queryRoster(db: DB, filters: RosterFilters): Promise<Roste
   const page = Math.min(filters.page, pages);
   const offset = (page - 1) * filters.size;
   const orderBy = rosterOrderBy(filters);
-  const rows = await db.all(
-    `SELECT * FROM members
+  const rows = await db.all<Record<string, unknown>>(
+    `SELECT *, ${IN_APPLE} AS wallet_apple, ${IN_GOOGLE} AS wallet_google FROM members
      WHERE ${where.sql}
      ORDER BY ${orderBy},
        last_name ASC, first_name ASC, member_number ASC
@@ -286,7 +322,8 @@ export async function queryRoster(db: DB, filters: RosterFilters): Promise<Roste
     offset,
   );
 
-  return { members: rows.map(memberFromDbRow), total, page, size: filters.size, pages };
+  const wallets = new Map(rows.map((r) => [String(r.member_number), { apple: Number(r.wallet_apple) === 1, google: Number(r.wallet_google) === 1 }]));
+  return { members: rows.map(memberFromDbRow), wallets, total, page, size: filters.size, pages };
 }
 
 export async function listFilteredRoster(db: DB, filters: RosterFilters): Promise<Member[]> {

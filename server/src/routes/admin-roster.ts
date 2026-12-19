@@ -230,7 +230,12 @@ function pendingForm(p: Partial<PendingMember>, action: string, button: string):
 const COLUMNS: { label: string; type: "num" | "text" }[] = [
   { label: "Number", type: "num" }, { label: "Name", type: "text" }, { label: "Degree", type: "num" }, { label: "Type", type: "text" }, { label: "Class", type: "text" },
   { label: "Since", type: "num" }, { label: "Paid through", type: "num" }, { label: "Recurring", type: "text" }, { label: "Balance", type: "num" },
+  { label: "Wallet", type: "text" },
 ];
+
+/** Where a member's card is, for the roster's Wallet column. Google only says an Add to Google Wallet was started. */
+const walletLabel = (w: { apple: boolean; google: boolean } | undefined) =>
+  !w ? "" : w.apple && w.google ? "Apple and Google" : w.apple ? "Apple" : w.google ? "Google" : "";
 
 /** Menu choices for the Type or Class filter: each value on the roster, then None when some members have none. */
 const namedOptions = (values: string[]) => values.filter(Boolean).sort().map((v) => [v, v]).concat(values.includes("") ? [["", "None"]] : []);
@@ -238,7 +243,7 @@ const namedOptions = (values: string[]) => values.filter(Boolean).sort().map((v)
 /** A filter menu for one roster column. */
 function filterSelect(col: number, what: string, options: string[][], hasNone = false, selected = ""): string {
   const kind = what === "balance" ? ' data-kind="balance"' : "";
-  const names = ["number", "name", "degree", "type", "class", "since", "paid", "recurring", "balance"];
+  const names = ["number", "name", "degree", "type", "class", "since", "paid", "recurring", "balance", "wallet"];
   return `<select name="${names[col]}" data-col="${col}"${kind}${hasNone ? ' data-any="1"' : ""} aria-label="Filter by ${esc(what)}"><option value=""${selected === "" ? " selected" : ""}>Any</option>${options
     .map(([v, label]) => {
       const value = hasNone && v === "" ? "(none)" : v;
@@ -318,7 +323,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
       listPending(db),
     ]);
 
-    const { members, total, page: currentPage, pages, size } = result;
+    const { members, wallets, total, page: currentPage, pages, size } = result;
     const { activeMembers, guests, types, classes, paidYears } = options;
 
     const rosterUrl = (overrides: Partial<typeof filters> = {}, path = "/admin/roster") => {
@@ -338,7 +343,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
     const hasFilters = Boolean(
       filters.q || filters.group || filters.number || filters.name ||
       filters.degree || filters.type || filters.class || filters.since || filters.paid ||
-      filters.recurring || filters.balance
+      filters.recurring || filters.balance || filters.wallet
     );
 
     const sorted = filters.sort !== 1 || filters.dir !== "asc";
@@ -370,6 +375,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
         ${m.guest ? '<td class="muted">Guest</td>' : `<td${behind && m.active ? ' class="bad"' : ""}>${m.duesPaidThrough}</td>`}
         <td>${m.recurringDues ? "Yes" : ""}</td>
         <td>${balance == null ? "" : esc(money(balance))}</td>
+        <td>${walletLabel(wallets.get(m.memberNumber))}</td>
       </tr>`;
     }).join("");
 
@@ -413,6 +419,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
       <th>${filterSelect(6, "paid through year", paidYears.map(String).map((y) => [y, y]), false, filters.paid)}</th>
       <th>${filterSelect(7, "recurring dues", [["yes", "Yes"], ["no", "No"]], false, filters.recurring)}</th>
       <th>${filterSelect(8, "balance", [["owes", "Owes"], ["zero", "$0.00"], ["none", "Blank"]], false, filters.balance)}</th>
+      <th>${filterSelect(9, "wallet", [["apple", "Apple"], ["google", "Google"], ["both", "Both"], ["either", "Either"], ["none", "Neither"]], false, filters.wallet)}</th>
     </tr>`;
 
     const pageLinks = `<nav class="row roster-pagination" aria-label="Roster pages" style="align-items:center;justify-content:space-between">
@@ -446,12 +453,12 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
           </div>
           <div class="scroll"><table class="roster"><thead><tr>${COLUMNS.map(sortHeader).join("")}</tr>
             ${filterRow}</thead>
-          <tbody>${rows || '<tr><td colspan="9">No matching members. Adjust your filters or add a member.</td></tr>'}</tbody></table></div>
+          <tbody>${rows || '<tr><td colspan="10">No matching members. Adjust your filters or add a member.</td></tr>'}</tbody></table></div>
         </form>
         ${ROSTER_FILTER_SCRIPT}
         <p class="muted"><span id="count">${total} matching ${total === 1 ? "member" : "members"} · ${activeMembers} active members${guests ? ` and ${plural(guests, "guest")}` : ""}</span></p>
         ${pageLinks}
-        <p class="muted">Member details are for council business only. Tap a name to edit it or record dues. Tap a column heading to sort.</p>
+        <p class="muted">Member details are for council business only. Tap a name to edit it or record dues. Tap a column heading to sort. Wallet shows Apple when the card is in Apple Wallet on one of his devices now, and Google when he started adding it to Google Wallet, since Google doesn't say whether he finished.</p>
       </div>
       <div class="card"><h2>Waiting for a member number</h2>
       ${waiting ? `<table><tr><th>Name</th><th>Degree</th><th>Paid through</th><th>Note</th></tr>${waiting}</table>` : '<p class="muted">Nobody is waiting.</p>'}
