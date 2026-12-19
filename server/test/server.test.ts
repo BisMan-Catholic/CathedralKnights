@@ -1207,6 +1207,46 @@ describe("API + Wallet", () => {
       expect(await (await app.request("/admin", { headers: { cookie } })).text()).not.toContain("Honorary Life member");
     });
 
+    it("lets an admin choose which tabs an officer can open", async () => {
+      const { cookie: admin } = await officer();
+      const sam = await secondOfficer(admin);
+      // Every tab to start with, and every box ticked on the Officers tab.
+      expect(await (await app.request("/admin", { headers: { cookie: sam } })).text()).toContain('href="/admin/roster"');
+      const officersPage = await (await app.request("/admin/officers", { headers: { cookie: admin } })).text();
+      expect(officersPage).toContain("Tabs they can open");
+      expect(officersPage).toContain('name="tab" value="slides" checked');
+
+      const setTabs = (body: string) =>
+        app.request("/admin/officers/sam/permissions", { method: "POST", headers: { cookie: admin, "content-type": "application/x-www-form-urlencoded" }, body });
+      const said = await setTabs("tabs_shown=1&tab=messages&tab=slides");
+      expect(decodeURIComponent(said.headers.get("location")!)).toContain("They can't open Overview, Roster, Settings.");
+      expect(await db.get("SELECT hidden_tabs FROM officers WHERE username = 'sam'")).toEqual({ hidden_tabs: "overview,roster,settings" });
+
+      // The dashboard opens on a tab they have, and the others leave the menu and refuse them.
+      const home = await app.request("/admin", { headers: { cookie: sam } });
+      expect(home.status).toBe(303);
+      expect(home.headers.get("location")).toBe("/admin/messages");
+      const messages = await (await app.request("/admin/messages", { headers: { cookie: sam } })).text();
+      expect(messages).not.toContain('href="/admin/roster"');
+      expect(messages).toContain('href="/admin/slides"');
+      expect(messages).toContain('href="/admin/account"');
+      expect((await app.request("/admin/roster", { headers: { cookie: sam } })).status).toBe(403);
+      expect((await app.request("/admin/roster.csv", { headers: { cookie: sam } })).status).toBe(403);
+      expect((await app.request("/admin/settings", { headers: { cookie: sam } })).status).toBe(403);
+      expect((await post("/admin/roster/new", sam, { member_number: "1000099", first_name: "New", last_name: "Knight", degree: "1", dues_paid_through: "2026" })).status).toBe(403);
+      expect((await app.request("/admin/slides", { headers: { cookie: sam } })).status).toBe(200);
+      expect((await app.request("/admin/account", { headers: { cookie: sam } })).status).toBe(200);
+
+      // Saving other permissions without the tab boxes keeps their tabs; an admin opens every tab.
+      await post("/admin/officers/sam/permissions", admin, { import: "1" });
+      expect(await db.get("SELECT hidden_tabs FROM officers WHERE username = 'sam'")).toEqual({ hidden_tabs: "overview,roster,settings" });
+      await post("/admin/officers/sam/permissions", admin, { admin: "1" });
+      expect((await app.request("/admin/roster", { headers: { cookie: sam } })).status).toBe(200);
+      await post("/admin/officers/sam/permissions", admin, { tabs_shown: "1", tab: "overview" });
+      expect((await app.request("/admin", { headers: { cookie: sam } })).status).toBe(200);
+      expect((await app.request("/admin/slides", { headers: { cookie: sam } })).status).toBe(403);
+    });
+
     it("lets an admin make an officer read only: they see everything but can change nothing", async () => {
       const { cookie: admin } = await officer();
       const sam = await secondOfficer(admin);
