@@ -1,5 +1,7 @@
 # Changelog
 
+> Android releases now ship together with iOS from this repository, under one version, and are recorded in the top-level [CHANGELOG.md](../CHANGELOG.md). This file keeps the history from before the move.
+
 All notable changes to Cathedral Knights for Android are written here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org).
 
 ## [1.0.0] - 2026-12-14
