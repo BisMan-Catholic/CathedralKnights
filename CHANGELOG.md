@@ -26,6 +26,10 @@ follow [Semantic Versioning](https://semver.org/).
     - Palm Sunday Breakfast
   - Faith & council-life SF Symbol badges (Cross, Charity, Scripture, Holy Spirit, Meeting, Reminder, Announcement, Brotherhood, Well done, Unity, Patriotism, Star, Parish, Fellowship, Volunteer, Family, Rosary, Knight of Wine)
 
+### Changed
+- The council emblem, seal and app icon show the Holy Spirit as a descending dove
+
+
 ## [1.3.1] - Unreleased
 
 ### Fixed
