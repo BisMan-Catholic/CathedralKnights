@@ -118,10 +118,15 @@ made twice:
   month, a year's award through the next year.
 - **Weekly and monthly groups:** events that repeat every week (all on one slide, under their day) or every month, each with its day, time and logo from its event page.
 - **Upcoming events:** the next six one-time events, each with the picture from its page on the website.
-- **Calling all Cathedral Men!:** a QR code uploaded on the Slides tab, or else one the TV makes for `/join`.
+- **Calling all Cathedral Men!:** the council meeting logo (the same one as on Next Council Meeting) and a large QR code: one uploaded on the Slides tab, or else one the TV makes for `/join`.
+- **Picture slides:** whole slides made somewhere else, like a flyer or a slide from Proclaim, uploaded on the Slides tab and shown on the whole screen, each placed first, last or after a kind of slide.
+
+Every slide keeps the same margins, and when a slide holds a lot (a long award post, a busy week), the TV and the
+preview make its type and pictures smaller until everything shows.
 
 On the dashboard's **Slides** tab, officers set how many seconds each slide stays up (5 to 120) and turn each kind of
-slide on or off, upload the join slide's QR code and the meeting slide's logo (PNG or JPEG, up to 1 MB), and watch a
+slide on or off, upload the join slide's QR code and the meeting logo (PNG or JPEG, up to 1 MB), add up to 20 picture
+slides (PNG or JPEG, up to 1.4 MB each, best at 1920 × 1080 pixels; each turned on or off, placed or removed), and watch a
 preview that plays the loop as the TV shows it. Every officer can see the tab; read-only
 officers can't change it. Until it's saved, `DISPLAY_SLIDE_SECONDS` (12) and `DISPLAY_JOIN_SLIDE` apply.
 `DISPLAY_REFRESH_SECONDS` (900) sets how often the TV asks for new slides, so a change reaches it within about 15

@@ -5,7 +5,7 @@ import type { DB } from "../src/db.js";
 import { openSqlite as openDb } from "../src/platform/node-sqlite.js";
 import { describeRepeat, expandCalendar } from "../src/feeds/calendar.js";
 import { parseNews, parseNewsEntries } from "../src/feeds/news.js";
-import { awardDisplayName, awardName, awardsFromEntry, buildSlides, latestAwards, pagePicture, pagePictures, picturePages, saveAwards } from "../src/feeds/display.js";
+import { awardDisplayName, awardName, awardsFromEntry, buildSlides, latestAwards, pagePicture, pagePictures, picturePages, placePictureSlides, saveAwards, type PictureSlide } from "../src/feeds/display.js";
 import { createApp } from "../src/app.js";
 import { initConfig } from "../src/config.js";
 
@@ -136,7 +136,27 @@ describe("display slides", () => {
     // A logo uploaded on the Slides tab comes first.
     const uploaded = buildSlides(events, [], pictures, { timeZone: "America/Chicago", councilName: "C", councilNumber: "0", joinUrl: "https://app.example.test/join", joinQrImageUrl: "https://app.example.test/api/display/uploads/joinQr?v=1", meetingLogoUrl: "https://app.example.test/api/display/uploads/meetingLogo?v=1", now: NOW });
     expect(uploaded[0]).toMatchObject({ type: "meeting", imageUrl: "https://app.example.test/api/display/uploads/meetingLogo?v=1" });
-    expect(uploaded.at(-1)).toMatchObject({ type: "join", qrImageUrl: "https://app.example.test/api/display/uploads/joinQr?v=1" });
+    expect(uploaded.at(-1)).toMatchObject({ type: "join", qrImageUrl: "https://app.example.test/api/display/uploads/joinQr?v=1", logoUrl: "https://app.example.test/api/display/uploads/meetingLogo?v=1" });
+  });
+
+  it("puts the Knights' meeting logo on the join slide, even with the meeting slide turned off", () => {
+    expect(slides.at(-1)).toMatchObject({ type: "join", logoUrl: "https://files.example.test/pictures/2026/12/shield.png" });
+    const show = { meeting: false };
+    const noMeeting = buildSlides(events, [], pictures, { timeZone: "America/Chicago", councilName: "C", councilNumber: "0", joinUrl: "https://app.example.test/join", show, now: NOW });
+    expect(noMeeting.map((s) => s.type)).not.toContain("meeting");
+    expect(noMeeting.at(-1)).toMatchObject({ type: "join", logoUrl: "https://files.example.test/pictures/2026/12/shield.png" });
+    expect(picturePages(events, [], show, NOW)).toContain("https://example.test/events/monthly-council-meeting");
+  });
+
+  it("places picture slides first, last or after a kind of slide", () => {
+    const pic = (id: string, after: PictureSlide["after"]): PictureSlide => ({ id, title: id, imageUrl: `https://app.example.test/api/display/pictures/${id}?v=1`, after });
+    const placed = placePictureSlides(slides, [pic("a", "end"), pic("b", "start"), pic("c", "knightOfMonth"), pic("d", "knightOfMonth"), pic("e", "familyOfYear")]);
+    expect(placed.map((s) => (s.type === "picture" ? s.id : s.type))).toEqual([
+      "picture-b", "meeting", "award", "picture-c", "picture-d", "award", "award",
+      // No Family of the Year slide right now: it goes where that slide would be.
+      "picture-e", "weeklyGroups", "monthlyGroups", "event", "join", "picture-a",
+    ]);
+    expect(placePictureSlides([], [pic("a", "meeting")]).map((s) => s.type)).toEqual(["picture"]);
   });
 
   it("uses the full-size picture from the post's page, else the feed's", () => {

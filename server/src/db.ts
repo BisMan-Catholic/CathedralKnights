@@ -254,6 +254,18 @@ CREATE TABLE IF NOT EXISTS display_uploads (
   updated_at    INTEGER NOT NULL
 );
 
+-- Apple TV display: picture slides uploaded on the Slides tab, as base64, each turned on or off and placed after a kind of slide.
+CREATE TABLE IF NOT EXISTS display_picture_slides (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  title         TEXT NOT NULL,
+  content_type  TEXT NOT NULL,
+  data          TEXT NOT NULL,
+  shown         INTEGER NOT NULL DEFAULT 1,
+  after         TEXT NOT NULL DEFAULT 'end',
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL
+);
+
 -- Apple TV display: the main picture on a website page (an event or a news post), looked at again after a day or week.
 CREATE TABLE IF NOT EXISTS display_pictures (
   page_url    TEXT PRIMARY KEY,
