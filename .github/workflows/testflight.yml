@@ -8,6 +8,11 @@ on:
       version:
         description: Marketing version (blank = the one in ios/project.yml)
         required: false
+      only:
+        description: Which apps (iOS includes the Apple Watch)
+        type: choice
+        default: all
+        options: [all, iOS, macOS, tvOS]
 
 permissions:
   contents: read
@@ -17,16 +22,23 @@ jobs:
     uses: BisMan-Catholic/.github/.github/workflows/app-testflight.yml@main
     with:
       version: ${{ inputs.version }}
+      only: ${{ inputs.only }}
       working-directory: ios
       # The Mac upload is optional until the macOS platform is set up in App Store Connect.
       targets: |
         CathedralKnights iOS
         CathedralKnightsMac macOS optional
+        CathedralKnightsTV tvOS optional
+      # The Apple Watch app ships inside the iPhone app; stop the upload if it's missing.
+      embedded-watch-app: true
     secrets: inherit
 
   screenshots:
     needs: testflight
+    # There are no Apple TV screenshots, so an Apple TV-only run skips them.
+    if: inputs.only != 'tvOS'
     uses: ./.github/workflows/screenshots.yml
     with:
       version: ${{ needs.testflight.outputs.version }}
+      only: ${{ inputs.only }}
     secrets: inherit

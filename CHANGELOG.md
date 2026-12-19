@@ -4,6 +4,40 @@ All notable changes to Cathedral Knights (iPhone, iPad, Mac and Android) are doc
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - Unreleased
+
+### Added
+- Cathedral Knights for Apple Watch (watchOS 10 or later), included with the iPhone app: the next events (tap one for when and where), the newest officers' messages, and your card's name, member number, degree and dues, sent from your iPhone once you've signed in there
+- *Next Event* and *Next Meeting* complications for the watch face
+- Cathedral Knights for Apple TV (tvOS 17 or later), included with the iPhone app: a digital display for the parish hall that loops the council's slides. It shows the next council meeting, Knight and Family of the Month and of the Year with the news post's words and photo, every weekly men's group on one slide under its day, the monthly gatherings, upcoming events, each with its logo or picture from the website, a QR code to join beside the council meeting logo, and custom slides officers make. Officers can arrange each slide's text, pictures and QR code, and every slide fits on the screen, with smaller type when it holds a lot
+- The slides come from what officers already post on [cathedralknights.church](https://cathedralknights.church): calendar events, and news posts titled like "January 2027 Knight of the Month announced" or "2026 Knight of the Year announced", with the post's photo
+- On the Apple TV, each slide stays up for about 12 seconds and new slides arrive every 15 minutes. The last slides stay up if the internet drops, the screen doesn't go to sleep, left and right on the remote move between slides, and Play/Pause holds one
+
+## [1.4.0] - Unreleased
+
+### Added
+- **iMessage sticker pack**: Open Cathedral Knights from the app drawer in any Messages conversation to send stickers.
+  - Council & assembly emblems (from Assets)
+  - Ministry / event logos (15 total):
+    - Quarterly Knights Mass
+    - The Foxhole
+    - Mary's Men
+    - The Breach
+    - 1st Wed. Votive Mass for St. Joseph
+    - Reasonable Faith
+    - The Forge
+    - Path to Magnanimity
+    - Men's Movie Night
+    - 4th Sunday of Advent Breakfast
+    - Dads in Prayer
+    - Knight of Wine (original + light aesthetic)
+    - Caramel Rolls for Life
+    - Palm Sunday Breakfast
+  - Faith & council-life SF Symbol badges (Cross, Charity, Scripture, Holy Spirit, Meeting, Reminder, Announcement, Brotherhood, Well done, Unity, Patriotism, Star, Parish, Fellowship, Volunteer, Family, Rosary, Knight of Wine)
+
+### Changed
+- The council emblem, seal and app icon show the Holy Spirit as a descending dove
+
 ## [1.3.1] - 2026-12-17
 
 ### Fixed
@@ -53,6 +87,8 @@ First release.
 - Arrange the tabs from Home
 - iPhone and iPad
 
+[1.5.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.5.0
+[1.4.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.4.0
 [1.3.1]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.3.1
 [1.3.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.3.0
 [1.2.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.2.0
