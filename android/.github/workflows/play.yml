@@ -1,0 +1,14 @@
+name: Google Play
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  play:
+    uses: BisMan-Catholic/.github/.github/workflows/android-play.yml@main
+    secrets: inherit
