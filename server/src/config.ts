@@ -52,10 +52,19 @@ function build() {
       cacheSeconds: Number(env("FEED_CACHE_SECONDS", "600")),
     },
 
+    /** The Apple TV display (/api/display). */
+    display: {
+      /** Ends the loop with a "Calling all Cathedral Men!" slide whose QR code opens /join. Set to "off" to leave it out. */
+      joinSlide: env("DISPLAY_JOIN_SLIDE", "on") !== "off",
+      /** How long each slide stays up, and how often the TV asks for new slides. */
+      slideSeconds: Number(env("DISPLAY_SLIDE_SECONDS", "12")),
+      refreshSeconds: Number(env("DISPLAY_REFRESH_SECONDS", "900")),
+    },
+
     dues: {
       /**
        * Days after Dec 31 of the paid-through year that a card is still treated as valid.
-       * 0 means a 2026 card expires at the end of Dec 31, 2026.
+       * 0 means a 2026 card expires at the end of Dec 31, 2026. The dashboard's Settings tab overrides it.
        */
       graceDays: Number(env("DUES_GRACE_DAYS", "0")),
     },

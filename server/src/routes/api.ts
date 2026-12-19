@@ -5,6 +5,7 @@ import { config, walletConfigured } from "../config.js";
 import { type DB, now } from "../db.js";
 import { expandCalendar, mergeCalendars, parishEventsUrl, websiteEventUrl, type CalendarEvent } from "../feeds/calendar.js";
 import { parseNews } from "../feeds/news.js";
+import { loadDisplay } from "../feeds/display-feed.js";
 import { JoinSchema, recordJoin } from "../join.js";
 import type { FetchFn } from "../util/google-auth.js";
 import { GoogleWalletError, googleSaveUrl, googleWalletConfigured } from "../passes/google.js";
@@ -129,6 +130,15 @@ export function apiRoutes({ db, fetchText, googleFetch }: Deps) {
       console.error("news feed failed", e);
       return c.json({ error: "news_unavailable" }, 502);
     }
+  });
+
+  // The Apple TV display's loop, built from the council's calendar and news posts on the website with the Slides tab's
+  // settings. Changes on the website or the Slides tab reach the TV at its next refresh.
+  api.get("/display", async (c) => {
+    const feed = await loadDisplay(db, fetchText);
+    if (!feed) return c.json({ error: "display_unavailable" }, 502);
+    c.header("cache-control", "public, max-age=300");
+    return c.json(feed);
   });
 
   api.get("/messages", async (c) => {

@@ -7,6 +7,7 @@ import { unzipSync, strFromU8 } from "fflate";
 import { createHash, createVerify, generateKeyPairSync, randomBytes } from "node:crypto";
 import type { DB } from "../src/db.js";
 import { openSqlite as openDb } from "../src/platform/node-sqlite.js";
+import { setGraceDays } from "../src/roster.js";
 import { parseRoster, syncRoster, cardValidUntil, duesCurrent, getMember, memberToRow, officerTitles } from "../src/roster.js";
 import { runBackup, type BackupStore } from "../src/backup.js";
 import { expandCalendar, mergeCalendars } from "../src/feeds/calendar.js";
@@ -14,6 +15,7 @@ import { parseNews } from "../src/feeds/news.js";
 import { htmlToText } from "../src/util/html.js";
 import { createApp } from "../src/app.js";
 import { initConfig } from "../src/config.js";
+import { androidOrigin } from "../src/passkeys.js";
 import { fcmTokenIsDead, resetFcmToken } from "../src/push/fcm.js";
 import { NOT_A_GUEST } from "../src/push/apns.js";
 import { buildPassJson } from "../src/passes/membership.js";
@@ -356,7 +358,7 @@ describe("API + Wallet", () => {
     initConfig(process.env);
     try {
       expect(await (await app.request("/.well-known/assetlinks.json")).json()).toEqual([{
-        relation: ["delegate_permission/common.handle_all_urls"],
+        relation: ["delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"],
         target: { namespace: "android_app", package_name: "com.bismancatholic.cathedralknights", sha256_cert_fingerprints: ["AA:BB", "CC:DD"] },
       }]);
     } finally {
@@ -725,6 +727,11 @@ describe("API + Wallet", () => {
       expect(opts.user.id).not.toContain("lee");
       // A response made for another website, or for an old request, is refused.
       expect((await json("/admin/account/passkeys", cookie, key.create(opts.challenge, "https://evil.example"))).status).toBe(400);
+      // So is one from an Android app that isn't the council's (no signing key set, or another key).
+      const appKey = "AB:".repeat(31) + "AB";
+      const appOrigin = androidOrigin(appKey)!;
+      const o1 = await (await json("/admin/account/passkeys/options", cookie)).json();
+      expect((await json("/admin/account/passkeys", cookie, key.create(o1.challenge, appOrigin))).status).toBe(400);
       const again = await (await json("/admin/account/passkeys/options", cookie)).json();
       const added = await json("/admin/account/passkeys", cookie, key.create(again.challenge));
       expect(added.status).toBe(200);
@@ -743,6 +750,15 @@ describe("API + Wallet", () => {
       const req = await (await json("/admin/two-factor/passkey/options", next.cookie)).json();
       expect(req.allowCredentials).toEqual([{ type: "public-key", id: key.id }]);
       expect((await json("/admin/two-factor/passkey", next.cookie, await key.get(req.challenge, { origin: "https://evil.example" }))).status).toBe(401);
+      // The Android app's Officers tab reports the app's signing key as the origin; it's accepted once that key is set.
+      try {
+        initConfig({ ...process.env, ANDROID_CERT_SHA256: `CC:DD, ${appKey}` });
+        const viaApp = await signIn("lee", "lees own password");
+        const appReq = await (await json("/admin/two-factor/passkey/options", viaApp.cookie)).json();
+        expect(await (await json("/admin/two-factor/passkey", viaApp.cookie, await key.get(appReq.challenge, { origin: appOrigin }))).json()).toEqual({ redirect: "/admin" });
+      } finally {
+        initConfig(process.env);
+      }
       const req2 = await (await json("/admin/two-factor/passkey/options", next.cookie)).json();
       const assertion = await key.get(req2.challenge);
       const ok = await json("/admin/two-factor/passkey", next.cookie, assertion);
@@ -1661,6 +1677,89 @@ describe("API + Wallet", () => {
       expect(lines[1]).toMatch(/^1000002,/);
       expect(lines[2]).toMatch(/^1000001,/);
       expect((await app.request("/admin/roster.csv?only=1000001")).status).not.toBe(200);
+    });
+
+    it("lets an admin set the dues grace period on the Settings tab, which keeps cards good into January", async () => {
+      const { cookie: admin } = await officer();
+      // An Apple card is out, so saving the grace period sends it again.
+      const { token } = await (await verify("1000001", "Sample")).json();
+      expect((await app.request("/api/members/passes/council", { headers: { authorization: `Bearer ${token}` } })).status).toBe(200);
+      const before = (await db.get<{ updated_at: number }>("SELECT updated_at FROM passes WHERE member_number = '1000001'"))!.updated_at;
+
+      const page = await (await app.request("/admin/settings", { headers: { cookie: admin } })).text();
+      expect(page).toContain('href="/admin/settings" aria-current="page"');
+      expect(page).toContain("No grace period.");
+      expect(page).toContain("Cards paid through 2026 are good until December 31, 2026 at 11:59");
+      expect(page).toContain('action="/admin/settings/grace"');
+
+      const bad = await post("/admin/settings/grace", admin, { grace_days: "400" });
+      expect(decodeURIComponent(bad.headers.get("location")!)).toContain("whole number of days from 0 to 180");
+
+      vi.setSystemTime(Date.now() + 60_000);
+      const saved = await post("/admin/settings/grace", admin, { grace_days: "31" });
+      expect(saved.status).toBe(302);
+      expect(decodeURIComponent(saved.headers.get("location")!)).toContain("Grace period set to 31 days.");
+      expect((await db.get<{ value: string }>("SELECT value FROM dashboard_settings WHERE key = 'dues_grace_days'"))!.value).toBe("31");
+      expect((await db.get<{ updated_at: number }>("SELECT updated_at FROM passes WHERE member_number = '1000001'"))!.updated_at).toBeGreaterThan(before);
+      expect(await (await app.request("/admin/settings", { headers: { cookie: admin } })).text()).toContain("Cards paid through 2026 are good until January 31, 2027 at 11:59");
+
+      // Cards carry the new date.
+      const pass = unzipSync(new Uint8Array(await (await app.request("/api/members/passes/council", { headers: { authorization: `Bearer ${token}` } })).arrayBuffer()));
+      expect(JSON.parse(strFromU8(pass["pass.json"])).expirationDate).toBe("2027-01-31T23:59:59-06:00");
+
+      // In January a member paid through 2026 can still sign in, and the Overview counts him as in the grace period.
+      vi.setSystemTime(new Date("2027-01-15T18:00:00Z"));
+      expect((await (await verify("1000001", "Sample")).json()).token).toBeTruthy();
+      const { cookie: later } = await officer(); // a month on, the earlier sign-in has timed out
+      const overview = await (await app.request("/admin", { headers: { cookie: later } })).text();
+      expect(overview).toContain("in the dues grace period");
+      expect(overview).toContain("paid for 2027");
+      expect(await (await app.request("/admin/settings", { headers: { cookie: later } })).text()).toContain("Cards paid through 2026 are good until January 31, 2027");
+
+      // After the grace period, he can't.
+      vi.setSystemTime(new Date("2027-02-01T07:00:00Z"));
+      expect((await (await verify("1000001", "Sample")).json()).token).toBeUndefined();
+
+      // Another officer can see the setting but not change it.
+      vi.setSystemTime(new Date("2027-01-15T18:05:00Z"));
+      const sam = await secondOfficer((await officer()).cookie);
+      const samPage = await (await app.request("/admin/settings", { headers: { cookie: sam } })).text();
+      expect(samPage).toContain("Only an admin can change it.");
+      expect(samPage).not.toContain('action="/admin/settings/grace"');
+      expect(decodeURIComponent((await post("/admin/settings/grace", sam, { grace_days: "0" })).headers.get("location")!)).toContain("Only an admin");
+      expect((await db.get<{ value: string }>("SELECT value FROM dashboard_settings WHERE key = 'dues_grace_days'"))!.value).toBe("31");
+      setGraceDays(undefined);
+    });
+
+    it("lets officers choose the Apple TV display's slides on the Slides tab, with a preview", async () => {
+      const { cookie: admin } = await officer();
+      const page = await (await app.request("/admin/slides", { headers: { cookie: admin } })).text();
+      expect(page).toContain('href="/admin/slides" aria-current="page"');
+      expect(page).toContain('id="player"');
+      expect(page).toContain("Next Council Meeting");
+      expect(page).toContain('name="show" value="join" checked');
+
+      const save = (cookie: string, body: string) =>
+        app.request("/admin/slides", { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body });
+      const bad = await save(admin, "slide_seconds=2&show=meeting");
+      expect(decodeURIComponent(bad.headers.get("location")!)).toContain("whole number from 5 to 120");
+
+      // Another officer who isn't read only can change them, as on the Messages tab.
+      const sam = await secondOfficer(admin);
+      const saved = await save(sam, "slide_seconds=20&show=meeting&show=weeklyGroups");
+      expect(decodeURIComponent(saved.headers.get("location")!)).toContain("20 seconds per slide, 2 of 9 kinds");
+      const feed = await (await app.request("/api/display")).json();
+      expect(feed.slideSeconds).toBe(20);
+      expect([...new Set(feed.slides.map((s: { type: string }) => s.type))]).toEqual(["meeting", "weeklyGroups"]);
+      const after = await (await app.request("/admin/slides", { headers: { cookie: sam } })).text();
+      expect(after).toContain("Turned off: Knight of the Month");
+      expect(after).not.toContain('name="show" value="join" checked');
+
+      // A read-only officer sees the tab but can't save.
+      await post("/admin/officers/sam/permissions", admin, { readonly: "1" });
+      expect((await app.request("/admin/slides", { headers: { cookie: sam } })).status).toBe(200);
+      expect((await save(sam, "slide_seconds=30&show=join")).status).toBe(403);
+      expect((await (await app.request("/api/display")).json()).slideSeconds).toBe(20);
     });
   });
 

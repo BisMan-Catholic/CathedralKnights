@@ -3,7 +3,9 @@ name: Build
 on:
   push:
     branches: [main]
+    paths: [ios/**, fastlane/**, Gemfile, .github/workflows/build.yml]
   pull_request:
+    paths: [ios/**, fastlane/**, Gemfile, .github/workflows/build.yml]
   schedule:
     # Wednesdays, to catch new Xcode and SDK releases on the runner.
     - cron: "17 9 * * 3"

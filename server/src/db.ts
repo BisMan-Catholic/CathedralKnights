@@ -226,6 +226,29 @@ CREATE TABLE IF NOT EXISTS dashboard_settings (
   key    TEXT PRIMARY KEY,
   value  TEXT NOT NULL
 );
+
+-- Apple TV display: Knight/Family of the Month and of the Year from the website's news posts. Kept here because the
+-- news feed only holds the last 20 posts. period is YYYY-MM for a month, YYYY for a year.
+CREATE TABLE IF NOT EXISTS display_awards (
+  kind                TEXT NOT NULL,
+  period              TEXT NOT NULL,
+  label               TEXT NOT NULL,
+  name                TEXT,
+  link                TEXT NOT NULL,
+  post_id             TEXT NOT NULL,
+  published_at        TEXT NOT NULL,
+  text_image_url      TEXT,
+  featured_image_url  TEXT,
+  updated_at          INTEGER NOT NULL,
+  PRIMARY KEY (kind, period)
+);
+
+-- Apple TV display: the main picture on a website page (an event or a news post), looked at again after a day or week.
+CREATE TABLE IF NOT EXISTS display_pictures (
+  page_url    TEXT PRIMARY KEY,
+  image_url   TEXT,
+  checked_at  INTEGER NOT NULL
+);
 `;
 
 /** Columns added after the first release: [table, column, definition]. Mirrors migrations/0002+. */

@@ -160,17 +160,29 @@ async function verifySignature(alg: number, jwk: JsonWebKey, signature: Uint8Arr
   return false;
 }
 
-function checkClientData(raw: Uint8Array, type: string, challenge: string, origin: string) {
+/**
+ * The origin Android reports when a passkey is used inside the Android app (its Officers tab) rather than in a
+ * browser: the app's signing key, from its SHA-256 fingerprint ("AB:CD:..."). Null for anything that isn't one.
+ */
+export function androidOrigin(fingerprint: string): string | null {
+  const hex = fingerprint.replace(/:/g, "").trim();
+  if (!/^[0-9a-fA-F]{64}$/.test(hex)) return null;
+  return `android:apk-key-hash:${b64url(Buffer.from(hex, "hex"))}`;
+}
+
+function checkClientData(raw: Uint8Array, type: string, challenge: string, e: Expected) {
   const c = JSON.parse(new TextDecoder().decode(raw)) as { type?: string; challenge?: string; origin?: string };
   if (c.type !== type) throw new Error("Wrong kind of response");
   if (!challenge || c.challenge !== challenge) throw new Error("The request has expired");
-  if (c.origin !== origin) throw new Error("Wrong website");
+  if (c.origin !== e.origin && !(c.origin && e.appOrigins?.includes(c.origin))) throw new Error("Wrong website");
 }
 
 export interface Expected {
   challenge: string;
   /** e.g. "https://cathedralknights.app" */
   origin: string;
+  /** The council's own apps, which may also use the passkey (the Android app's androidOrigin). */
+  appOrigins?: string[];
   /** e.g. "cathedralknights.app" */
   rpId: string;
 }
@@ -184,7 +196,7 @@ export interface NewPasskey {
 
 /** Checks navigator.credentials.create()'s response (fields base64url) and returns the key to store. */
 export async function verifyRegistration(body: { clientDataJSON?: unknown; attestationObject?: unknown }, e: Expected): Promise<NewPasskey> {
-  checkClientData(fromB64url(body.clientDataJSON), "webauthn.create", e.challenge, e.origin);
+  checkClientData(fromB64url(body.clientDataJSON), "webauthn.create", e.challenge, e);
   const [att] = decodeCbor(fromB64url(body.attestationObject));
   const authData = att instanceof Map ? att.get("authData") : undefined;
   if (!(authData instanceof Uint8Array)) throw new Error("Bad response");
@@ -203,7 +215,7 @@ export async function verifyAssertion(
   stored: { public_key: string; alg: number; sign_count: number },
 ): Promise<number> {
   const clientData = fromB64url(body.clientDataJSON);
-  checkClientData(clientData, "webauthn.get", e.challenge, e.origin);
+  checkClientData(clientData, "webauthn.get", e.challenge, e);
   const authData = fromB64url(body.authenticatorData);
   const a = parseAuthData(authData);
   if (!sameBytes(a.rpIdHash, sha256(e.rpId))) throw new Error("Wrong website");
