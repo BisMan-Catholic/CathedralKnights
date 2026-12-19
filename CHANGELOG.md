@@ -29,7 +29,6 @@ follow [Semantic Versioning](https://semver.org/).
 ### Changed
 - The council emblem, seal and app icon show the Holy Spirit as a descending dove
 
-
 ## [1.3.1] - Unreleased
 
 ### Fixed
