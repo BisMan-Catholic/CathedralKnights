@@ -20,6 +20,7 @@ import { rateLimiter } from "../util/cache.js";
 import { esc, page } from "../util/html.js";
 import { clientIp } from "./api.js";
 import { zoneFormatter } from "../util/time.js";
+import { assetUrl } from "./icons.js";
 
 export type AdminEnv = { Variables: { officer: Officer; sessionHash: string } };
 
@@ -62,7 +63,7 @@ const ok = (s: string) => (s ? `<div class="card ok">${esc(s)}</div>` : "");
 const bad = (s: string) => (s ? `<p class="bad" role="alert">${esc(s)}</p>` : "");
 
 /** The council shield beside the title in the header. */
-const LOGO = '<img class="logo" src="/logo.svg" alt="" width="41" height="48">';
+const LOGO = `<img class="logo" src="${assetUrl("logo.svg")}" alt="" width="41" height="48">`;
 
 /** Page for a signed-out visitor (sign-in, the code step). */
 const outsidePage = (title: string, body: string) =>

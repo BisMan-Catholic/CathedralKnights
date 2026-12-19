@@ -505,10 +505,15 @@ describe("API + Wallet", () => {
     expect(manifest.headers.get("content-type")).toBe("application/manifest+json");
     const m = await manifest.json();
     expect(m).toMatchObject({ short_name: "Officers", start_url: "/admin", display: "standalone" });
-    expect(m.icons.map((i: { src: string }) => i.src)).toEqual(["/icon-192.png", "/icon-512.png"]);
+    // Icon URLs carry a fingerprint of the file, so a new icon reaches devices that cached the old one.
+    expect(m.icons.map((i: { src: string }) => i.src)).toEqual([expect.stringMatching(/^\/icon-192\.png\?v=\w+$/), expect.stringMatching(/^\/icon-512\.png\?v=\w+$/)]);
     // Every page points at the icons; the dashboard's sign-in page also links the manifest.
     const signIn = await (await app.request("/admin/sign-in")).text();
-    expect(signIn).toContain('rel="apple-touch-icon" href="/apple-touch-icon.png"');
+    expect(signIn).toMatch(/rel="apple-touch-icon" href="\/apple-touch-icon\.png\?v=\w+"/);
+    expect(signIn).toMatch(/<img class="logo" src="\/logo\.svg\?v=\w+"/);
+    // The fingerprinted URL still serves the file.
+    const logoSrc = signIn.match(/src="(\/logo\.svg\?v=\w+)"/)![1];
+    expect((await app.request(logoSrc)).headers.get("content-type")).toBe("image/svg+xml");
     expect(signIn).toContain('rel="manifest" href="/manifest.webmanifest"');
     expect(signIn).toContain('name="apple-mobile-web-app-title" content="Officers"');
   });
