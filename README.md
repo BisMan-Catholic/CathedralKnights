@@ -94,6 +94,7 @@ The Android app lives in [`android/`](android/), with its own [README](android/R
 | URL on the server | What it is |
 |---|---|
 | `/api/*` | JSON for the app (events, news, messages, member sign-in, passes, join, push registration) |
+| `/api/display` | The Apple TV display's slides, built from the website (see [Apple TV display](#apple-tv-display)) |
 | `/wallet/v1/*` | Apple Wallet web service, so cards update themselves |
 | `/wallet/google/*` | Emblems for Google Wallet cards, which Google fetches |
 | `/card` | Get the Wallet card from Safari, or Google Wallet on an Android phone (no app needed) |
@@ -102,6 +103,25 @@ The Android app lives in [`android/`](android/), with its own [README](android/R
 | `/.well-known/assetlinks.json` | Lets the Android app open `/card`, `/messages`, `/events` and `/dues` links itself |
 | `/admin` | Officer dashboard: **Overview** (roster, Wallet, app and Tap to Join counts, and Tap to Join requests), **Roster** (add and edit members, record dues, the waiting list, change history, import and backups), **Messages** (post messages with push), and officer accounts (see [Officer accounts](#officer-accounts)) |
 | `/admin/roster/sync` | Old Sync roster from the Membership repo; turns itself off once officers edit the roster on the dashboard |
+
+### Apple TV display
+
+The Apple TV app loops slides that the server builds from what officers already post on the website, so nothing is
+made twice:
+
+- **Next Council Meeting:** the next calendar event named "Council Meeting" (not the officers' meeting).
+- **Knight and Family of the Month, Knight and Family of the Year:** news posts whose titles say so, such as
+  "January 2027 Knight of the Month announced" or "2026 Knight of the Year announced". The name comes from the
+  post's sentence ("… has been chosen as …", "… is the …", "Congratulations to …"), and the photo from the post, in
+  either place eCatholic keeps it (in the post's text, or as its featured image). Winners are saved, so a Knight of
+  the Year stays up after the post leaves the 20-post news feed. A month's award shows until two months after its
+  month, a year's award through the next year.
+- **Weekly and monthly groups:** events that repeat every week or every month, with their day and time.
+- **Upcoming events:** the next six one-time events, each with the picture from its page on the website.
+- **Calling all Cathedral Men!:** a QR code for `/join`. Set `DISPLAY_JOIN_SLIDE=off` to leave it out.
+
+`DISPLAY_SLIDE_SECONDS` (12) sets how long each slide stays up and `DISPLAY_REFRESH_SECONDS` (900) how often the TV
+asks for new slides.
 
 ### Membership cards and dues
 

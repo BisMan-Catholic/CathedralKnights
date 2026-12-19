@@ -42,7 +42,8 @@ export function webRoutes(db: DB, googleFetch?: FetchFn) {
       The Council's own server, hosted on Cloudflare in the Council's account, provides the calendar, news, messages and membership cards.</p>
       <h2>What we collect</h2>
       <p><strong>Calendar and news</strong> come from the Council's and parish's public websites. Reading them, and the officers'
-      messages, sends us nothing about you.</p>
+      messages, sends us nothing about you. So the Apple TV display can keep showing them, our server keeps a copy of the Knight and
+      Family of the Month and of the Year announcements from the Council's website news (who was chosen and a link to their photo there).</p>
       <p><strong>Signing in.</strong> You sign in with your member number and last name. We check them against the Council's own
       membership roster, which officers maintain and which holds each member's name, member number, degree, council and assembly
       numbers, and when dues are paid through. The app doesn't collect the roster. Signing in creates a random session code, kept on
