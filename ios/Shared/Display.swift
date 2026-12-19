@@ -1,0 +1,222 @@
+import Foundation
+
+/// The Apple TV display's loop (`/api/display`): slides the server builds from the council website's calendar
+/// and news posts, so officers only post things there.
+struct DisplayResponse: Codable, Sendable {
+    let generatedAt: Date
+    let timeZone: String
+    let council: DisplayCouncil
+    let slideSeconds: Double
+    let refreshSeconds: Double
+    let slides: [DisplaySlide]
+
+    private enum CodingKeys: String, CodingKey { case generatedAt, timeZone, council, slideSeconds, refreshSeconds, slides }
+
+    init(generatedAt: Date, timeZone: String, council: DisplayCouncil, slideSeconds: Double, refreshSeconds: Double, slides: [DisplaySlide]) {
+        self.generatedAt = generatedAt
+        self.timeZone = timeZone
+        self.council = council
+        self.slideSeconds = slideSeconds
+        self.refreshSeconds = refreshSeconds
+        self.slides = slides
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        generatedAt = try c.decode(Date.self, forKey: .generatedAt)
+        timeZone = try c.decode(String.self, forKey: .timeZone)
+        council = try c.decode(DisplayCouncil.self, forKey: .council)
+        slideSeconds = try c.decodeIfPresent(Double.self, forKey: .slideSeconds) ?? 12
+        refreshSeconds = try c.decodeIfPresent(Double.self, forKey: .refreshSeconds) ?? 900
+        // A slide type this build doesn't know (added to the server later) is skipped, not a failure.
+        slides = try c.decode([LossySlide].self, forKey: .slides).compactMap(\.slide)
+    }
+}
+
+extension APIClient {
+    /// The Apple TV display's slides.
+    func display() async throws -> DisplayResponse { try await get("api/display") }
+}
+
+struct DisplayCouncil: Codable, Hashable, Sendable {
+    let name: String
+    let number: String
+    let website: String
+}
+
+enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
+    case meeting(Meeting)
+    case award(Award)
+    case weeklyGroups(WeeklyGroups)
+    case monthlyGroups(MonthlyGroups)
+    case event(Event)
+    case join(Join)
+
+    struct Meeting: Codable, Hashable, Sendable {
+        let id: String
+        let heading: String
+        let date: String
+        let time: String
+        let location: String
+    }
+
+    struct Award: Codable, Hashable, Sendable {
+        let id: String
+        let kind: String
+        let heading: String
+        /// "January 2027" for a month's award; empty for a year's, whose year is in the heading.
+        let period: String
+        let name: String?
+        /// "Knight Robert Schmidt", or the name as posted for families and clergy.
+        let displayName: String?
+        let imageUrl: URL?
+        let note: String?
+    }
+
+    struct WeeklyGroups: Codable, Hashable, Sendable {
+        let id: String
+        let heading: String
+        let subheading: String
+        let days: [Day]
+
+        struct Day: Codable, Hashable, Sendable {
+            let weekday: String
+            let items: [Item]
+        }
+
+        struct Item: Codable, Hashable, Sendable {
+            let title: String
+            let time: String
+            let location: String
+        }
+    }
+
+    struct MonthlyGroups: Codable, Hashable, Sendable {
+        let id: String
+        let heading: String
+        let subheading: String
+        let items: [Item]
+
+        struct Item: Codable, Hashable, Sendable {
+            let title: String
+            /// "4th Sunday of the month".
+            let when: String
+            let time: String
+            /// "Sunday, January 24, 2027".
+            let next: String
+            let location: String
+        }
+    }
+
+    struct Event: Codable, Hashable, Sendable {
+        let id: String
+        let title: String
+        let date: String
+        let time: String
+        let location: String
+        let summary: String
+        let imageUrl: URL?
+    }
+
+    struct Join: Codable, Hashable, Sendable {
+        let id: String
+        let heading: String
+        let body: String
+        let url: URL
+    }
+
+    var id: String {
+        switch self {
+        case let .meeting(s): s.id
+        case let .award(s): s.id
+        case let .weeklyGroups(s): s.id
+        case let .monthlyGroups(s): s.id
+        case let .event(s): s.id
+        case let .join(s): s.id
+        }
+    }
+
+    /// Pictures the slide shows, so the display can load them before the slide comes up.
+    var imageURL: URL? {
+        switch self {
+        case let .award(s): s.imageUrl
+        case let .event(s): s.imageUrl
+        default: nil
+        }
+    }
+
+    private enum TypeKey: String, CodingKey { case type }
+
+    init(from decoder: Decoder) throws {
+        let type = try decoder.container(keyedBy: TypeKey.self).decode(String.self, forKey: .type)
+        switch type {
+        case "meeting": self = .meeting(try Meeting(from: decoder))
+        case "award": self = .award(try Award(from: decoder))
+        case "weeklyGroups": self = .weeklyGroups(try WeeklyGroups(from: decoder))
+        case "monthlyGroups": self = .monthlyGroups(try MonthlyGroups(from: decoder))
+        case "event": self = .event(try Event(from: decoder))
+        case "join": self = .join(try Join(from: decoder))
+        default: throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unknown slide type \(type)"))
+        }
+    }
+
+    /// Written the way the server sends it, so the display can keep its last slides on disk.
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: TypeKey.self)
+        switch self {
+        case let .meeting(s): try c.encode("meeting", forKey: .type); try s.encode(to: encoder)
+        case let .award(s): try c.encode("award", forKey: .type); try s.encode(to: encoder)
+        case let .weeklyGroups(s): try c.encode("weeklyGroups", forKey: .type); try s.encode(to: encoder)
+        case let .monthlyGroups(s): try c.encode("monthlyGroups", forKey: .type); try s.encode(to: encoder)
+        case let .event(s): try c.encode("event", forKey: .type); try s.encode(to: encoder)
+        case let .join(s): try c.encode("join", forKey: .type); try s.encode(to: encoder)
+        }
+    }
+}
+
+private struct LossySlide: Decodable {
+    let slide: DisplaySlide?
+    init(from decoder: Decoder) throws { slide = try? DisplaySlide(from: decoder) }
+}
+
+/// One screen of the loop. A slide with more boxes than fit on the screen (the week's groups) becomes several pages.
+struct DisplayPage: Hashable, Identifiable, Sendable {
+    let id: String
+    let slide: DisplaySlide
+
+    /// The most boxes side by side on a page.
+    static let boxesPerPage = 3
+
+    /// Splits the slides into pages, keeping pages even: 4 days are 2 and 2, 7 are 3, 2 and 2.
+    static func pages(from slides: [DisplaySlide]) -> [DisplayPage] {
+        slides.flatMap { slide -> [DisplayPage] in
+            switch slide {
+            case let .weeklyGroups(w):
+                return chunks(w.days).enumerated().map { i, days in
+                    DisplayPage(id: "\(w.id)-\(i)", slide: .weeklyGroups(.init(id: w.id, heading: w.heading, subheading: w.subheading, days: days)))
+                }
+            case let .monthlyGroups(m):
+                return chunks(m.items).enumerated().map { i, items in
+                    DisplayPage(id: "\(m.id)-\(i)", slide: .monthlyGroups(.init(id: m.id, heading: m.heading, subheading: m.subheading, items: items)))
+                }
+            default:
+                return [DisplayPage(id: slide.id, slide: slide)]
+            }
+        }
+    }
+
+    static func chunks<T>(_ items: [T]) -> [[T]] {
+        guard items.count > boxesPerPage else { return items.isEmpty ? [] : [items] }
+        let pageCount = (items.count + boxesPerPage - 1) / boxesPerPage
+        let base = items.count / pageCount
+        let extra = items.count % pageCount
+        var out: [[T]] = []
+        var start = 0
+        for page in 0..<pageCount {
+            let size = base + (page < extra ? 1 : 0)
+            out.append(Array(items[start..<(start + size)]))
+            start += size
+        }
+        return out
+    }
+}
