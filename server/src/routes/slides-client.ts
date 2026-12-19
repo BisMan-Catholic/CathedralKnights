@@ -23,7 +23,7 @@ export const SLIDE_STYLE = `<style>
 .slide-list{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}.slide-list a{font-size:14px;padding:5px 10px;border-radius:8px;border:1px solid rgba(127,127,127,.35);text-decoration:none}.slide-list a[aria-current]{background:var(--navy);color:#fff;border-color:var(--navy)}
 .slide-list a.off{opacity:.6}
 .editor{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}@media (max-width:900px){.editor{grid-template-columns:1fr}}
-.ed-part{cursor:move;outline:1px dashed rgba(255,255,255,.35);touch-action:none}.ed-part.ed-selected{outline:2px solid #e2b33c;overflow:visible;z-index:5}.ed-hidden{opacity:.3}
+.ed-part img{pointer-events:none}.ed-part{cursor:move;outline:1px dashed rgba(255,255,255,.35);touch-action:none}.ed-part.ed-selected{outline:2px solid #e2b33c;overflow:visible;z-index:5}.ed-hidden{opacity:.3}
 .ed-handle{position:absolute;right:-7px;bottom:-7px;width:14px;height:14px;background:#e2b33c;border-radius:3px;cursor:nwse-resize}
 .ed-panel label{margin:8px 0 2px;font-size:13px}.ed-panel input,.ed-panel select,.ed-panel textarea{padding:6px 8px;font-size:14px;border-radius:7px}.ed-panel textarea{min-height:52px}
 .ed-panel .boxes{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.ed-panel .line{border-top:1px solid rgba(127,127,127,.25);padding-top:6px;margin-top:8px}
