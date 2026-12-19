@@ -12,6 +12,7 @@ import { displaySettings, MAX_SLIDE_SECONDS, MIN_SLIDE_SECONDS, saveDisplaySetti
 import { esc } from "../util/html.js";
 import { type AdminEnv, officerPage } from "./admin-auth.js";
 import { assetUrl } from "./icons.js";
+import { qrSvg } from "../util/qr.js";
 import { EDITOR_SCRIPT, PLAYER_SCRIPT, RENDERER_SCRIPT, SLIDE_STYLE } from "./slides-client.js";
 
 /** What each kind of slide is called on the Slides tab, and where its content comes from. */
@@ -185,6 +186,13 @@ export function slidesRoutes(admin: Hono<AdminEnv>, db: DB, fetchText: (url: str
         `${SLIDE_STYLE}<nav class="subtabs">${subtab("edit", "Edit")}${subtab("preview", "Preview")}${subtab("pictures", "Pictures")}</nav>${ok ? `<div class="card ok">${esc(ok)}</div>` : ""}${error ? `<div class="card"><p class="bad">${esc(error)}</p></div>` : ""}${body}`,
       ),
     );
+  });
+
+  // The QR codes the preview and editor show where the TV makes its own: only for a web address, as the TV does.
+  admin.get("/slides/qr.svg", (c) => {
+    const url = (c.req.query("url") ?? "").trim();
+    if (!/^https?:\/\/\S+$/i.test(url) || url.length > 500) return c.text("Not a web address", 400);
+    return c.body(qrSvg(url), 200, { "content-type": "image/svg+xml", "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" });
   });
 
   const back = (view: View, extra = "") => `/admin/slides${view === "preview" ? "?" : `?view=${view}&`}${extra}`;

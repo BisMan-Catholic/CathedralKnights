@@ -87,7 +87,9 @@ export const RENDERER_SCRIPT = (shieldUrl: string) =>
       n.append(img);
     } else if (p.type === "qr") {
       const box = el("div", "tv-qr-box");
-      if (p.imageUrl) box.append(picture(p.imageUrl)); else box.append(el("span", "", "QR code" + (p.url ? " for " + p.url : "")));
+      if (p.imageUrl) box.append(picture(p.imageUrl));
+      else if (p.url && /^https?:\/\/\S+$/i.test(p.url)) box.append(picture("/admin/slides/qr.svg?url=" + encodeURIComponent(p.url)));
+      else box.append(el("span", "", "QR code: enter a web address"));
       n.append(box);
     } else if (p.type === "groups") {
       n.append(groups(slide));
