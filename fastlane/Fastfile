@@ -5,9 +5,9 @@
 # app_identifier differs.
 #
 # Each lane takes platform:ios (the default; includes the Apple Watch app),
-# platform:osx or platform:xros. An app on several platforms is one App Store
-# Connect app (universal purchase) with a version per platform, and deliver
-# handles each one separately.
+# platform:osx, platform:appletvos or platform:xros. An app on several platforms
+# is one App Store Connect app (universal purchase) with a version per platform,
+# and deliver handles each one separately.
 default_platform(:ios)
 
 APP_IDENTIFIER = CredentialsManager::AppfileConfig.try_fetch_value(:app_identifier)
@@ -15,6 +15,7 @@ APP_IDENTIFIER = CredentialsManager::AppfileConfig.try_fetch_value(:app_identifi
 SCREENSHOT_FOLDERS = {
   "ios" => "fastlane/screenshots",
   "osx" => "fastlane/screenshots-mac",
+  "appletvos" => "fastlane/screenshots-tv",
   "xros" => "fastlane/screenshots-vision"
 }.freeze
 
@@ -39,7 +40,7 @@ def required_version(options)
 end
 
 platform :ios do
-  desc "Replace the App Store screenshots with the ones in fastlane/screenshots (ios), fastlane/screenshots-mac (osx) or fastlane/screenshots-vision (xros)"
+  desc "Replace the App Store screenshots with the ones in fastlane/screenshots (ios), fastlane/screenshots-mac (osx), fastlane/screenshots-tv (appletvos) or fastlane/screenshots-vision (xros)"
   lane :upload_screenshots do |options|
     platform = platform_option(options)
     deliver(

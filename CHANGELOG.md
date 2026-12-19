@@ -4,6 +4,31 @@ All notable changes to Cathedral Knights (iPhone, iPad, Mac and Android) are doc
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-12-19
+
+### Added
+- **iMessage sticker pack**: Open Cathedral Knights from the app drawer in any Messages conversation to send stickers.
+  - Council & assembly emblems (from Assets)
+  - Ministry / event logos (15 total):
+    - Quarterly Knights Mass
+    - The Foxhole
+    - Mary's Men
+    - The Breach
+    - 1st Wed. Votive Mass for St. Joseph
+    - Reasonable Faith
+    - The Forge
+    - Path to Magnanimity
+    - Men's Movie Night
+    - 4th Sunday of Advent Breakfast
+    - Dads in Prayer
+    - Knight of Wine (original + light aesthetic)
+    - Caramel Rolls for Life
+    - Palm Sunday Breakfast
+  - Faith & council-life SF Symbol badges (Cross, Charity, Scripture, Holy Spirit, Meeting, Reminder, Announcement, Brotherhood, Well done, Unity, Patriotism, Star, Parish, Fellowship, Volunteer, Family, Rosary, Knight of Wine)
+
+### Changed
+- The council emblem, seal and app icon show the Holy Spirit as a descending dove
+
 ## [1.3.1] - 2026-12-17
 
 ### Fixed
@@ -53,6 +78,7 @@ First release.
 - Arrange the tabs from Home
 - iPhone and iPad
 
+[1.4.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.4.0
 [1.3.1]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.3.1
 [1.3.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.3.0
 [1.2.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.2.0

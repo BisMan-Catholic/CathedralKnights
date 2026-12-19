@@ -8,6 +8,11 @@ on:
       version:
         description: Marketing version (blank = the one in ios/project.yml)
         required: false
+      only:
+        description: Which apps
+        type: choice
+        default: all
+        options: [all, iOS, macOS]
 
 permissions:
   contents: read
@@ -17,6 +22,7 @@ jobs:
     uses: BisMan-Catholic/.github/.github/workflows/app-testflight.yml@main
     with:
       version: ${{ inputs.version }}
+      only: ${{ inputs.only }}
       working-directory: ios
       # The Mac upload is optional until the macOS platform is set up in App Store Connect.
       targets: |
@@ -29,4 +35,5 @@ jobs:
     uses: ./.github/workflows/screenshots.yml
     with:
       version: ${{ needs.testflight.outputs.version }}
+      only: ${{ inputs.only }}
     secrets: inherit
