@@ -75,7 +75,7 @@ describe("roster query", () => {
     });
 
     expect(filters.page).toBe(1);
-    expect(filters.size).toBe(25);
+    expect(filters.size).toBe(10);
     expect(filters.sort).toBe(1);
     expect(rosterFilters({ size: "10" }).size).toBe(10);
     expect(filters.dir).toBe("asc");
