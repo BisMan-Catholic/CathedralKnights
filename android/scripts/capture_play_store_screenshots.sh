@@ -50,6 +50,9 @@ start_emulator() {
         android_cli emulator start --headless "$profile"
     fi
     adb wait-for-device
+    # A freshly booted emulator sits on its lock screen, which hides the app from the test.
+    adb shell input keyevent KEYCODE_WAKEUP
+    adb shell wm dismiss-keyguard
     adb shell settings put system screen_off_timeout 1800000
     adb shell settings put global window_animation_scale 0
     adb shell settings put global transition_animation_scale 0
@@ -91,6 +94,16 @@ save_failure_details() {
     adb logcat -d > "$debug_dir/logcat.txt" || true
     adb shell dumpsys activity activities > "$debug_dir/activities.txt" || true
     echo "Saved the emulator's screen and log to $debug_dir." >&2
+    # A short summary in the run's own log, readable without downloading the files.
+    echo "Window in front:" >&2
+    adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" >&2 || true
+    echo "Lock screen:" >&2
+    adb shell dumpsys window | grep -E "isKeyguardShowing|mDreamingLockscreen|mShowingLockscreen" >&2 || true
+    echo "App crashes:" >&2
+    grep -E "FATAL EXCEPTION|AndroidRuntime" "$debug_dir/logcat.txt" | head -40 >&2 || true
+    echo "Text on screen:" >&2
+    adb shell uiautomator dump /sdcard/window.xml > /dev/null 2>&1 &&
+        adb exec-out cat /sdcard/window.xml | grep -o 'text="[^"]*"' | grep -v 'text=""' | head -40 >&2 || true
 }
 
 pull_screenshot_set() {
