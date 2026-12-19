@@ -54,4 +54,12 @@ jobs:
       mac-scheme: MacScreenshots
       # Ad hoc signed, the Mac app can only launch without push, associated domains or the App Group.
       mac-build-settings: MAC_APP_ENTITLEMENTS=CathedralKnightsMac/Screenshots.entitlements
+      after-upload: |
+        if [ -z "$(find fastlane/screenshots -path '*/iMessage/*' -type f \( -name '*.jpg' -o -name '*.png' \) 2>/dev/null | head -1)" ]; then
+          echo "::warning::No iMessage screenshots to upload"; exit 0
+        fi
+        python3 -m venv "$RUNNER_TEMP/asc-venv"
+        "$RUNNER_TEMP/asc-venv/bin/pip" install --quiet pyjwt cryptography requests pillow
+        BUNDLE_ID=$(sed -nE 's/^APP_BUNDLE_ID[[:space:]]*=[[:space:]]*([^[:space:]]+).*/\1/p' ios/Config/Base.xcconfig | head -1)
+        "$RUNNER_TEMP/asc-venv/bin/python" scripts/upload_imessage_screenshots.py "$BUNDLE_ID" "$VERSION"
     secrets: inherit

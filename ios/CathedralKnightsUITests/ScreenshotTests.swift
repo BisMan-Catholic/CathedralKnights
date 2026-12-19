@@ -52,6 +52,15 @@ final class ScreenshotTests: XCTestCase {
         app.terminate()
     }
 
+    @MainActor
+    func testIMessageScreenshots() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-screenshots", "-imessage-screenshots"]
+        app.launch()
+        snap("iMessage-01-Stickers", after: app.staticTexts["Council 6540"])
+        app.terminate()
+    }
+
     // MARK: - Helpers
 
     /// Taps a tab, looking under "More" when the iPhone tab bar is full. On iPad the tabs sit in a
