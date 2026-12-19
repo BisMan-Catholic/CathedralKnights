@@ -1,7 +1,8 @@
 # Cathedral Knights: notes for Claude and other coding agents
 
 The app of Knights of Columbus Council 6540: an iPhone and iPad app with a
-"Join the Knights" App Clip, a Mac app, plus the council server it talks to. Read this
+"Join the Knights" App Clip, a Mac app, an Android app, plus the council server
+they talk to. Read this
 before changing anything.
 
 ## Layout
@@ -16,6 +17,13 @@ before changing anything.
   council's Cloudflare account (or Docker with SQLite). Feeds to JSON,
   Wallet pass signing and updates, push, officer dashboard, where officers
   keep the roster (history, import, nightly backups to R2).
+- `android/`: the Android app (Kotlin, Jetpack Compose), its own Gradle
+  project with `android/CLAUDE.md` for its rules. Moved here with its history
+  from CathedralKnights-Android (to be archived). Its workflows are
+  `android-build.yml`, `android-play.yml` and `android-play-assets.yml`, all
+  with `working-directory: android`. It releases with `android-v<version>`
+  tags; iOS keeps `v<version>` tags. iOS checks run only on changes to `ios/`
+  (and `fastlane/`), Android's only on changes to `android/`.
 - `branding/`: council logo, seal and icon.
 - The roster lives in the server's database, kept on the dashboard's
   Roster tab, never here. CathedralKnights-Membership is the old archive.

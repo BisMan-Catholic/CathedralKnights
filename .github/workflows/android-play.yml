@@ -1,0 +1,26 @@
+# Uploads the Android app to Google Play's internal track as a draft.
+# Release by pushing an android-v<version> tag (for example android-v1.3.0) that
+# matches ckVersionName in android/gradle.properties and a dated section in
+# android/CHANGELOG.md. iOS keeps its own v<version> tags, so the two never
+# start each other.
+name: Google Play
+
+on:
+  push:
+    tags: ["android-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  play:
+    uses: BisMan-Catholic/.github/.github/workflows/android-play.yml@main
+    with:
+      working-directory: android
+      tag-prefix: android-v
+      # Play version codes come from the run number, which started again at 1 when
+      # the app moved here from CathedralKnights-Android. 1000 keeps them above
+      # every code uploaded from the old repository.
+      version-code-offset: 1000
+    secrets: inherit

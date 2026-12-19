@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose draws everything; the window theme only sets the background before the first frame. -->
+    <style name="Theme.CathedralKnights" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <!-- While the app starts: council navy, like the iPhone launch screen. -->
+    <style name="Theme.CathedralKnights.Starting">
+        <item name="android:windowBackground">@color/navy</item>
+    </style>
+</resources>
