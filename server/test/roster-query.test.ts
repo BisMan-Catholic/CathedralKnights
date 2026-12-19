@@ -12,6 +12,8 @@ import {
 const db = openSqlite(":memory:");
 
 afterEach(async () => {
+  await db.run("DELETE FROM pass_registrations");
+  await db.run("DELETE FROM passes");
   await db.run("DELETE FROM members");
 });
 
@@ -176,6 +178,29 @@ describe("roster query", () => {
     expect(all.map((m) => m.memberNumber)).toEqual(["1000001", "1000003", "1000002", "1000006"]);
     expect((await listFilteredRoster(db, rosterFilters({ group: "member", sort: "4" }))).map((m) => m.memberNumber))
       .toEqual(["1000002", "1000003", "1000001", "1000006"]);
+  });
+
+  it("shows, sorts and filters where each member's card is: Apple Wallet, Google Wallet, both or neither", async () => {
+    await seed();
+    // 1000001 in Apple Wallet, 1000002 started Add to Google Wallet, 1000003 both; 1000005 downloaded a card that's on no device.
+    for (const [serial, member, google] of [["s1", "1000001", 0], ["s2", "1000002", 1], ["s3", "1000003", 1], ["s5", "1000005", 0]] as const) {
+      await db.run("INSERT INTO passes (serial, member_number, kind, auth_token, updated_at, google_saved) VALUES (?, ?, 'council', 't', 0, ?)", serial, member, google);
+    }
+    for (const serial of ["s1", "s3"]) {
+      await db.run("INSERT INTO pass_registrations (device_id, pass_type, serial, push_token, created_at) VALUES ('d', 'p', ?, 'x', 0)", serial);
+    }
+
+    const numbers = async (params: Record<string, string>) => (await queryRoster(db, rosterFilters(params))).members.map((m) => m.memberNumber);
+    expect(await numbers({ wallet: "apple" })).toEqual(["1000001", "1000003"]);
+    expect(await numbers({ wallet: "google" })).toEqual(["1000002", "1000003"]);
+    expect(await numbers({ wallet: "both" })).toEqual(["1000003"]);
+    expect(await numbers({ wallet: "either" })).toEqual(["1000001", "1000002", "1000003"]);
+    expect(await numbers({ wallet: "none" })).toEqual(["1000005", "1000006"]);
+    expect(await numbers({ sort: "9" })).toEqual(["1000001", "1000003", "1000002", "1000005", "1000006"]);
+
+    const page = await queryRoster(db, rosterFilters({}));
+    expect(page.wallets.get("1000003")).toEqual({ apple: true, google: true });
+    expect(page.wallets.get("1000005")).toEqual({ apple: false, google: false });
   });
 
   it("does not interpolate user input into SQL expressions", () => {

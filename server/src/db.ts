@@ -135,6 +135,7 @@ CREATE TABLE IF NOT EXISTS pass_registrations (
   created_at   INTEGER NOT NULL,
   PRIMARY KEY (device_id, pass_type, serial)
 );
+CREATE INDEX IF NOT EXISTS pass_registrations_serial ON pass_registrations (serial);
 
 -- Phones running the app that accept push notifications.
 -- platform 'ios' = APNs device token, 'android' = Firebase Cloud Messaging registration token.
