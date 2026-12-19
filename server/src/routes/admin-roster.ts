@@ -11,7 +11,7 @@ import { refreshCards } from "../cards.js";
 import { config } from "../config.js";
 import { type DB, now } from "../db.js";
 import type { Officer } from "../officers.js";
-import { memberClassName, memberTypeName, money } from "../passes/membership.js";
+import { memberClassName, memberTypeName, money, passKindsFor } from "../passes/membership.js";
 import { addPending, getPending, listPending, pendingCsv, pendingFromForm, pendingName, removePending, updatePending, type PendingMember } from "../pending.js";
 import type { ApnsTransport } from "../push/apns.js";
 import type { FetchFn } from "../push/fcm.js";
@@ -257,14 +257,20 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
     signIns: { n: number; last: number | null } | undefined,
     phones: { platform: string; n: number; last: number }[],
   ) => {
+    const label = (kind: string) => (kind === "assembly" ? "Assembly card (4th degree)" : "Council card");
+    // A card he can have but hasn't added yet, like the Assembly card of a Knight (or guest) who became
+    // Fourth Degree after adding his Council card, so officers can see it's waiting for him.
+    const notAdded = passes.length && m.active
+      ? passKindsFor(m).filter((k) => !passes.some((p) => p.kind === k))
+        .map((k) => `<tr><td>${label(k)}</td><td class="muted">Not added yet</td><td class="muted">Not added</td><td></td></tr>`).join("")
+      : "";
     const cardRows = passes.map((p) => {
-      const label = p.kind === "assembly" ? "Assembly card (4th degree)" : "Council card";
       const apple = p.devices
         ? `On ${p.devices} ${p.devices === 1 ? "device" : "devices"}${p.added ? `, first added ${esc(when(p.added))}` : ""}`
         : '<span class="muted">Downloaded, not on a device now</span>';
       const google = p.google_saved ? "Add to Google Wallet started" : '<span class="muted">Not added</span>';
-      return `<tr><td>${label}</td><td>${apple}</td><td>${google}</td><td>${esc(when(p.updated_at))}</td></tr>`;
-    }).join("");
+      return `<tr><td>${label(p.kind)}</td><td>${apple}</td><td>${google}</td><td>${esc(when(p.updated_at))}</td></tr>`;
+    }).join("") + notAdded;
     const app = signIns?.n
       ? `Signed in, most recently on ${esc(when(signIns.last))}${signIns.n > 1 ? ` (${signIns.n} sign-ins still open)` : ""}`
       : '<span class="muted">Not signed in to the app</span>';
