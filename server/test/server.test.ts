@@ -1536,6 +1536,13 @@ describe("API + Wallet", () => {
       expect(check).toContain("Council 2222");
       expect(check).not.toContain("Dues paid");
 
+      // His member page shows the Assembly card he can still add next to the Council card he has.
+      const assemblyRows = await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM passes WHERE member_number = '1000002' AND kind = 'assembly'");
+      const memberPage = await (await app.request("/admin/roster/1000002", { headers: { cookie } })).text();
+      expect(memberPage).toContain("Council card");
+      expect(assemblyRows?.n).toBe(0);
+      expect(memberPage).toMatch(/Assembly card \(4th degree\)<\/td><td class="muted">Not added yet/);
+
       // The Overview counts members only.
       const overview = await (await app.request("/admin", { headers: { cookie } })).text();
       expect(overview).toMatch(/<strong>1<\/strong><div class="muted">active members<\/div>/);
