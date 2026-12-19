@@ -2,8 +2,9 @@ name: Screenshots
 
 # iPhone and iPad screenshots from CathedralKnightsUITests/ScreenshotTests, in
 # the Screenshots scheme, Apple Watch screenshots from CathedralKnightsWatchUITests,
-# in the WatchScreenshots scheme, and Mac screenshots from CathedralKnightsMacUITests,
-# in the MacScreenshots scheme (all kept out of the main schemes so Build doesn't
+# in the WatchScreenshots scheme, Mac screenshots from CathedralKnightsMacUITests,
+# in the MacScreenshots scheme, and Apple TV screenshots from CathedralKnightsTVUITests,
+# in the TVScreenshots scheme (all kept out of the main schemes so Build doesn't
 # need the live server). Runs after each TestFlight upload, or by hand from the
 # Actions tab.
 on:
@@ -31,7 +32,7 @@ on:
         description: Which platforms (iOS includes the Apple Watch)
         type: choice
         default: all
-        options: [all, iOS, macOS]
+        options: [all, iOS, macOS, tvOS]
       upload:
         description: Upload to App Store Connect (untick to only capture and save them)
         type: boolean
@@ -56,4 +57,5 @@ jobs:
       mac-scheme: MacScreenshots
       # Ad hoc signed, the Mac app can only launch without push, associated domains or the App Group.
       mac-build-settings: MAC_APP_ENTITLEMENTS=CathedralKnightsMac/Screenshots.entitlements
+      tv-scheme: TVScreenshots
     secrets: inherit
