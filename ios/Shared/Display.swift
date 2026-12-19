@@ -51,7 +51,7 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
     case monthlyGroups(MonthlyGroups)
     case event(Event)
     case join(Join)
-    case picture(Picture)
+    case custom(Custom)
 
     struct Meeting: Codable, Hashable, Sendable {
         let id: String
@@ -61,6 +61,8 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
         let location: String
         /// The logo uploaded on the Slides tab, or the meeting's picture on the website.
         let imageUrl: URL?
+        /// The slide's layout from the Slides tab, filled in with its content.
+        let layout: SlideLayout?
     }
 
     struct Award: Codable, Hashable, Sendable {
@@ -76,6 +78,8 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
         /// The news post's own words ("Brother Knight … has been chosen as the January 2027 Knight of the Month!").
         let text: String?
         let note: String?
+        /// The slide's layout from the Slides tab, filled in with its content.
+        let layout: SlideLayout?
     }
 
     struct WeeklyGroups: Codable, Hashable, Sendable {
@@ -83,6 +87,8 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
         let heading: String
         let subheading: String
         let days: [Day]
+        /// The slide's layout from the Slides tab, filled in with its content.
+        let layout: SlideLayout?
 
         struct Day: Codable, Hashable, Sendable {
             let weekday: String
@@ -103,6 +109,8 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
         let heading: String
         let subheading: String
         let items: [Item]
+        /// The slide's layout from the Slides tab, filled in with its content.
+        let layout: SlideLayout?
 
         struct Item: Codable, Hashable, Sendable {
             let title: String
@@ -125,6 +133,8 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
         let location: String
         let summary: String
         let imageUrl: URL?
+        /// The slide's layout from the Slides tab, filled in with its content.
+        let layout: SlideLayout?
     }
 
     struct Join: Codable, Hashable, Sendable {
@@ -136,13 +146,15 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
         let qrImageUrl: URL?
         /// The Knights' meeting logo, the same one as on the meeting slide.
         let logoUrl: URL?
+        /// The slide's layout from the Slides tab, filled in with its content.
+        let layout: SlideLayout?
     }
 
-    /// A whole slide made somewhere else (a flyer, a slide from another app), uploaded on the Slides tab.
-    struct Picture: Codable, Hashable, Sendable {
+    /// A slide officers made on the Slides tab: just its layout.
+    struct Custom: Codable, Hashable, Sendable {
         let id: String
         let title: String
-        let imageUrl: URL
+        let layout: SlideLayout?
     }
 
     var id: String {
@@ -153,12 +165,29 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
         case let .monthlyGroups(s): s.id
         case let .event(s): s.id
         case let .join(s): s.id
-        case let .picture(s): s.id
+        case let .custom(s): s.id
+        }
+    }
+
+    /// The slide's layout from the Slides tab, when the server sent one.
+    var layout: SlideLayout? {
+        switch self {
+        case let .meeting(s): s.layout
+        case let .award(s): s.layout
+        case let .weeklyGroups(s): s.layout
+        case let .monthlyGroups(s): s.layout
+        case let .event(s): s.layout
+        case let .join(s): s.layout
+        case let .custom(s): s.layout
         }
     }
 
     /// Pictures the slide shows, so the display can load them before the slide comes up.
     var imageURLs: [URL] {
+        (layout?.imageURLs ?? []) + contentImageURLs
+    }
+
+    private var contentImageURLs: [URL] {
         switch self {
         case let .meeting(s): [s.imageUrl].compactMap { $0 }
         case let .award(s): [s.imageUrl].compactMap { $0 }
@@ -166,7 +195,7 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
         case let .monthlyGroups(s): s.items.compactMap(\.imageUrl)
         case let .event(s): [s.imageUrl].compactMap { $0 }
         case let .join(s): [s.qrImageUrl, s.logoUrl].compactMap { $0 }
-        case let .picture(s): [s.imageUrl]
+        case .custom: []
         }
     }
 
@@ -181,7 +210,7 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
         case "monthlyGroups": self = .monthlyGroups(try MonthlyGroups(from: decoder))
         case "event": self = .event(try Event(from: decoder))
         case "join": self = .join(try Join(from: decoder))
-        case "picture": self = .picture(try Picture(from: decoder))
+        case "custom": self = .custom(try Custom(from: decoder))
         default: throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unknown slide type \(type)"))
         }
     }
@@ -196,8 +225,54 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
         case let .monthlyGroups(s): try c.encode("monthlyGroups", forKey: .type); try s.encode(to: encoder)
         case let .event(s): try c.encode("event", forKey: .type); try s.encode(to: encoder)
         case let .join(s): try c.encode("join", forKey: .type); try s.encode(to: encoder)
-        case let .picture(s): try c.encode("picture", forKey: .type); try s.encode(to: encoder)
+        case let .custom(s): try c.encode("custom", forKey: .type); try s.encode(to: encoder)
         }
+    }
+}
+
+/// Where a slide's parts go and what they show, from the Slides tab's editor: each part is placed by percentages of
+/// the screen's width and height, and its text gets smaller until it fits.
+struct SlideLayout: Codable, Hashable, Sendable {
+    let background: Background
+    let parts: [Part]
+
+    struct Background: Codable, Hashable, Sendable {
+        /// "navy", "gradient" or "picture".
+        let style: String
+        let imageUrl: String?
+    }
+
+    struct Part: Codable, Hashable, Sendable, Identifiable {
+        let id: String
+        /// "text", "image", "qr" or "groups"; a part of a type this build doesn't know is skipped.
+        let type: String
+        let x: Double
+        let y: Double
+        let w: Double
+        let h: Double
+        let align: String?
+        let valign: String?
+        let lines: [Line]?
+        let imageUrl: String?
+        /// Show the council's shield when there's no picture.
+        let shield: Bool?
+        /// The link a QR code opens, when the TV makes the QR code.
+        let url: String?
+
+        var image: URL? { imageUrl.flatMap(URL.init(string:)) }
+    }
+
+    struct Line: Codable, Hashable, Sendable {
+        let text: String
+        /// Percent of the screen's width.
+        let size: Double
+        /// "white", "gold" or "navy".
+        let color: String
+        let italic: Bool?
+    }
+
+    var imageURLs: [URL] {
+        parts.compactMap(\.image) + [background.imageUrl.flatMap(URL.init(string:))].compactMap { $0 }
     }
 }
 
@@ -220,7 +295,7 @@ struct DisplayPage: Hashable, Identifiable, Sendable {
             switch slide {
             case let .monthlyGroups(m):
                 return chunks(m.items).enumerated().map { i, items in
-                    DisplayPage(id: "\(m.id)-\(i)", slide: .monthlyGroups(.init(id: m.id, heading: m.heading, subheading: m.subheading, items: items)))
+                    DisplayPage(id: "\(m.id)-\(i)", slide: .monthlyGroups(.init(id: m.id, heading: m.heading, subheading: m.subheading, items: items, layout: m.layout)))
                 }
             default:
                 return [DisplayPage(id: slide.id, slide: slide)]
