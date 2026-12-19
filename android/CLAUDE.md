@@ -57,27 +57,28 @@ reached, run `core` tests alone and say the app wasn't built.
   `ios/` and `server/` (it was the CathedralKnights-Android repo until it moved
   here with its history). Run Gradle from `android/`. The repo-wide rules are in
   the top-level `CLAUDE.md`.
-- The version is `ckVersionName` in `gradle.properties`. CI sets the version
-  code (`ckVersionCode`) to the workflow run number plus 1000, so never bump it
-  by hand.
+- The version is `ckVersionName` in `gradle.properties`, and it always equals
+  `MARKETING_VERSION` in `../ios/project.yml`: one release ships both apps (see
+  the top-level `CLAUDE.md`). CI sets the version code (`ckVersionCode`) to the
+  workflow run number plus 1000, so never bump it by hand.
 - Semantic Versioning: patch for fixes, translations, docs and CI; minor for
   new features, screens or widgets; major when something users rely on is
   removed or their data has to be migrated in a way they'll notice.
 - Check what is released before choosing a version:
-  `git ls-remote --tags origin 'android-v*' | awk -F/ '{print $3}' | sort -V | tail -1`
-  (Android tags are `android-v<version>`; plain `v<version>` tags are iOS
-  releases, and the last Android release before the move was tagged `v<version>`
-  in CathedralKnights-Android).
+  `git ls-remote --tags origin | awk -F/ '{print $3}' | sort -V | tail -1`
+  (each `v<version>` tag is a release of both apps).
   Never add changes to a released version. If `ckVersionName` has no tag yet,
   add to its CHANGELOG section instead of bumping again.
-- In the release commit, named `Release X.Y.Z`, bump `ckVersionName` and write
-  the notes under a new `## [X.Y.Z] - YYYY-MM-DD` heading in `android/CHANGELOG.md`
+- In the release commit, named `Release X.Y.Z`, bump `ckVersionName` together
+  with `MARKETING_VERSION`, and write the notes under the new
+  `## [X.Y.Z] - YYYY-MM-DD` heading in the top-level `CHANGELOG.md`
   (Keep a Changelog types), with that version's link at the bottom. No
   `## [Unreleased]` section.
 - Ask Donavan before every push. Push fast-forward only: never force-push,
   rebase or amend anything already pushed.
-- Donavan releases himself with an `android-v<version>` tag, and the tag
-  runs **Google Play** (internal testing, as a draft). Never create or push
+- Donavan publishes the draft release himself; publishing creates the
+  `v<version>` tag, which runs **TestFlight** and **Google Play** (internal
+  testing, as a draft). Never create or push
   tags, publish releases, or promote builds in Play Console.
 
 ## Commits

@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Cathedral Knights are documented here. The format
+All notable changes to Cathedral Knights (iPhone, iPad, Mac and Android) are documented here. One release ships every app under the same version; Android's history from before it joined this repository is in [android/CHANGELOG.md](android/CHANGELOG.md). The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 

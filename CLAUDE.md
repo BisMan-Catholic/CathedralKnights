@@ -21,9 +21,14 @@ before changing anything.
   project with `android/CLAUDE.md` for its rules. Moved here with its history
   from CathedralKnights-Android (to be archived). Its workflows are
   `android-build.yml`, `android-play.yml` and `android-play-assets.yml`, all
-  with `working-directory: android`. It releases with `android-v<version>`
-  tags; iOS keeps `v<version>` tags. iOS checks run only on changes to `ios/`
+  with `working-directory: android`. iOS checks run only on changes to `ios/`
   (and `fastlane/`), Android's only on changes to `android/`.
+- **One release ships both apps.** They share a version: the release commit
+  bumps `MARKETING_VERSION` in `ios/project.yml` and `ckVersionName` in
+  `android/gradle.properties` together (the **Versions** check fails if they
+  differ), and the notes for both go in the top-level `CHANGELOG.md`; mark an
+  entry "(Android)" or "(iPhone)" when it's only on one. Publishing the draft
+  creates the `vX.Y.Z` tag, which runs **TestFlight** and **Google Play**.
 - `branding/`: council logo, seal and icon.
 - The roster lives in the server's database, kept on the dashboard's
   Roster tab, never here. CathedralKnights-Membership is the old archive.

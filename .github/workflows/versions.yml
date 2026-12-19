@@ -1,0 +1,30 @@
+# One release ships both apps, so they share a version: ckVersionName in
+# android/gradle.properties must equal MARKETING_VERSION in ios/project.yml.
+name: Versions
+
+on:
+  push:
+    branches: [main]
+    paths: [ios/project.yml, android/gradle.properties, .github/workflows/versions.yml]
+  pull_request:
+    paths: [ios/project.yml, android/gradle.properties, .github/workflows/versions.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  match:
+    name: iOS and Android versions match
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compare MARKETING_VERSION and ckVersionName
+        run: |
+          ios=$(sed -nE 's/^[[:space:]]+MARKETING_VERSION:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/p' ios/project.yml | head -1)
+          android=$(sed -n 's/^ckVersionName=//p' android/gradle.properties)
+          if [ "$ios" != "$android" ]; then
+            echo "::error::MARKETING_VERSION ($ios) and ckVersionName ($android) differ. Bump both in the release commit."
+            exit 1
+          fi
+          echo "Both apps are version $ios."
