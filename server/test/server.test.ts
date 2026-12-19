@@ -571,6 +571,9 @@ describe("API + Wallet", () => {
     expect(roster).toContain("Honorary");
     expect(roster).toContain('id="q"');
     expect(roster).toContain('<a class="sort" href="/admin/roster?sort=0&amp;dir=asc&amp;page=1&amp;size=25">Number</a>');
+    expect(roster).toContain('<a class="sort" href="/admin/roster?sort=3&amp;dir=asc&amp;page=1&amp;size=25">Type</a>');
+    expect(roster).toContain('<a class="sort" href="/admin/roster?sort=4&amp;dir=asc&amp;page=1&amp;size=25">Class</a>');
+    expect(roster).toContain('name="class" data-col="4"');
     expect(roster).toContain('aria-label="Filter by degree"');
     expect(roster).toContain('<option value="Insurance">Insurance</option>');
     // Every tab uses the whole width of the screen; the other tabs set their cards side by side in a grid.
