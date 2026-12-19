@@ -1754,8 +1754,12 @@ describe("API + Wallet", () => {
       const page = await (await app.request("/admin/slides", { headers: { cookie: admin } })).text();
       expect(page).toContain('href="/admin/slides" aria-current="page"');
       expect(page).toContain('id="player"');
+      expect(page).toContain('id="slides-data"');
       expect(page).toContain("Next Council Meeting");
-      expect(page).toContain('name="show" value="join" checked');
+      expect(page).toContain('href="/admin/slides?view=edit"');
+      const edit = await (await app.request("/admin/slides?view=edit", { headers: { cookie: admin } })).text();
+      expect(edit).toContain('name="show" value="join" checked');
+      expect(edit).toContain('id="editor-data"');
 
       const save = (cookie: string, body: string) =>
         app.request("/admin/slides", { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body });
@@ -1769,66 +1773,102 @@ describe("API + Wallet", () => {
       const feed = await (await app.request("/api/display")).json();
       expect(feed.slideSeconds).toBe(20);
       expect([...new Set(feed.slides.map((s: { type: string }) => s.type))]).toEqual(["meeting", "weeklyGroups"]);
+      // Every slide carries its filled-in layout for the TV.
+      expect(feed.slides[0].layout.parts.find((p: { id: string }) => p.id === "words").lines[0].text).toBe("Next Council Meeting");
       const after = await (await app.request("/admin/slides", { headers: { cookie: sam } })).text();
       expect(after).toContain("Turned off: Knight of the Month");
-      expect(after).not.toContain('name="show" value="join" checked');
-
-      // Pictures for the slides: the join slide's QR code, PNG or JPEG only.
-      const upload = (cookie: string, kind: string, bytes: Uint8Array, name = "qr.png") => {
-        const fd = new FormData();
-        fd.append("file", new File([bytes], name, { type: "image/png" }));
-        return app.request(`/admin/slides/upload/${kind}`, { method: "POST", headers: { cookie }, body: fd });
-      };
-      const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
-      expect(decodeURIComponent((await upload(admin, "joinQr", new TextEncoder().encode("<svg onload=alert(1)>"), "qr.svg")).headers.get("location")!)).toContain("isn't a PNG or JPEG");
-      expect(decodeURIComponent((await upload(admin, "joinQr", png)).headers.get("location")!)).toContain("Saved the join slide qr code");
       await save(admin, "slide_seconds=20&show=meeting&show=weeklyGroups&show=join");
-      const withQr = (await (await app.request("/api/display")).json()).slides.at(-1);
-      expect(withQr.type).toBe("join");
-      expect(withQr.qrImageUrl).toMatch(/^https:\/\/app\.example\.test\/api\/display\/uploads\/joinQr\?v=\d+$/);
-      const served = await app.request("/api/display/uploads/joinQr");
-      expect(served.headers.get("content-type")).toBe("image/png");
-      expect(new Uint8Array(await served.arrayBuffer())).toEqual(png);
-      expect((await app.request("/api/display/uploads/nope")).status).toBe(404);
-      await post("/admin/slides/upload/joinQr/delete", admin);
-      expect((await app.request("/api/display/uploads/joinQr")).status).toBe(404);
-      await save(admin, "slide_seconds=20&show=meeting&show=weeklyGroups");
 
-      // Picture slides: added, placed, turned off and removed.
-      const addPicture = (cookie: string, bytes: Uint8Array, after: string, name = "Fish Fry.png") => {
+      // Pictures: several at once, PNG or JPEG only, optionally each as a slide.
+      const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+      const upload = (cookie: string, files: [Uint8Array, string][], asSlide = false) => {
         const fd = new FormData();
-        fd.append("file", new File([bytes], name, { type: "image/png" }));
-        fd.append("after", after);
+        for (const [bytes, name] of files) fd.append("file", new File([bytes], name, { type: "image/png" }));
+        if (asSlide) fd.append("as_slide", "1");
         return app.request("/admin/slides/pictures", { method: "POST", headers: { cookie }, body: fd });
       };
-      expect(decodeURIComponent((await addPicture(admin, new TextEncoder().encode("<svg>"), "start", "x.svg")).headers.get("location")!)).toContain("isn't a PNG or JPEG");
-      expect(decodeURIComponent((await addPicture(admin, png, "meeting")).headers.get("location")!)).toContain("Added the picture slide Fish Fry");
-      let types = (await (await app.request("/api/display")).json()).slides.map((s: { type: string }) => s.type);
-      expect(types.indexOf("picture")).toBe(types.lastIndexOf("meeting") + 1);
-      const pictureSlide = (await (await app.request("/api/display")).json()).slides.find((s: { type: string }) => s.type === "picture");
-      expect(pictureSlide).toMatchObject({ title: "Fish Fry" });
-      expect(pictureSlide.imageUrl).toMatch(/^https:\/\/app\.example\.test\/api\/display\/pictures\/\d+\?v=\d+$/);
-      const id = pictureSlide.imageUrl.match(/pictures\/(\d+)/)[1];
-      const picture = await app.request(`/api/display/pictures/${id}`);
-      expect(picture.headers.get("content-type")).toBe("image/png");
-      expect(new Uint8Array(await picture.arrayBuffer())).toEqual(png);
+      const svg = new TextEncoder().encode("<svg onload=alert(1)>");
+      expect(decodeURIComponent((await upload(admin, [[svg, "x.svg"]])).headers.get("location")!)).toContain("not a PNG or JPEG");
+      const added = decodeURIComponent((await upload(admin, [[png, "QR code.png"], [svg, "bad.svg"]])).headers.get("location")!);
+      expect(added).toContain("Added QR code.");
+      expect(added).toContain("Skipped bad.svg (not a PNG or JPEG)");
+      const library = await (await app.request("/admin/slides?view=pictures", { headers: { cookie: admin } })).text();
+      expect(library).toContain("QR code");
+      expect(library).toContain("Not on a slide");
+      const qrId = Number(library.match(/\/api\/display\/pictures\/(\d+)/)![1]);
+      const served = await app.request(`/api/display/pictures/${qrId}`);
+      expect(served.headers.get("content-type")).toBe("image/png");
+      expect(new Uint8Array(await served.arrayBuffer())).toEqual(png);
       expect((await app.request("/api/display/pictures/999")).status).toBe(404);
-      expect(await (await app.request("/admin/slides", { headers: { cookie: admin } })).text()).toContain("Fish Fry");
-      await post(`/admin/slides/pictures/${id}`, admin, { after: "end" });
-      types = (await (await app.request("/api/display")).json()).slides.map((s: { type: string }) => s.type);
-      expect(types).not.toContain("picture");
-      await post(`/admin/slides/pictures/${id}`, admin, { after: "start", shown: "1" });
-      expect((await (await app.request("/api/display")).json()).slides[0].type).toBe("picture");
-      await post(`/admin/slides/pictures/${id}/delete`, admin);
-      expect((await app.request(`/api/display/pictures/${id}`)).status).toBe(404);
 
-      // A read-only officer sees the tab but can't save.
+      // The editor saves a kind of slide's layout: the join slide's QR code from the library.
+      const layoutPost = (cookie: string, key: string, fields: Record<string, string>) =>
+        app.request(`/admin/slides/edit/${key}`, { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() });
+      const join = {
+        background: { style: "navy" },
+        parts: [
+          { id: "words", type: "text", x: 6, y: 42, w: 48, h: 50, align: "left", valign: "top", lines: [{ text: "Join Council {council}!", size: 4.4, color: "gold" }] },
+          { id: "qr", type: "qr", x: 60, y: 6, w: 34, h: 74, source: "library", pictureId: qrId },
+        ],
+      };
+      expect(decodeURIComponent((await layoutPost(admin, "join", { layout: "{nope" })).headers.get("location")!)).toContain("Couldn't read that layout");
+      expect(decodeURIComponent((await layoutPost(admin, "join", { layout: JSON.stringify({ background: { style: "navy" }, parts: [{ id: "x", type: "text", x: 0, y: 0, w: 500, h: 10, align: "left", valign: "top", lines: [] }] }) })).headers.get("location")!)).toContain("Couldn't save that layout");
+      expect(decodeURIComponent((await layoutPost(admin, "join", { layout: JSON.stringify(join) })).headers.get("location")!)).toContain("Saved the Calling all Cathedral Men! layout");
+      let joinSlide = (await (await app.request("/api/display")).json()).slides.at(-1);
+      expect(joinSlide.type).toBe("join");
+      expect(joinSlide.layout.parts[0].lines[0].text).toMatch(/^Join Council \d+!$/);
+      expect(joinSlide.layout.parts[1].imageUrl).toMatch(new RegExp(`/api/display/pictures/${qrId}\\?v=\\d+$`));
+      expect(await (await app.request("/admin/slides?view=pictures", { headers: { cookie: admin } })).text()).toContain("On Calling all Cathedral Men!");
+      // Reset brings back the standard layout, which makes its own QR code.
+      await post("/admin/slides/edit/join/reset", admin);
+      joinSlide = (await (await app.request("/api/display")).json()).slides.at(-1);
+      expect(joinSlide.layout.parts.find((p: { type: string }) => p.type === "qr")).toMatchObject({ imageUrl: null, url: "https://app.example.test/join" });
+
+      // A custom slide: made turned off, then saved with its own parts, placed first and shown.
+      const made = decodeURIComponent((await post("/admin/slides/custom", admin)).headers.get("location")!);
+      const customId = Number(made.match(/slide=custom-(\d+)/)![1]);
+      expect((await (await app.request("/api/display")).json()).slides.map((s: { type: string }) => s.type)).not.toContain("custom");
+      const fish = { background: { style: "gradient" }, parts: [{ id: "t", type: "text", x: 10, y: 10, w: 80, h: 30, align: "center", valign: "center", lines: [{ text: "Fish fry Friday", size: 5, color: "gold" }] }] };
+      expect(decodeURIComponent((await layoutPost(admin, `custom-${customId}`, { layout: JSON.stringify(fish), title: "Fish fry", after: "start", shown: "1" })).headers.get("location")!)).toContain("Saved Fish fry");
+      const first = (await (await app.request("/api/display")).json()).slides[0];
+      expect(first).toMatchObject({ type: "custom", id: `custom-${customId}`, title: "Fish fry" });
+      expect(first.layout.parts[0].lines[0].text).toBe("Fish fry Friday");
+      expect(await (await app.request(`/admin/slides?view=edit&slide=custom-${customId}`, { headers: { cookie: admin } })).text()).toContain('value="Fish fry"');
+      await post(`/admin/slides/custom/${customId}/delete`, admin);
+      expect((await (await app.request("/api/display")).json()).slides.map((s: { type: string }) => s.type)).not.toContain("custom");
+
+      // A picture uploaded as a slide of its own; deleting the picture leaves the slide empty, not broken.
+      await upload(admin, [[png, "Flyer.png"]], true);
+      const flyer = (await (await app.request("/api/display")).json()).slides.find((s: { type: string }) => s.type === "custom");
+      expect(flyer.title).toBe("Flyer");
+      const flyerId = Number(flyer.layout.parts[0].imageUrl.match(/pictures\/(\d+)/)[1]);
+      await post(`/admin/slides/pictures/${flyerId}/delete`, admin);
+      expect((await app.request(`/api/display/pictures/${flyerId}`)).status).toBe(404);
+      expect((await (await app.request("/api/display")).json()).slides.find((s: { type: string }) => s.type === "custom").layout.parts).toEqual([]);
+
+      // A read-only officer sees the tab but can't change it.
       await post("/admin/officers/sam/permissions", admin, { readonly: "1" });
-      expect((await app.request("/admin/slides", { headers: { cookie: sam } })).status).toBe(200);
+      expect((await app.request("/admin/slides?view=edit", { headers: { cookie: sam } })).status).toBe(200);
       expect((await save(sam, "slide_seconds=30&show=join")).status).toBe(403);
-      expect((await upload(sam, "meetingLogo", png)).status).toBe(403);
-      expect((await addPicture(sam, png, "end")).status).toBe(403);
+      expect((await upload(sam, [[png, "x.png"]])).status).toBe(403);
+      expect((await layoutPost(sam, "join", { layout: JSON.stringify(join) })).status).toBe(403);
+      expect((await post("/admin/slides/custom", sam)).status).toBe(403);
       expect((await (await app.request("/api/display")).json()).slideSeconds).toBe(20);
+    });
+
+    it("moves pictures uploaded before the library into it, once", async () => {
+      const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 9]).toString("base64");
+      await db.run("INSERT INTO display_uploads (kind, content_type, data, updated_at) VALUES ('joinQr', 'image/png', ?, 1), ('meetingLogo', 'image/png', ?, 1)", png, png);
+      await db.run("INSERT INTO display_picture_slides (title, content_type, data, shown, after, created_at, updated_at) VALUES ('Old flyer', 'image/png', ?, 1, 'start', 1, 1)", png);
+      const feed = await (await app.request("/api/display")).json();
+      expect(feed.slides[0]).toMatchObject({ type: "custom", title: "Old flyer" });
+      const join = feed.slides.find((s: { type: string }) => s.type === "join");
+      expect(join.layout.parts.find((p: { type: string }) => p.type === "qr").imageUrl).toMatch(/\/api\/display\/pictures\/\d+/);
+      expect(join.layout.parts.find((p: { id: string }) => p.id === "logo").imageUrl).toMatch(/\/api\/display\/pictures\/\d+/);
+      expect((await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM display_library"))!.n).toBe(3);
+      expect((await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM display_uploads"))!.n).toBe(0);
+      await app.request("/api/display");
+      expect((await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM display_library"))!.n).toBe(3);
     });
   });
 

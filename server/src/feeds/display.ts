@@ -4,6 +4,7 @@ import { decodeEntities } from "../util/html.js";
 import { zoneFormatter } from "../util/time.js";
 import type { CalendarEvent } from "./calendar.js";
 import type { NewsEntry } from "./news.js";
+import type { ResolvedLayout } from "../display-layouts.js";
 import { SLIDE_KINDS, type SlideKind } from "../settings.js";
 
 /**
@@ -243,37 +244,40 @@ export interface DisplayOptions {
   joinQrImageUrl?: string | null;
   /** The meeting slide's logo, uploaded on the Slides tab. Without it the slide uses the meeting's picture on the website. */
   meetingLogoUrl?: string | null;
-  /** Picture slides uploaded on the Slides tab and turned on, in upload order, each placed after a kind of slide. */
-  pictureSlides?: PictureSlide[];
+  /** Custom slides made on the Slides tab and turned on, in the order they were made, each placed after a kind of slide. */
+  customSlides?: CustomSlide[];
   /** Kinds of slide turned off on the dashboard's Slides tab. Missing kinds are shown. */
   show?: Partial<Record<SlideKind, boolean>>;
   now?: Date;
 }
 
-export type Slide =
+export type Slide = (
   | { type: "meeting"; id: string; heading: string; date: string; time: string; location: string; start: string; imageUrl: string | null }
   | { type: "award"; id: string; kind: AwardKind; heading: string; period: string; name: string | null; displayName: string | null; imageUrl: string | null; text: string; note: string | null; link: string }
   | { type: "weeklyGroups"; id: string; heading: string; subheading: string; days: { weekday: string; items: { title: string; time: string; location: string; imageUrl: string | null }[] }[] }
   | { type: "monthlyGroups"; id: string; heading: string; subheading: string; items: { title: string; when: string; time: string; next: string; location: string; imageUrl: string | null }[] }
   | { type: "event"; id: string; title: string; date: string; time: string; location: string; summary: string; imageUrl: string | null; start: string }
   | { type: "join"; id: string; heading: string; body: string; url: string; qrImageUrl: string | null; logoUrl: string | null }
-  | { type: "picture"; id: string; title: string; imageUrl: string };
+  | { type: "custom"; id: string; title: string }
+) & {
+  /** The slide's layout from the Slides tab, filled in with its content (added by the display feed). */
+  layout?: ResolvedLayout;
+};
 
-/** Where a picture slide goes in the loop: first, last, or after the slides of one kind. */
-export type PicturePlacement = "start" | SlideKind | "end";
-export interface PictureSlide {
+/** Where a custom slide goes in the loop: first, last, or after the slides of one kind. */
+export type Placement = "start" | SlideKind | "end";
+export interface CustomSlide {
   id: string;
   title: string;
-  imageUrl: string;
-  after: PicturePlacement;
+  after: Placement;
 }
 
-/** Which kind of slide a built slide is, for placing picture slides. */
+/** Which kind of slide a built slide is, for placing custom slides. */
 function slideKind(s: Slide): SlideKind | null {
   switch (s.type) {
     case "award":
       return s.kind;
-    case "picture":
+    case "custom":
       return null;
     default:
       return s.type;
@@ -281,14 +285,14 @@ function slideKind(s: Slide): SlideKind | null {
 }
 
 /**
- * Puts each picture slide after the slides of the kind it was placed after. When that kind shows nothing right now
+ * Puts each custom slide after the slides of the kind it was placed after. When that kind shows nothing right now
  * (turned off, or nothing on the website), it goes where those slides would have been.
  */
-export function placePictureSlides(slides: Slide[], pictures: PictureSlide[]): Slide[] {
-  const rank = (p: PicturePlacement) => (p === "start" ? -1 : p === "end" ? SLIDE_KINDS.length : SLIDE_KINDS.indexOf(p));
+export function placeCustomSlides(slides: Slide[], pictures: CustomSlide[]): Slide[] {
+  const rank = (p: Placement) => (p === "start" ? -1 : p === "end" ? SLIDE_KINDS.length : SLIDE_KINDS.indexOf(p));
   const out = [...slides];
   // Later placements first, so earlier inserts don't move the spots of later ones; same placement keeps upload order.
-  const groups = new Map<number, PictureSlide[]>();
+  const groups = new Map<number, CustomSlide[]>();
   for (const p of pictures) {
     const r = rank(p.after);
     if (r < -1) continue;
@@ -300,9 +304,15 @@ export function placePictureSlides(slides: Slide[], pictures: PictureSlide[]): S
       const k = slideKind(s);
       if (k !== null && SLIDE_KINDS.indexOf(k) <= r) at = i + 1;
     });
-    out.splice(at, 0, ...groups.get(r)!.map((p): Slide => ({ type: "picture", id: `picture-${p.id}`, title: p.title, imageUrl: p.imageUrl })));
+    out.splice(at, 0, ...groups.get(r)!.map((p): Slide => ({ type: "custom", id: `custom-${p.id}`, title: p.title })));
   }
   return out;
+}
+
+/** The next council meeting's picture on the website: the Knights' meeting logo the meeting and join slides show. */
+export function meetingPicture(events: CalendarEvent[], pictures: Map<string, string | null>, now = new Date()): string | null {
+  const next = events.find((e) => new Date(e.end) > now && e.source === "council" && isCouncilMeeting(e));
+  return (next?.url && pictures.get(next.url)) || null;
 }
 
 /** The council meeting the meeting slide is about: the next event named Council Meeting, not the officers'. */
@@ -500,5 +510,5 @@ export function buildSlides(events: CalendarEvent[], awards: Award[], pictures: 
       logoUrl: meetingLogo,
     });
   }
-  return opts.pictureSlides?.length ? placePictureSlides(slides, opts.pictureSlides) : slides;
+  return opts.customSlides?.length ? placeCustomSlides(slides, opts.customSlides) : slides;
 }

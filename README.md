@@ -109,7 +109,7 @@ The Android app lives in [`android/`](android/), with its own [README](android/R
 The Apple TV app loops slides that the server builds from what officers already post on the website, so nothing is
 made twice:
 
-- **Next Council Meeting:** the next calendar event named "Council Meeting" (not the officers' meeting), with a logo uploaded on the Slides tab or else the meeting's picture on the website.
+- **Next Council Meeting:** the next calendar event named "Council Meeting" (not the officers' meeting), with the meeting's picture on the website or a logo from the Slides tab's pictures.
 - **Knight and Family of the Month, Knight and Family of the Year:** news posts whose titles say so, such as
   "January 2027 Knight of the Month announced" or "2026 Knight of the Year announced". The name comes from the
   post's sentence ("… has been chosen as …", "… is the …", "Congratulations to …"), the slide shows the post's own words, and the photo comes from the post, in
@@ -118,17 +118,22 @@ made twice:
   month, a year's award through the next year.
 - **Weekly and monthly groups:** events that repeat every week (all on one slide, under their day) or every month, each with its day, time and logo from its event page.
 - **Upcoming events:** the next six one-time events, each with the picture from its page on the website.
-- **Calling all Cathedral Men!:** the council meeting logo (the same one as on Next Council Meeting) and a large QR code: one uploaded on the Slides tab, or else one the TV makes for `/join`.
-- **Picture slides:** whole slides made somewhere else, like a flyer or a slide from Proclaim, uploaded on the Slides tab and shown on the whole screen, each placed first, last or after a kind of slide.
+- **Calling all Cathedral Men!:** the council meeting logo and a large QR code that the TV makes for `/join`, or one from the Slides tab's pictures.
+- **Custom slides:** slides officers make on the Slides tab, with their own text, pictures and QR codes, or a whole slide made somewhere else (like a flyer or a slide from Proclaim), each placed first, last or after a kind of slide.
 
-Every slide keeps the same margins, and when a slide holds a lot (a long award post, a busy week), the TV and the
-preview make its type and pictures smaller until everything shows.
+The dashboard's **Slides** tab has three tabs of its own:
 
-On the dashboard's **Slides** tab, officers set how many seconds each slide stays up (5 to 120) and turn each kind of
-slide on or off, upload the join slide's QR code and the meeting logo (PNG or JPEG, up to 1 MB), add up to 20 picture
-slides (PNG or JPEG, up to 1.4 MB each, best at 1920 × 1080 pixels; each turned on or off, placed or removed), and watch a
-preview that plays the loop as the TV shows it. Every officer can see the tab; read-only
-officers can't change it. Until it's saved, `DISPLAY_SLIDE_SECONDS` (12) and `DISPLAY_JOIN_SLIDE` apply.
+- **Edit:** a layout editor for each kind of slide and each custom slide. Officers drag and resize its parts (text,
+  pictures, a QR code, the group boxes) and change their words, size, color and alignment. Words in braces, like
+  `{date}` or `{heading}`, fill in from the website. Reset brings back the standard layout. Below it, officers set
+  how many seconds each slide stays up (5 to 120) and turn each kind of slide on or off.
+- **Preview:** the loop as the TV shows it.
+- **Pictures:** up to 40 pictures (PNG or JPEG, up to 1.4 MB each; whole slides look best at 1920 × 1080 pixels) that
+  the editor picks from, each showing which slides use it.
+
+The server sends each slide's layout filled in with its content, and the TV and the preview draw it the same way:
+parts placed by percentages of the screen, each part's text made smaller until it fits. Every officer can see the
+tab; read-only officers can't change it. Until it's saved, `DISPLAY_SLIDE_SECONDS` (12) and `DISPLAY_JOIN_SLIDE` apply.
 `DISPLAY_REFRESH_SECONDS` (900) sets how often the TV asks for new slides, so a change reaches it within about 15
 minutes.
 

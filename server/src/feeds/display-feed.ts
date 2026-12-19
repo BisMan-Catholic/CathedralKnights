@@ -2,8 +2,11 @@ import { config } from "../config.js";
 import type { DB } from "../db.js";
 import { displaySettings } from "../settings.js";
 import { expandCalendar, websiteEventUrl } from "./calendar.js";
-import { awardsFromEntry, buildSlides, latestAwards, pagePictures, picturePages, saveAwards, type Slide } from "./display.js";
-import { shownPictureSlides, uploadUrls } from "../display-uploads.js";
+import { awardsFromEntry, buildSlides, latestAwards, meetingPicture, pagePictures, picturePages, saveAwards, type Slide } from "./display.js";
+import { defaultLayout, layoutKey, listCustomSlides, moveOldUploads, pictureUrls, resolveLayout, savedLayouts } from "../display-layouts.js";
+import { type CustomSlideRow, type Layout } from "../display-layouts.js";
+import { type LibraryPicture, listLibrary } from "../display-uploads.js";
+import type { SlideKind } from "../settings.js";
 import { parseNewsEntries } from "./news.js";
 
 export interface DisplayFeed {
@@ -22,6 +25,21 @@ export interface DisplayFeed {
  * nothing is left to show.
  */
 export async function loadDisplay(db: DB, fetchText: (url: string) => Promise<string>): Promise<DisplayFeed | null> {
+  return (await loadDisplayParts(db, fetchText)).feed;
+}
+
+/** What the Slides tab's editor needs besides the feed: the slides before their layouts, and what layouts are filled with. */
+export interface DisplayParts {
+  feed: DisplayFeed | null;
+  built: Slide[];
+  library: LibraryPicture[];
+  layouts: Partial<Record<SlideKind, Layout>>;
+  custom: CustomSlideRow[];
+  meetingLogoUrl: string | null;
+  joinUrl: string;
+}
+
+export async function loadDisplayParts(db: DB, fetchText: (url: string) => Promise<string>): Promise<DisplayParts> {
   const tz = config.council.timeZone;
   const from = new Date(Date.now() - 2 * 3_600_000);
   const to = new Date(Date.now() + 45 * 86_400_000);
@@ -40,23 +58,33 @@ export async function loadDisplay(db: DB, fetchText: (url: string) => Promise<st
   if (xml) await saveAwards(db, parseNewsEntries(xml, config.council.website).flatMap(awardsFromEntry));
   const awards = await latestAwards(db);
   // Pictures from the website's pages: newer posts only carry a small copy in the feed, and events carry none.
-  const [pictures, uploads, pictureSlides] = await Promise.all([
+  await moveOldUploads(db);
+  const [pictures, library, layouts, custom] = await Promise.all([
     pagePictures(db, picturePages(events, awards, settings.show), fetchText, 6),
-    uploadUrls(db, config.publicUrl),
-    shownPictureSlides(db, config.publicUrl),
+    listLibrary(db),
+    savedLayouts(db),
+    listCustomSlides(db),
   ]);
-  const slides = buildSlides(events, awards, pictures, {
+  const joinUrl = `${config.publicUrl}/join`;
+  const built = buildSlides(events, awards, pictures, {
     timeZone: tz,
     councilName: config.council.name,
     councilNumber: config.council.number,
-    joinUrl: `${config.publicUrl}/join`,
-    joinQrImageUrl: uploads.joinQr ?? null,
-    meetingLogoUrl: uploads.meetingLogo ?? null,
+    joinUrl,
     show: settings.show,
-    pictureSlides,
+    customSlides: custom.filter((c) => c.shown).map((c) => ({ id: String(c.id), title: c.title, after: c.after })),
   });
-  if (!ics && !xml && !slides.length) return null;
-  return {
+  // Each slide carries its layout, filled in with its content, for the TV and the preview to draw.
+  const ctx = { council: config.council.number, pictureUrl: pictureUrls(library, config.publicUrl), meetingLogoUrl: meetingPicture(events, pictures), joinUrl };
+  const customLayouts = new Map(custom.map((c) => [`custom-${c.id}`, c.layout]));
+  const slides: Slide[] = built.map((s) => {
+    const key = layoutKey(s);
+    const layout = key ? (layouts[key] ?? defaultLayout(key)) : customLayouts.get(s.id);
+    return layout ? { ...s, layout: resolveLayout(layout, s, ctx) } : s;
+  });
+  const parts = { built, library, layouts, custom, meetingLogoUrl: ctx.meetingLogoUrl, joinUrl };
+  if (!ics && !xml && !slides.length) return { feed: null, ...parts };
+  const feed: DisplayFeed = {
     generatedAt: new Date().toISOString(),
     timeZone: tz,
     council: { name: config.council.name, number: config.council.number, website: config.council.website },
@@ -64,4 +92,5 @@ export async function loadDisplay(db: DB, fetchText: (url: string) => Promise<st
     refreshSeconds: config.display.refreshSeconds,
     slides,
   };
+  return { feed, ...parts };
 }

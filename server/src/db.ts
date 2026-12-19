@@ -246,7 +246,7 @@ CREATE TABLE IF NOT EXISTS display_awards (
   PRIMARY KEY (kind, period)
 );
 
--- Apple TV display: pictures uploaded on the Slides tab (the join slide's QR code, the meeting slide's logo), as base64.
+-- Apple TV display: pictures uploaded before the picture library (the join slide's QR code, the meeting slide's logo); moved into display_library.
 CREATE TABLE IF NOT EXISTS display_uploads (
   kind          TEXT PRIMARY KEY,
   content_type  TEXT NOT NULL,
@@ -254,7 +254,7 @@ CREATE TABLE IF NOT EXISTS display_uploads (
   updated_at    INTEGER NOT NULL
 );
 
--- Apple TV display: picture slides uploaded on the Slides tab, as base64, each turned on or off and placed after a kind of slide.
+-- Apple TV display: picture slides from before the picture library; moved into display_library and display_custom_slides.
 CREATE TABLE IF NOT EXISTS display_picture_slides (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   title         TEXT NOT NULL,
@@ -264,6 +264,26 @@ CREATE TABLE IF NOT EXISTS display_picture_slides (
   after         TEXT NOT NULL DEFAULT 'end',
   created_at    INTEGER NOT NULL,
   updated_at    INTEGER NOT NULL
+);
+
+-- Apple TV display: the Slides tab's picture library (as base64), which the slide editor picks from.
+CREATE TABLE IF NOT EXISTS display_library (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  title         TEXT NOT NULL,
+  content_type  TEXT NOT NULL,
+  data          TEXT NOT NULL,
+  created_at    INTEGER NOT NULL
+);
+
+-- Apple TV display: custom slides made in the Slides tab's editor, each with its layout as JSON.
+CREATE TABLE IF NOT EXISTS display_custom_slides (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  title       TEXT NOT NULL,
+  shown       INTEGER NOT NULL DEFAULT 1,
+  after       TEXT NOT NULL DEFAULT 'end',
+  layout      TEXT NOT NULL,
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
 );
 
 -- Apple TV display: the main picture on a website page (an event or a news post), looked at again after a day or week.
