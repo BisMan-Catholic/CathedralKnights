@@ -1,13 +1,14 @@
 # Uploads the Android app to Google Play's internal track as a draft.
-# Release by pushing an android-v<version> tag (for example android-v1.3.0) that
-# matches ckVersionName in android/gradle.properties and a dated section in
-# android/CHANGELOG.md. iOS keeps its own v<version> tags, so the two never
-# start each other.
+# One release ships both apps: publishing the draft release creates the
+# v<version> tag, which runs TestFlight (testflight.yml) and this workflow.
+# The release check wants ckVersionName in android/gradle.properties to match
+# the tag (Versions keeps it equal to MARKETING_VERSION in ios/project.yml) and
+# a dated section for it in the top-level CHANGELOG.md.
 name: Google Play
 
 on:
   push:
-    tags: ["android-v*"]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -18,7 +19,7 @@ jobs:
     uses: BisMan-Catholic/.github/.github/workflows/android-play.yml@main
     with:
       working-directory: android
-      tag-prefix: android-v
+      changelog: ../CHANGELOG.md
       # Play version codes come from the run number, which started again at 1 when
       # the app moved here from CathedralKnights-Android. 1000 keeps them above
       # every code uploaded from the old repository.
