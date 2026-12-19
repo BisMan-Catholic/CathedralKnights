@@ -58,6 +58,8 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
         let date: String
         let time: String
         let location: String
+        /// The logo uploaded on the Slides tab, or the meeting's picture on the website.
+        let imageUrl: URL?
     }
 
     struct Award: Codable, Hashable, Sendable {
@@ -70,6 +72,8 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
         /// "Knight Robert Schmidt", or the name as posted for families and clergy.
         let displayName: String?
         let imageUrl: URL?
+        /// The news post's own words ("Brother Knight … has been chosen as the January 2027 Knight of the Month!").
+        let text: String?
         let note: String?
     }
 
@@ -88,6 +92,8 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
             let title: String
             let time: String
             let location: String
+            /// The group's logo from its event page.
+            let imageUrl: URL?
         }
     }
 
@@ -105,6 +111,8 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
             /// "Sunday, January 24, 2027".
             let next: String
             let location: String
+            /// The gathering's logo from its event page.
+            let imageUrl: URL?
         }
     }
 
@@ -123,6 +131,8 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
         let heading: String
         let body: String
         let url: URL
+        /// A QR code uploaded on the Slides tab. Without one, the TV makes a QR code for `url`.
+        let qrImageUrl: URL?
     }
 
     var id: String {
@@ -137,11 +147,14 @@ enum DisplaySlide: Codable, Hashable, Identifiable, Sendable {
     }
 
     /// Pictures the slide shows, so the display can load them before the slide comes up.
-    var imageURL: URL? {
+    var imageURLs: [URL] {
         switch self {
-        case let .award(s): s.imageUrl
-        case let .event(s): s.imageUrl
-        default: nil
+        case let .meeting(s): [s.imageUrl].compactMap { $0 }
+        case let .award(s): [s.imageUrl].compactMap { $0 }
+        case let .weeklyGroups(s): s.days.flatMap { $0.items.compactMap(\.imageUrl) }
+        case let .monthlyGroups(s): s.items.compactMap(\.imageUrl)
+        case let .event(s): [s.imageUrl].compactMap { $0 }
+        case let .join(s): [s.qrImageUrl].compactMap { $0 }
         }
     }
 
@@ -179,7 +192,7 @@ private struct LossySlide: Decodable {
     init(from decoder: Decoder) throws { slide = try? DisplaySlide(from: decoder) }
 }
 
-/// One screen of the loop. A slide with more boxes than fit on the screen (the week's groups) becomes several pages.
+/// One screen of the loop. The week's groups share one page; monthly gatherings with more boxes than fit become several pages.
 struct DisplayPage: Hashable, Identifiable, Sendable {
     let id: String
     let slide: DisplaySlide
@@ -191,10 +204,6 @@ struct DisplayPage: Hashable, Identifiable, Sendable {
     static func pages(from slides: [DisplaySlide]) -> [DisplayPage] {
         slides.flatMap { slide -> [DisplayPage] in
             switch slide {
-            case let .weeklyGroups(w):
-                return chunks(w.days).enumerated().map { i, days in
-                    DisplayPage(id: "\(w.id)-\(i)", slide: .weeklyGroups(.init(id: w.id, heading: w.heading, subheading: w.subheading, days: days)))
-                }
             case let .monthlyGroups(m):
                 return chunks(m.items).enumerated().map { i, items in
                     DisplayPage(id: "\(m.id)-\(i)", slide: .monthlyGroups(.init(id: m.id, heading: m.heading, subheading: m.subheading, items: items)))
