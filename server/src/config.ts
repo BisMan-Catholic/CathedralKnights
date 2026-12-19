@@ -52,6 +52,15 @@ function build() {
       cacheSeconds: Number(env("FEED_CACHE_SECONDS", "600")),
     },
 
+    /** The Apple TV display (/api/display). */
+    display: {
+      /** Ends the loop with a "Calling all Cathedral Men!" slide whose QR code opens /join. Set to "off" to leave it out. */
+      joinSlide: env("DISPLAY_JOIN_SLIDE", "on") !== "off",
+      /** How long each slide stays up, and how often the TV asks for new slides. */
+      slideSeconds: Number(env("DISPLAY_SLIDE_SECONDS", "12")),
+      refreshSeconds: Number(env("DISPLAY_REFRESH_SECONDS", "900")),
+    },
+
     dues: {
       /**
        * Days after Dec 31 of the paid-through year that a card is still treated as valid.

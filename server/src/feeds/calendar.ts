@@ -34,6 +34,15 @@ export interface CalendarEvent {
   recurring: boolean;
   /** Which calendar it came from. Older app builds ignore this and only read `category`. */
   source: EventSource;
+  /** How it repeats, only when asked for with `includeRepeat` (the Apple TV display), so the app's /events stays as it was. */
+  repeat?: Repeat | null;
+}
+
+export interface Repeat {
+  /** "other" covers every second week, every few months and the like. */
+  frequency: "daily" | "weekly" | "monthly" | "yearly" | "other";
+  /** In words: "Every Saturday", "4th Sunday of the month". */
+  label: string;
 }
 
 export type EventSource = "council" | "parish";
@@ -152,6 +161,39 @@ export interface ExpandOptions {
   eventUrl?: (title: string, start: Date) => string | null;
   /** Which calendar this feed is. Defaults to the council's. */
   source?: EventSource;
+  /** Add each event's `repeat` (how often it happens). */
+  includeRepeat?: boolean;
+}
+
+const WEEKDAYS: Record<string, string> = { MO: "Monday", TU: "Tuesday", WE: "Wednesday", TH: "Thursday", FR: "Friday", SA: "Saturday", SU: "Sunday" };
+const ordinal = (n: number) => (n === -1 ? "Last" : n === 1 ? "1st" : n === 2 ? "2nd" : n === 3 ? "3rd" : `${n}th`);
+
+/** Describes an RRULE value in words, for the few patterns eCatholic writes. */
+export function describeRepeat(rrule: string): Repeat {
+  const parts = Object.fromEntries(rrule.split(";").map((p) => p.split("=") as [string, string]).map(([k, v]) => [k.toUpperCase(), v ?? ""]));
+  const interval = Number(parts.INTERVAL ?? 1) || 1;
+  const days = (parts.BYDAY ?? "").split(",").filter(Boolean);
+  const freq = (parts.FREQ ?? "").toUpperCase();
+  if (interval > 1) {
+    const unit = freq === "WEEKLY" ? "weeks" : freq === "MONTHLY" ? "months" : freq === "DAILY" ? "days" : "years";
+    return { frequency: "other", label: interval === 2 && freq === "WEEKLY" && days.length ? `Every other ${days.map((d) => WEEKDAYS[d.slice(-2)] ?? d).join(" and ")}` : `Every ${interval} ${unit}` };
+  }
+  if (freq === "DAILY") return { frequency: "daily", label: "Every day" };
+  if (freq === "YEARLY") return { frequency: "yearly", label: "Every year" };
+  if (freq === "WEEKLY") {
+    const names = days.map((d) => WEEKDAYS[d.slice(-2)]).filter(Boolean);
+    return { frequency: "weekly", label: names.length ? `Every ${names.join(" and ")}` : "Every week" };
+  }
+  if (freq === "MONTHLY") {
+    // BYDAY=SU;BYSETPOS=4 and BYDAY=4SU both mean the 4th Sunday.
+    const m = /^([+-]?\d+)?([A-Z]{2})$/.exec(days[0] ?? "");
+    const pos = Number(m?.[1] ?? parts.BYSETPOS ?? NaN);
+    if (m && days.length === 1 && Number.isFinite(pos) && pos !== 0 && WEEKDAYS[m[2]]) return { frequency: "monthly", label: `${ordinal(pos)} ${WEEKDAYS[m[2]]} of the month` };
+    const day = Number(parts.BYMONTHDAY);
+    if (Number.isFinite(day) && day > 0) return { frequency: "monthly", label: `The ${ordinal(day)} of every month` };
+    return { frequency: "monthly", label: "Every month" };
+  }
+  return { frequency: "other", label: "Repeats" };
 }
 
 /** Parses the feed and returns all occurrences overlapping [from, to], sorted by start. */
@@ -204,6 +246,7 @@ export function expandCalendar(ics: string, opts: ExpandOptions): CalendarEvent[
         category: categorize(title),
         recurring,
         source: opts.source ?? "council",
+        ...(opts.includeRepeat ? { repeat: get("RRULE") ? describeRepeat(get("RRULE")!.value) : null } : {}),
       };
     };
 

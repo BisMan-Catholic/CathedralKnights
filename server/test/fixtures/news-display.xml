@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:media="http://search.yahoo.com/mrss/"><channel><title>News</title><link>https://example.test/news</link>
+<item><title>January 2027 Family of the Month announced</title><link>https://example.test/news/january-2027-family-of-the-month-announced</link><guid isPermaLink="false">fam-jan</guid>
+<pubDate>Thu, 17 Dec 2026 06:00:00 GMT</pubDate>
+<media:content medium="image" type="image/png" url="https://example.test/thumb/pictures-news/2026/12/sample%20family.png" />
+<description>&amp;lt;p&amp;gt;&amp;lt;strong&amp;gt;The First Sample Family and Second Sample Family have been chosen as the January 2027 Family of the Month!&amp;lt;/strong&amp;gt;&amp;lt;/p&amp;gt;</description></item>
+<item><title>January 2027 Knight of the Month announced</title><link>https://example.test/news/january-2027-knight-of-the-month-announced</link><guid isPermaLink="false">knight-jan</guid>
+<pubDate>Thu, 17 Dec 2026 06:00:00 GMT</pubDate>
+<media:content medium="image" type="image/jpeg" url="https://example.test/thumb/pictures-news/2026/12/sample.jpeg" />
+<description>&amp;lt;p&amp;gt;Brother Knight Sample Person has been chosen as the January Knight of the Month!&amp;lt;/p&amp;gt;</description></item>
+<item><title>November 2026 Family of the Month announced</title><link>https://example.test/news/november-2026-family-of-the-month-announced</link><guid isPermaLink="false">fam-nov</guid>
+<pubDate>Thu, 15 Oct 2026 05:00:00 GMT</pubDate>
+<description>&amp;lt;div style=&amp;quot;text-align: center;&amp;quot;&amp;gt;&amp;lt;img src=&amp;quot;/pictures/2026/10/old-style.png&amp;quot; alt=&amp;quot;Old Style Family&amp;quot; style=&amp;quot;width: 476px;&amp;quot;&amp;gt;&amp;lt;/div&amp;gt;&amp;lt;div&amp;gt;The &amp;lt;strong&amp;gt;Old Style Family&amp;lt;/strong&amp;gt; have been chosen as the &amp;lt;strong&amp;gt;November Family of the Month&amp;lt;/strong&amp;gt;!&amp;lt;/div&amp;gt;</description></item>
+<item><title>2026 Knight of the Year announced</title><link>https://example.test/news/2026-knight-of-the-year</link><guid isPermaLink="false">koty-2026</guid>
+<pubDate>Sat, 12 Dec 2026 06:00:00 GMT</pubDate>
+<media:content medium="image" type="image/jpeg" url="https://example.test/thumb/pictures-news/2026/12/koty.jpeg" />
+<description>&amp;lt;p&amp;gt;Congratulations to Father Sample Priest, our 2026 Knight of the Year!&amp;lt;/p&amp;gt;</description></item>
+<item><title>May 2025 Knight and Family of the Month announced</title><link>https://example.test/news/may-2025</link><guid isPermaLink="false">combined-may</guid>
+<pubDate>Thu, 24 Apr 2025 05:00:00 GMT</pubDate>
+<description>&amp;lt;p&amp;gt;Combined Knight is the Knight of the Month, and the Combined Sample family is the Family of the Month.&amp;lt;/p&amp;gt;</description></item>
+<item><title>Parish picnic recap</title><link>https://example.test/news/picnic</link><guid isPermaLink="false">picnic</guid>
+<pubDate>Thu, 10 Sep 2026 05:00:00 GMT</pubDate>
+<description>&amp;lt;p&amp;gt;Thanks for coming.&amp;lt;/p&amp;gt;</description></item>
+</channel></rss>
