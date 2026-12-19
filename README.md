@@ -10,6 +10,7 @@
   <img src="https://img.shields.io/badge/iOS-17%2B-blue" alt="iOS 17+">
   <img src="https://img.shields.io/badge/macOS-15%2B-blue" alt="macOS 15+">
   <img src="https://img.shields.io/badge/watchOS-10%2B-blue" alt="watchOS 10+">
+  <img src="https://img.shields.io/badge/tvOS-17%2B-blue" alt="tvOS 17+">
   <img src="https://img.shields.io/badge/price-free-brightgreen" alt="Free">
 </p>
 
@@ -30,6 +31,7 @@ Members get:
 - **Officers**: for members the roster marks as council officers, a tab that opens the officers' dashboard. Officers sign in there with their own dashboard account and passkey or code, as in a browser, and *Download CSV* saves to Files
 - **Widgets**: *Next Event* (the next event, the next three, or the week), *Council Message*, *Membership Card* (tap to open it in Apple Wallet) and *Council at a Glance* (upcoming events, the newest message and your dues) on the Home Screen, including the tall extra-large size on iOS 27; on the Lock Screen, *Next Meeting* counts the days to the next council meeting and *Next Event* shows what's next
 - **On Apple Watch**: included with the iPhone app. The next events (tap one for when and where), the newest officers' messages, and your card's name, member number, degree and dues, which your iPhone sends once you've signed in there. On the watch face, *Next Event* and *Next Meeting* complications. Your Apple Wallet card is in Wallet on the watch too
+- **On Apple TV**: included with the iPhone app. A digital display for the parish hall that loops the council's slides: the next council meeting, Knight and Family of the Month, Knight and Family of the Year, the weekly men's groups by day, the monthly gatherings, upcoming events with their pictures from the website, and a QR code to join. It needs no sign-in, keeps the last slides if the internet drops, and keeps the screen awake
 - **On the Mac**: the same app in a window with a sidebar, included with the iPhone app. Add to Calendar puts events straight into Calendar, Download CSV on the Officers tab saves to Downloads, and the widgets go on the desktop or in Notification Center. Apple Wallet cards are added from the iPhone
 
 The website stays the source for events and news. The app reads its calendar feed (`/icalendar1.ics`) and news RSS,
@@ -40,7 +42,7 @@ posted on both sites with the same title and start time shows once, as the counc
 reminders until a member turns them on.
 
 ```
-ios/       SwiftUI app + "Join the Knights" App Clip, Apple Watch and Mac apps (XcodeGen project)
+ios/       SwiftUI app + "Join the Knights" App Clip, Apple Watch, Apple TV and Mac apps (XcodeGen project)
 server/    TypeScript (Hono) API: feeds → JSON, Wallet pass signing + updates, push, officer dashboard
            Runs on Cloudflare Workers + D1 (src/worker.ts) or in Docker with SQLite (src/index.ts)
 branding/  Council logo, seal and app icon
@@ -60,6 +62,8 @@ lives in this repo. (It used to be kept in the private repo
 
 On Apple Watch, install Cathedral Knights from the Watch app on your iPhone if it isn't there already, then sign in on your iPhone to see your card. Add *Next Event* or *Next Meeting* to a watch face: touch and hold the face, tap **Edit**, and pick a complication from Cathedral Knights.
 
+On Apple TV, install Cathedral Knights from the App Store on the Apple TV and open it; the slides start on their own. Press left or right on the remote to move between slides, and Play/Pause to hold one. The slides come from the council website: post a meeting or event on the calendar, or a news post titled like "January 2027 Knight of the Month announced" or "2026 Knight of the Year announced" with the photo, and it shows up within about 15 minutes.
+
 Not a Knight yet? Tap **Join** (or scan the council's Tap to Join tag or QR code) to open the council's registration form. A Brother Knight follows up with next steps.
 
 ## Privacy
@@ -71,6 +75,7 @@ Cathedral Knights has no ads, analytics or tracking. Signing in checks your memb
 - iPhone or iPad with iOS or iPadOS 17 or later, so older phones in the council still work
 - Mac with macOS 15 or later, for the Mac app
 - Apple Watch with watchOS 10 or later, paired with an iPhone that has the app, for the Watch app
+- Apple TV with tvOS 17 or later, for the Apple TV display
 - A member number, to sign in for the membership card and dues
 
 ## Support

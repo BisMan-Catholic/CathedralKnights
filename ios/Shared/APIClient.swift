@@ -85,7 +85,8 @@ struct APIClient: Sendable {
         return data
     }
 
-    private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = [], as: T.Type = T.self) async throws -> T {
+    /// A GET that decodes JSON. Not private so endpoints a few targets need (the Apple TV display) can live in their own file.
+    func get<T: Decodable>(_ path: String, query: [URLQueryItem] = [], as: T.Type = T.self) async throws -> T {
         let data = try await send(request(path, query: query))
         do { return try Self.decoder.decode(T.self, from: data) } catch { throw APIError.decoding }
     }

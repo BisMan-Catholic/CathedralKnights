@@ -9,6 +9,7 @@ before changing anything.
 - `ios/`: the app, built with XcodeGen from `ios/project.yml` (schemes
   `CathedralKnights`, with the App Clip, the Apple Watch app and unit tests,
   `CathedralKnightsWatch`, the Watch app and its complications on their own,
+  `CathedralKnightsTV`, the Apple TV display with the same bundle ID,
   `CathedralKnightsMac`, the Mac app and its widgets with the same bundle ID, and
   `Screenshots`, `WatchScreenshots` and `MacScreenshots`, with the App Store
   screenshot UI tests, kept apart so Build doesn't need the live server). Every shared workflow runs with `working-directory: ios`;
@@ -44,7 +45,10 @@ cd server && npm ci && npm run typecheck && npm test
 - The app supports iOS 17 and later, not just 27, so older phones in the
   council still work. The Mac app needs macOS 15, the first that lets it
   share the `group.` App Group with its widgets. The Apple Watch app needs
-  watchOS 10, which pairs with iOS 17.
+  watchOS 10, which pairs with iOS 17. The Apple TV app needs tvOS 17.
+- The Apple TV app is a display that shows `/api/display`, slides the server
+  builds from the website (`server/src/feeds/display.ts`). Keep it free of
+  sign-in and member data; change what the slides say on the server.
 - The Watch app ships inside the iPhone app and never signs in: the iPhone
   sends it the member's card details (`WatchSync`, `WidgetShared/WatchContext.swift`),
   never the session. Its complications are the Lock Screen widgets'

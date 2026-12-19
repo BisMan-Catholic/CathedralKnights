@@ -7,6 +7,8 @@ options:
     macOS: "15.0"
     # watchOS 10 pairs with iOS 17, the oldest iPhone the app supports.
     watchOS: "10.0"
+    # tvOS 17, like iOS 17, so an older Apple TV in the parish hall still works.
+    tvOS: "17.0"
   createIntermediateGroups: true
 configFiles:
   Debug: Config/Base.xcconfig
@@ -153,6 +155,25 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: CathedralKnightsWatch
+  # The Apple TV app: a digital display that loops the council's slides (/api/display), with the same bundle ID
+  # as the iPhone app (one purchase, one App Store record). No sign-in and nothing shared with the iPhone app.
+  CathedralKnightsTV:
+    type: application
+    platform: tvOS
+    sources:
+      - CathedralKnightsTV
+      - path: Shared/Models.swift
+      - path: Shared/APIClient.swift
+      - path: Shared/Theme.swift
+      - path: Shared/Display.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
+        PRODUCT_NAME: Cathedral Knights
+        INFOPLIST_FILE: CathedralKnightsTV/Info.plist
+        TARGETED_DEVICE_FAMILY: "3"
+        ASSETCATALOG_COMPILER_APPICON_NAME: App Icon & Top Shelf Image
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
   # The Mac app: a native macOS app with the same bundle ID as the iPhone app (one purchase, one App Store
   # record). Same screens and services as the iPhone app; App/ and Features/ keep iPhone-only parts behind
   # #if os(iOS).
@@ -275,6 +296,13 @@ schemes:
     build:
       targets:
         CathedralKnightsWatch: all
+  # The Apple TV app on its own.
+  CathedralKnightsTV:
+    build:
+      targets:
+        CathedralKnightsTV: all
+    archive:
+      config: Release
   # Apple Watch App Store screenshots, like Screenshots for iPhone and iPad.
   WatchScreenshots:
     build:
