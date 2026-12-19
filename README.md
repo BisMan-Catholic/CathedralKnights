@@ -101,7 +101,7 @@ The Android app lives in [`android/`](android/), with its own [README](android/R
 | `/join` | Tap to Join target for NFC tags / QR codes; opens the App Clip on iPhone, a web form elsewhere |
 | `/v/<serial>` | Page an officer sees when scanning the QR code on a card ("In good standing") |
 | `/.well-known/assetlinks.json` | Lets the Android app open `/card`, `/messages`, `/events` and `/dues` links itself |
-| `/admin` | Officer dashboard: **Overview** (roster, Wallet, app and Tap to Join counts, and Tap to Join requests), **Roster** (add and edit members, record dues, the waiting list, change history, import and backups), **Messages** (post messages with push), and officer accounts (see [Officer accounts](#officer-accounts)) |
+| `/admin` | Officer dashboard: **Overview** (roster, Wallet, app and Tap to Join counts, and Tap to Join requests), **Roster** (add and edit members, record dues, the waiting list, change history, import and backups), **Messages** (post messages with push), **Slides** (what the Apple TV display shows, with a preview), and officer accounts (see [Officer accounts](#officer-accounts)) |
 | `/admin/roster/sync` | Old Sync roster from the Membership repo; turns itself off once officers edit the roster on the dashboard |
 
 ### Apple TV display
@@ -118,10 +118,13 @@ made twice:
   month, a year's award through the next year.
 - **Weekly and monthly groups:** events that repeat every week or every month, with their day and time.
 - **Upcoming events:** the next six one-time events, each with the picture from its page on the website.
-- **Calling all Cathedral Men!:** a QR code for `/join`. Set `DISPLAY_JOIN_SLIDE=off` to leave it out.
+- **Calling all Cathedral Men!:** a QR code for `/join`.
 
-`DISPLAY_SLIDE_SECONDS` (12) sets how long each slide stays up and `DISPLAY_REFRESH_SECONDS` (900) how often the TV
-asks for new slides.
+On the dashboard's **Slides** tab, officers set how many seconds each slide stays up (5 to 120) and turn each kind of
+slide on or off, with a preview that plays the loop as the TV shows it. Every officer can see the tab; read-only
+officers can't change it. Until it's saved, `DISPLAY_SLIDE_SECONDS` (12) and `DISPLAY_JOIN_SLIDE` apply.
+`DISPLAY_REFRESH_SECONDS` (900) sets how often the TV asks for new slides, so a change reaches it within about 15
+minutes.
 
 ### Membership cards and dues
 

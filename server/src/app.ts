@@ -41,7 +41,7 @@ export function createApp(db: DB, opts: AppOptions = {}) {
   app.route("/", iconRoutes());
   app.route("/api", apiRoutes({ db, apns, fetchText, googleFetch: opts.googleFetch }));
   app.route("/wallet", walletRoutes(db));
-  app.route("/admin", adminRoutes(db, apns, opts.googleFetch, opts.backups));
+  app.route("/admin", adminRoutes(db, apns, opts.googleFetch, opts.backups, fetchText));
   app.route("/", webRoutes(db, opts.googleFetch));
   app.onError((err, c) => {
     if (err instanceof HTTPException) return err.getResponse();

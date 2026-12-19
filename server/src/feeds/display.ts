@@ -4,6 +4,7 @@ import { decodeEntities } from "../util/html.js";
 import { zoneFormatter } from "../util/time.js";
 import type { CalendarEvent } from "./calendar.js";
 import type { NewsEntry } from "./news.js";
+import type { SlideKind } from "../settings.js";
 
 /**
  * The Apple TV display: a loop of slides built from what officers already post on the website, so
@@ -234,6 +235,8 @@ export interface DisplayOptions {
   councilName: string;
   councilNumber: string;
   joinUrl: string | null;
+  /** Kinds of slide turned off on the dashboard's Slides tab. Missing kinds are shown. */
+  show?: Partial<Record<SlideKind, boolean>>;
   now?: Date;
 }
 
@@ -304,8 +307,9 @@ export function buildSlides(events: CalendarEvent[], awards: Award[], pictures: 
   const weekday = (iso: string) => zoneFormatter(tz, { weekday: "long" }).format(new Date(iso));
   const upcoming = events.filter((e) => new Date(e.end) > today && e.source === "council");
   const slides: Slide[] = [];
+  const on = (kind: SlideKind) => opts.show?.[kind] !== false;
 
-  const meeting = upcoming.find((e) => /council\s+meeting/i.test(e.title) && !/officer/i.test(e.title));
+  const meeting = on("meeting") && upcoming.find((e) => /council\s+meeting/i.test(e.title) && !/officer/i.test(e.title));
   if (meeting) {
     slides.push({ type: "meeting", id: `meeting-${meeting.id}`, heading: "Next Council Meeting", date: date(meeting.start), time: time(meeting), location: meeting.location, start: meeting.start });
   }
@@ -313,7 +317,7 @@ export function buildSlides(events: CalendarEvent[], awards: Award[], pictures: 
   const order: AwardKind[] = ["knightOfMonth", "familyOfMonth", "knightOfYear", "familyOfYear"];
   for (const kind of order) {
     const a = awards.find((x) => x.kind === kind);
-    if (!a || !stillCurrent(a, today, tz)) continue;
+    if (!a || !on(kind) || !stillCurrent(a, today, tz)) continue;
     const imageUrl = a.textImageUrl ?? pictures.get(a.link) ?? a.featuredImageUrl;
     slides.push({
       type: "award",
@@ -336,7 +340,7 @@ export function buildSlides(events: CalendarEvent[], awards: Award[], pictures: 
     if (e.repeat?.frequency !== "weekly" || e.category === "meeting" || new Date(e.start) >= weekEnd) continue;
     if (!weekly.has(e.uid)) weekly.set(e.uid, e);
   }
-  if (weekly.size) {
+  if (weekly.size && on("weeklyGroups")) {
     const days = new Map<string, { title: string; time: string; location: string; start: string }[]>();
     for (const e of weekly.values()) {
       const d = weekday(e.start);
@@ -366,7 +370,7 @@ export function buildSlides(events: CalendarEvent[], awards: Award[], pictures: 
     if (e.repeat?.frequency !== "monthly" || e.category === "meeting") continue;
     if (!monthly.has(e.uid)) monthly.set(e.uid, e);
   }
-  if (monthly.size) {
+  if (monthly.size && on("monthlyGroups")) {
     slides.push({
       type: "monthlyGroups",
       id: "monthly-groups",
@@ -380,7 +384,7 @@ export function buildSlides(events: CalendarEvent[], awards: Award[], pictures: 
   }
 
   // One-time events coming up, each on its own slide with its picture from the website.
-  const oneTime = upcoming.filter((e) => !e.recurring && e.category !== "meeting").slice(0, 6);
+  const oneTime = on("event") ? upcoming.filter((e) => !e.recurring && e.category !== "meeting").slice(0, 6) : [];
   for (const e of oneTime) {
     slides.push({
       type: "event",
@@ -395,7 +399,7 @@ export function buildSlides(events: CalendarEvent[], awards: Award[], pictures: 
     });
   }
 
-  if (opts.joinUrl) {
+  if (opts.joinUrl && on("join")) {
     slides.push({
       type: "join",
       id: "join",

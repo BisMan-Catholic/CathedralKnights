@@ -1730,6 +1730,37 @@ describe("API + Wallet", () => {
       expect((await db.get<{ value: string }>("SELECT value FROM dashboard_settings WHERE key = 'dues_grace_days'"))!.value).toBe("31");
       setGraceDays(undefined);
     });
+
+    it("lets officers choose the Apple TV display's slides on the Slides tab, with a preview", async () => {
+      const { cookie: admin } = await officer();
+      const page = await (await app.request("/admin/slides", { headers: { cookie: admin } })).text();
+      expect(page).toContain('href="/admin/slides" aria-current="page"');
+      expect(page).toContain('id="player"');
+      expect(page).toContain("Next Council Meeting");
+      expect(page).toContain('name="show" value="join" checked');
+
+      const save = (cookie: string, body: string) =>
+        app.request("/admin/slides", { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body });
+      const bad = await save(admin, "slide_seconds=2&show=meeting");
+      expect(decodeURIComponent(bad.headers.get("location")!)).toContain("whole number from 5 to 120");
+
+      // Another officer who isn't read only can change them, as on the Messages tab.
+      const sam = await secondOfficer(admin);
+      const saved = await save(sam, "slide_seconds=20&show=meeting&show=weeklyGroups");
+      expect(decodeURIComponent(saved.headers.get("location")!)).toContain("20 seconds per slide, 2 of 9 kinds");
+      const feed = await (await app.request("/api/display")).json();
+      expect(feed.slideSeconds).toBe(20);
+      expect([...new Set(feed.slides.map((s: { type: string }) => s.type))]).toEqual(["meeting", "weeklyGroups"]);
+      const after = await (await app.request("/admin/slides", { headers: { cookie: sam } })).text();
+      expect(after).toContain("Turned off: Knight of the Month");
+      expect(after).not.toContain('name="show" value="join" checked');
+
+      // A read-only officer sees the tab but can't save.
+      await post("/admin/officers/sam/permissions", admin, { readonly: "1" });
+      expect((await app.request("/admin/slides", { headers: { cookie: sam } })).status).toBe(200);
+      expect((await save(sam, "slide_seconds=30&show=join")).status).toBe(403);
+      expect((await (await app.request("/api/display")).json()).slideSeconds).toBe(20);
+    });
   });
 
 });
