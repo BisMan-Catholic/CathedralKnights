@@ -94,7 +94,7 @@ stop_emulator() {
 }
 
 prepare_output
-(cd "$ROOT" && ./gradlew ":$MODULE:assembleDebugAndroidTest" -PckVersionCode="$VERSION_CODE" --console=plain)
+(cd "$ROOT" && ./gradlew ":$MODULE:assembleDebug" ":$MODULE:assembleDebugAndroidTest" -PckVersionCode="$VERSION_CODE" --console=plain)
 
 start_emulator medium_phone
 adb shell wm size 1080x1920
