@@ -183,14 +183,17 @@ export async function latestAwards(db: DB): Promise<Award[]> {
   }));
 }
 
+/**
+ * How long a page's picture is trusted before looking again: a day when there was one, so a changed picture shows the
+ * next day, and an hour when there wasn't, so a picture just added to an event shows within the hour.
+ */
 const DAY = 86_400;
-/** How long a page's picture is trusted before looking again: a week when there was one, a day when there wasn't. */
-const PICTURE_FOUND_TTL = 7 * DAY;
-const PICTURE_MISSING_TTL = DAY;
+const PICTURE_FOUND_TTL = DAY;
+const PICTURE_MISSING_TTL = 3_600;
 
 /**
  * Pictures from the website's own pages (events have none in the calendar feed; newer posts' featured image is
- * a small copy). Each page is read at most once a day or week and remembered, and only a few new pages are read
+ * a small copy). Each page is read at most once an hour (no picture yet) or a day and remembered, and only a few new pages are read
  * per request so a cold start stays quick.
  */
 export async function pagePictures(db: DB, pages: string[], fetchText: (url: string) => Promise<string>, maxFetches = 4): Promise<Map<string, string | null>> {

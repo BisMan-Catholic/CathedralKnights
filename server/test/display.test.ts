@@ -90,6 +90,29 @@ describe("pictures on website pages", () => {
     expect(second.get("https://example.test/events/b")).toBe("https://example.test/pictures/2026/12/b.jpg");
     expect(second.get("https://example.test/events/gone")).toBeNull();
   });
+
+  it("looks again within the hour for a page without a picture, and the next day for one with", async () => {
+    const db = openDb(":memory:");
+    let picture = "";
+    const fetched: string[] = [];
+    const fetchText = async (url: string) => {
+      fetched.push(url);
+      return url.endsWith("/movie") ? picture : `<img src="/pictures/2026/12/forge.jpg">`;
+    };
+    const pages = ["https://example.test/events/movie", "https://example.test/events/forge"];
+    await pagePictures(db, pages, fetchText, 6);
+    expect(fetched).toHaveLength(2);
+    // An officer adds the event's logo; two hours later only that page is read again.
+    picture = `<img src="/pictures/2026/12/movie.jpg">`;
+    await db.run("UPDATE display_pictures SET checked_at = checked_at - 7200");
+    const later = await pagePictures(db, pages, fetchText, 6);
+    expect(fetched.slice(2)).toEqual(["https://example.test/events/movie"]);
+    expect(later.get("https://example.test/events/movie")).toBe("https://example.test/pictures/2026/12/movie.jpg");
+    // A day on, the page with a picture is read again too, in case it changed.
+    await db.run("UPDATE display_pictures SET checked_at = checked_at - 86401");
+    await pagePictures(db, pages, fetchText, 6);
+    expect(fetched.slice(3).sort()).toEqual(pages.slice().sort());
+  });
 });
 
 describe("repeat rules in words", () => {

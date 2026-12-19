@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS officers (
   can_backups           INTEGER NOT NULL DEFAULT 0, -- 1 if they may see, download and restore roster backups
   is_admin              INTEGER NOT NULL DEFAULT 0, -- 1 if they have every permission, like the shared login
   read_only             INTEGER NOT NULL DEFAULT 0, -- 1 if they may see everything but change nothing
+  hidden_tabs           TEXT NOT NULL DEFAULT '',   -- tabs they can't open, comma-separated (empty: every tab)
   created_at            INTEGER NOT NULL,
   updated_at            INTEGER NOT NULL
 );
@@ -286,7 +287,7 @@ CREATE TABLE IF NOT EXISTS display_custom_slides (
   updated_at  INTEGER NOT NULL
 );
 
--- Apple TV display: the main picture on a website page (an event or a news post), looked at again after a day or week.
+-- Apple TV display: the main picture on a website page (an event or a news post), looked at again after an hour (none yet) or a day.
 CREATE TABLE IF NOT EXISTS display_pictures (
   page_url    TEXT PRIMARY KEY,
   image_url   TEXT,
@@ -317,6 +318,7 @@ export const MIGRATIONS: [table: string, column: string, definition: string][] =
   ["members", "guest", "INTEGER NOT NULL DEFAULT 0"],
   ["officers", "is_admin", "INTEGER NOT NULL DEFAULT 0"],
   ["officers", "read_only", "INTEGER NOT NULL DEFAULT 0"],
+  ["officers", "hidden_tabs", "TEXT NOT NULL DEFAULT ''"],
   ["members", "officer", "INTEGER NOT NULL DEFAULT 0"],
   ["members", "officer_title", "TEXT NOT NULL DEFAULT ''"],
   ["display_awards", "text", "TEXT NOT NULL DEFAULT ''"],
