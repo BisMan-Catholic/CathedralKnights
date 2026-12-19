@@ -4,6 +4,13 @@ All notable changes to Cathedral Knights are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] - Unreleased
+
+### Added
+- Cathedral Knights for Apple TV (tvOS 17 or later), included with the iPhone app: a digital display for the parish hall that loops the council's slides. It shows the next council meeting, Knight and Family of the Month, Knight and Family of the Year, the weekly men's groups by day, the monthly gatherings, upcoming events with their pictures, and a QR code to join
+- The slides come from what officers already post on [cathedralknights.church](https://cathedralknights.church): calendar events, and news posts titled like "January 2027 Knight of the Month announced" or "2026 Knight of the Year announced", with the post's photo
+- On the Apple TV, each slide stays up for about 12 seconds and new slides arrive every 15 minutes. The last slides stay up if the internet drops, the screen doesn't go to sleep, left and right on the remote move between slides, and Play/Pause holds one
+
 ## [1.5.0] - Unreleased
 
 ### Added
@@ -81,6 +88,7 @@ First release.
 - Arrange the tabs from Home
 - iPhone and iPad
 
+[1.6.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.6.0
 [1.5.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.5.0
 [1.4.0]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.4.0
 [1.3.1]: https://github.com/BisMan-Catholic/CathedralKnights/releases/tag/v1.3.1
