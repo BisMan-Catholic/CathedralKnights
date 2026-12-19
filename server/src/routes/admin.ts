@@ -13,9 +13,10 @@ import { esc } from "../util/html.js";
 import { type AdminEnv, mountOfficerAuth, officerPage } from "./admin-auth.js";
 import { rosterRoutes } from "./admin-roster.js";
 import { settingsRoutes } from "./admin-settings.js";
+import { slidesRoutes } from "./admin-slides.js";
 import { zoneFormatter } from "../util/time.js";
 
-export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch?: FetchFn, backups?: BackupStore) {
+export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | undefined, backups: BackupStore | undefined, fetchText: (url: string) => Promise<string>) {
   const admin = new Hono<AdminEnv>();
 
   /**
@@ -126,6 +127,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch?: FetchFn, 
 
   rosterRoutes(admin, db, apns, googleFetch, backups);
   settingsRoutes(admin, db, apns, googleFetch);
+  slidesRoutes(admin, db, fetchText);
 
   admin.get("/messages", async (c) => {
     const msgs = await db.all("SELECT * FROM messages ORDER BY created_at DESC LIMIT 20");

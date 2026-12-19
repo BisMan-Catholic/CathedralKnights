@@ -4,8 +4,8 @@ import { zipSync } from "fflate";
 import { config, walletConfigured } from "../config.js";
 import { type DB, now } from "../db.js";
 import { expandCalendar, mergeCalendars, parishEventsUrl, websiteEventUrl, type CalendarEvent } from "../feeds/calendar.js";
-import { parseNews, parseNewsEntries } from "../feeds/news.js";
-import { awardsFromEntry, buildSlides, latestAwards, pagePictures, saveAwards } from "../feeds/display.js";
+import { parseNews } from "../feeds/news.js";
+import { loadDisplay } from "../feeds/display-feed.js";
 import { JoinSchema, recordJoin } from "../join.js";
 import type { FetchFn } from "../util/google-auth.js";
 import { GoogleWalletError, googleSaveUrl, googleWalletConfigured } from "../passes/google.js";
@@ -132,47 +132,13 @@ export function apiRoutes({ db, fetchText, googleFetch }: Deps) {
     }
   });
 
-  // The Apple TV display's loop, built from the council's calendar and news posts on the website. Either feed can be
-  // down: the award winners already saved and whatever the other feed gives still come through.
+  // The Apple TV display's loop, built from the council's calendar and news posts on the website with the Slides tab's
+  // settings. Changes on the website or the Slides tab reach the TV at its next refresh.
   api.get("/display", async (c) => {
-    const tz = config.council.timeZone;
-    const from = new Date(Date.now() - 2 * 3_600_000);
-    const to = new Date(Date.now() + 45 * 86_400_000);
-    const [ics, xml] = await Promise.all([
-      fetchText(config.feeds.calendar).catch((e) => {
-        console.error("display: calendar feed failed", e);
-        return null;
-      }),
-      fetchText(config.feeds.news).catch((e) => {
-        console.error("display: news feed failed", e);
-        return null;
-      }),
-    ]);
-    const events = ics ? expandCalendar(ics, { from, to, defaultTimeZone: tz, eventUrl: websiteEventUrl(config.council.website), includeRepeat: true }) : [];
-    if (xml) await saveAwards(db, parseNewsEntries(xml, config.council.website).flatMap(awardsFromEntry));
-    const awards = await latestAwards(db);
-    // Pictures from the website's pages: newer posts only carry a small copy in the feed, and events carry none.
-    const pages = [
-      ...awards.filter((a) => !a.textImageUrl).map((a) => a.link),
-      ...events.filter((e) => !e.recurring && e.category !== "meeting").slice(0, 6).map((e) => e.url ?? ""),
-    ];
-    const pictures = await pagePictures(db, pages, fetchText);
-    const slides = buildSlides(events, awards, pictures, {
-      timeZone: tz,
-      councilName: config.council.name,
-      councilNumber: config.council.number,
-      joinUrl: config.display.joinSlide ? `${config.publicUrl}/join` : null,
-    });
-    if (!ics && !xml && !slides.length) return c.json({ error: "display_unavailable" }, 502);
+    const feed = await loadDisplay(db, fetchText);
+    if (!feed) return c.json({ error: "display_unavailable" }, 502);
     c.header("cache-control", "public, max-age=300");
-    return c.json({
-      generatedAt: new Date().toISOString(),
-      timeZone: tz,
-      council: { name: config.council.name, number: config.council.number, website: config.council.website },
-      slideSeconds: config.display.slideSeconds,
-      refreshSeconds: config.display.refreshSeconds,
-      slides,
-    });
+    return c.json(feed);
   });
 
   api.get("/messages", async (c) => {
