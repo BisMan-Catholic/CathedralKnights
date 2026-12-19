@@ -6,7 +6,7 @@ import { type DB, now } from "../db.js";
 import { expandCalendar, mergeCalendars, parishEventsUrl, websiteEventUrl, type CalendarEvent } from "../feeds/calendar.js";
 import { parseNews } from "../feeds/news.js";
 import { loadDisplay } from "../feeds/display-feed.js";
-import { getPictureSlide, getUpload, isUploadKind } from "../display-uploads.js";
+import { getLibraryPicture } from "../display-uploads.js";
 import { JoinSchema, recordJoin } from "../join.js";
 import type { FetchFn } from "../util/google-auth.js";
 import { GoogleWalletError, googleSaveUrl, googleWalletConfigured } from "../passes/google.js";
@@ -142,18 +142,10 @@ export function apiRoutes({ db, fetchText, googleFetch }: Deps) {
     return c.json(feed);
   });
 
-  // Pictures officers uploaded on the Slides tab for the display. The address carries the save time, so it can be kept long.
-  api.get("/display/uploads/:kind", async (c) => {
-    const kind = c.req.param("kind");
-    const upload = isUploadKind(kind) ? await getUpload(db, kind) : undefined;
-    if (!upload) return c.json({ error: "not_found" }, 404);
-    return c.body(upload.bytes as unknown as ArrayBuffer, 200, { "content-type": upload.contentType, "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" });
-  });
-
-  // Picture slides officers uploaded on the Slides tab. Like the other uploads, the address carries the save time.
+  // Pictures in the Slides tab's library, which the display's slides show. The address carries the upload time, so it can be kept long.
   api.get("/display/pictures/:id", async (c) => {
     const id = Number(c.req.param("id"));
-    const picture = Number.isInteger(id) && id > 0 ? await getPictureSlide(db, id) : undefined;
+    const picture = Number.isInteger(id) && id > 0 ? await getLibraryPicture(db, id) : undefined;
     if (!picture) return c.json({ error: "not_found" }, 404);
     return c.body(picture.bytes as unknown as ArrayBuffer, 200, { "content-type": picture.contentType, "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" });
   });
