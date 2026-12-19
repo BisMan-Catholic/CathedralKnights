@@ -86,7 +86,10 @@ cathedralknights.church (eCatholic) ──ics/rss──▶ server ◀──roste
                         APNs (messages + Wallet) │  │ /api, /wallet, /join, /card, /admin
                                                  ▼  │
                                   iPhone app · App Clip · Apple Wallet · Safari
+                                  Android app · Google Wallet
 ```
+
+The Android app lives in [`android/`](android/), with its own [README](android/README.md).
 
 | URL on the server | What it is |
 |---|---|

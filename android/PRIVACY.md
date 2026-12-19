@@ -28,4 +28,4 @@ Cathedral Knights is the app of Knights of Columbus Council 6540, for its member
 
 **Changes.** If this policy changes, this page is updated.
 
-**Contact.** Open an issue at https://github.com/BisMan-Catholic/CathedralKnights-Android/issues, or contact the council through cathedralknights.church.
+**Contact.** Open an issue at https://github.com/BisMan-Catholic/CathedralKnights/issues, or contact the council through cathedralknights.church.

@@ -53,22 +53,30 @@ reached, run `core` tests alone and say the app wasn't built.
 
 ## Releases
 
+- This folder is the Android app inside the CathedralKnights repo, next to
+  `ios/` and `server/` (it was the CathedralKnights-Android repo until it moved
+  here with its history). Run Gradle from `android/`. The repo-wide rules are in
+  the top-level `CLAUDE.md`.
 - The version is `ckVersionName` in `gradle.properties`. CI sets the version
-  code (`ckVersionCode`) to the workflow run number, so never bump it by hand.
+  code (`ckVersionCode`) to the workflow run number plus 1000, so never bump it
+  by hand.
 - Semantic Versioning: patch for fixes, translations, docs and CI; minor for
   new features, screens or widgets; major when something users rely on is
   removed or their data has to be migrated in a way they'll notice.
 - Check what is released before choosing a version:
-  `git ls-remote --tags origin | awk -F/ '{print $3}' | sort -V | tail -1`.
+  `git ls-remote --tags origin 'android-v*' | awk -F/ '{print $3}' | sort -V | tail -1`
+  (Android tags are `android-v<version>`; plain `v<version>` tags are iOS
+  releases, and the last Android release before the move was tagged `v<version>`
+  in CathedralKnights-Android).
   Never add changes to a released version. If `ckVersionName` has no tag yet,
   add to its CHANGELOG section instead of bumping again.
 - In the release commit, named `Release X.Y.Z`, bump `ckVersionName` and write
-  the notes under a new `## [X.Y.Z] - YYYY-MM-DD` heading in `CHANGELOG.md`
+  the notes under a new `## [X.Y.Z] - YYYY-MM-DD` heading in `android/CHANGELOG.md`
   (Keep a Changelog types), with that version's link at the bottom. No
   `## [Unreleased]` section.
 - Ask Donavan before every push. Push fast-forward only: never force-push,
   rebase or amend anything already pushed.
-- Donavan publishes releases himself; publishing creates the tag, and the tag
+- Donavan releases himself with an `android-v<version>` tag, and the tag
   runs **Google Play** (internal testing, as a draft). Never create or push
   tags, publish releases, or promote builds in Play Console.
 
@@ -83,9 +91,10 @@ reached, run `core` tests alone and say the app wasn't built.
 
 ## CI
 
-- `.github/workflows/` holds thin callers of the shared Android workflows in
-  [BisMan-Catholic/.github](https://github.com/BisMan-Catholic/.github):
-  `build.yml` (android-build.yml) and `play.yml` (android-play.yml). Don't add
+- The repo's `.github/workflows/` holds thin callers of the shared Android
+  workflows in [BisMan-Catholic/.github](https://github.com/BisMan-Catholic/.github):
+  `android-build.yml`, `android-play.yml` and `android-play-assets.yml`, each
+  with `working-directory: android`. Don't add
   steps to the callers; improve the shared workflow instead.
 - The upload keystore and Play service account are organization secrets
   (`PLAY_UPLOAD_KEYSTORE`, `PLAY_UPLOAD_KEYSTORE_PASSWORD`,

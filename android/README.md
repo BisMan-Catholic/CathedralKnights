@@ -5,7 +5,7 @@
 <p align="center"><b>The Knights of Columbus Council 6540 app for Android phones and tablets.</b></p>
 
 <p align="center">
-  <a href="https://github.com/BisMan-Catholic/CathedralKnights-Android/actions/workflows/build.yml"><img src="https://github.com/BisMan-Catholic/CathedralKnights-Android/actions/workflows/build.yml/badge.svg" alt="Build"></a>
+  <a href="https://github.com/BisMan-Catholic/CathedralKnights/actions/workflows/android-build.yml"><img src="https://github.com/BisMan-Catholic/CathedralKnights/actions/workflows/android-build.yml/badge.svg" alt="Build"></a>
   <img src="https://img.shields.io/badge/Android-8%2B-blue" alt="Android 8+">
   <img src="https://img.shields.io/badge/price-free-brightgreen" alt="Free">
 </p>
@@ -45,7 +45,7 @@ Android 8.0 or later.
 
 ## Support
 
-Open an [issue](https://github.com/BisMan-Catholic/CathedralKnights-Android/issues), or contact the council through [cathedralknights.church](https://cathedralknights.church).
+Open an [issue](https://github.com/BisMan-Catholic/CathedralKnights/issues), or contact the council through [cathedralknights.church](https://cathedralknights.church).
 
 ## Development
 
@@ -61,11 +61,11 @@ Kotlin and Jetpack Compose, built with Gradle.
 
 The server is in [CathedralKnights](https://github.com/BisMan-Catholic/CathedralKnights) (`server/`). The app talks to the address in `ckApiBaseUrl` in `gradle.properties`.
 
-**Notifications from officers** use Firebase Cloud Messaging. Put the council's `google-services.json` (Firebase console › Project settings › Your apps) in `app/`, where git ignores it; without it the app builds and runs with those notifications off. For Google Play builds, save the file's contents as the `GOOGLE_SERVICES_JSON` secret in this repo. The server sends the notifications once its `FCM_SERVICE_ACCOUNT` secret is set (see the CathedralKnights README).
+**Notifications from officers** use Firebase Cloud Messaging. Put the council's `google-services.json` (Firebase console › Project settings › Your apps) in `app/`, where git ignores it; without it the app builds and runs with those notifications off. For Google Play builds, save the file's contents as the `GOOGLE_SERVICES_JSON` secret in the CathedralKnights repo. The server sends the notifications once its `FCM_SERVICE_ACCOUNT` secret is set (see the [main README](../README.md)).
 
-**Google Wallet cards** come from the council server, which signs each *Add to Google Wallet* link. The Card tab shows the button once the server's Google Wallet issuer is set up (see the CathedralKnights README). The button is Google's own, from the Google Wallet brand guidelines (`res/layout/add_to_googlewallet_button.xml` and the `googlewallet` and `googlepay_button_background_image` resources it uses); keep them unchanged.
+**Google Wallet cards** come from the council server, which signs each *Add to Google Wallet* link. The Card tab shows the button once the server's Google Wallet issuer is set up (see the [main README](../README.md)). The button is Google's own, from the Google Wallet brand guidelines (`res/layout/add_to_googlewallet_button.xml` and the `googlewallet` and `googlepay_button_background_image` resources it uses); keep them unchanged.
 
-**CI.** **Build** runs the tests, Android lint and a release build on every push and pull request. Publishing a draft release creates the version tag, and the tag runs **Google Play**, which uploads a signed bundle to internal testing. The signed AAB is also saved as a 30-day workflow artifact before upload, so it can be downloaded from the run if Play upload fails. Both workflows call shared workflows in [BisMan-Catholic/.github](https://github.com/BisMan-Catholic/.github), whose README lists the Google Play secrets.
+**CI.** **Android build** runs the tests, Android lint and a release build on every push and pull request that changes `android/`. Pushing an `android-v<version>` tag (for example `android-v1.3.0`) runs **Google Play**, which uploads a signed bundle to internal testing. The signed AAB is also saved as a 30-day workflow artifact before upload, so it can be downloaded from the run if Play upload fails. Both workflows call shared workflows in [BisMan-Catholic/.github](https://github.com/BisMan-Catholic/.github), whose README lists the Google Play secrets.
 
 **Google Play listing assets.** Run **Google Play assets** from the Actions tab to generate the app icon, feature graphic, and phone, foldable, 7-inch tablet, and 10-inch tablet screenshots. Download the run's artifact to review and upload the images manually. To generate them locally, run `python3 scripts/generate_play_store_graphics.py` and `bash scripts/capture_play_store_screenshots.sh`; this requires Pillow, Android CLI and the Android SDK. Check the screenshots with `python3 scripts/validate_play_store_screenshots.py`. Assets are written to the git-ignored `play-store-assets/` folder. Screenshots use synthetic demo content and do not contact the council server.
 

@@ -3,7 +3,9 @@ name: Validate
 on:
   push:
     branches: [main]
+    paths: [ios/**, fastlane/**, Gemfile, .github/workflows/validate.yml]
   pull_request:
+    paths: [ios/**, fastlane/**, Gemfile, .github/workflows/validate.yml]
   workflow_dispatch:
 
 permissions:
