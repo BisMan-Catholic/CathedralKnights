@@ -8,6 +8,21 @@ struct SlideView: View {
     let councilNumber: String
 
     var body: some View {
+        if let layout = slide.layout {
+            LayoutSlide(layout: layout, slide: slide, images: images)
+        } else {
+            BuiltInSlide(slide: slide, images: images, councilNumber: councilNumber)
+        }
+    }
+}
+
+/// A slide drawn the way this app drew it before the Slides tab's layouts, for a server that sends none.
+private struct BuiltInSlide: View {
+    let slide: DisplaySlide
+    let images: [URL: UIImage]
+    let councilNumber: String
+
+    var body: some View {
         switch slide {
         case let .meeting(s): MeetingSlide(slide: s, logo: s.imageUrl.flatMap { images[$0] })
         case let .award(s): AwardSlide(slide: s, image: s.imageUrl.flatMap { images[$0] }, councilNumber: councilNumber)
@@ -15,7 +30,7 @@ struct SlideView: View {
         case let .monthlyGroups(s): MonthlyGroupsSlide(slide: s, images: images, councilNumber: councilNumber)
         case let .event(s): EventSlide(slide: s, image: s.imageUrl.flatMap { images[$0] })
         case let .join(s): JoinSlide(slide: s, qrImage: s.qrImageUrl.flatMap { images[$0] }, logo: s.logoUrl.flatMap { images[$0] })
-        case let .picture(s): PictureSlide(slide: s, image: images[s.imageUrl])
+        case .custom: Theme.navy.ignoresSafeArea()
         }
     }
 }
@@ -294,6 +309,80 @@ private struct AwardSlide: View {
     }
 }
 
+/// The week's groups in a row of boxes, one for each day, sharing `width` points.
+private struct WeekBoxes: View {
+    @Environment(\.slideScale) var scale
+    let days: [DisplaySlide.WeeklyGroups.Day]
+    let images: [URL: UIImage]
+    let width: CGFloat
+
+    private var boxWidth: CGFloat {
+        let count = CGFloat(max(days.count, 1))
+        return min(480, (width - (count - 1) * 24) / count)
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 24) {
+            ForEach(days, id: \.weekday) { day in
+                GlowBox(width: boxWidth, minHeight: 300, padding: 18) {
+                    VStack(spacing: 14 * scale) {
+                        Text(day.weekday)
+                            .slideFont(40)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                        ForEach(Array(day.items.enumerated()), id: \.offset) { _, item in
+                            VStack(spacing: 6 * scale) {
+                                Logo(image: item.imageUrl.flatMap { images[$0] }, maxHeight: day.items.count > 1 ? 130 : 190)
+                                Text(item.title).slideFont(28)
+                                Text(item.time).slideFont(26, italic: true)
+                            }
+                        }
+                    }
+                    .foregroundStyle(Theme.gold)
+                }
+            }
+        }
+        .multilineTextAlignment(.center)
+    }
+}
+
+/// The monthly gatherings in a row of boxes sharing `width` points.
+private struct MonthBoxes: View {
+    @Environment(\.slideScale) var scale
+    let items: [DisplaySlide.MonthlyGroups.Item]
+    let images: [URL: UIImage]
+    let width: CGFloat
+
+    private var boxWidth: CGFloat {
+        let count = CGFloat(max(items.count, 1))
+        return min(480, (width - (count - 1) * 60) / count)
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 60) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                GlowBox(width: boxWidth, minHeight: 300, padding: 28) {
+                    VStack(spacing: 14 * scale) {
+                        Logo(image: item.imageUrl.flatMap { images[$0] }, maxHeight: 210)
+                        Text(item.when)
+                            .slideFont(36)
+                        Text(item.title)
+                            .slideFont(40)
+                            .foregroundStyle(.white)
+                        Text(item.time)
+                            .slideFont(34, italic: true)
+                        Text("Next: \(item.next)")
+                            .slideFont(28)
+                            .foregroundStyle(.white.opacity(0.85))
+                    }
+                    .foregroundStyle(Theme.gold)
+                }
+            }
+        }
+        .multilineTextAlignment(.center)
+    }
+}
+
 private struct WeeklyGroupsSlide: View {
     let slide: DisplaySlide.WeeklyGroups
     let images: [URL: UIImage]
@@ -312,37 +401,12 @@ private struct WeeklyGroupsSlide: View {
         let images: [URL: UIImage]
         let councilNumber: String
 
-        /// Every day on one slide: the boxes share the width between the margins.
-        private var boxWidth: CGFloat {
-            let count = CGFloat(max(slide.days.count, 1))
-            return min(480, (Margins.width - (count - 1) * 24) / count)
-        }
-
         var body: some View {
             VStack(spacing: 0) {
                 Text(slide.heading).slideFont(84)
                 Text(slide.subheading).slideFont(48)
                 Spacer(minLength: 30 * scale)
-                HStack(alignment: .top, spacing: 24) {
-                    ForEach(slide.days, id: \.weekday) { day in
-                        GlowBox(width: boxWidth, minHeight: 300, padding: 18) {
-                            VStack(spacing: 14 * scale) {
-                                Text(day.weekday)
-                                    .slideFont(40)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.6)
-                                ForEach(Array(day.items.enumerated()), id: \.offset) { _, item in
-                                    VStack(spacing: 6 * scale) {
-                                        Logo(image: item.imageUrl.flatMap { images[$0] }, maxHeight: day.items.count > 1 ? 130 : 190)
-                                        Text(item.title).slideFont(28)
-                                        Text(item.time).slideFont(26, italic: true)
-                                    }
-                                }
-                            }
-                            .foregroundStyle(Theme.gold)
-                        }
-                    }
-                }
+                WeekBoxes(days: slide.days, images: images, width: Margins.width)
                 Spacer(minLength: 30 * scale)
                 SponsorFooter(councilNumber: councilNumber)
             }
@@ -375,26 +439,7 @@ private struct MonthlyGroupsSlide: View {
                 Text(slide.heading).slideFont(84)
                 Text(slide.subheading).slideFont(48)
                 Spacer(minLength: 30 * scale)
-                HStack(alignment: .top, spacing: 60) {
-                    ForEach(Array(slide.items.enumerated()), id: \.offset) { _, item in
-                        GlowBox(width: 480, minHeight: 300, padding: 28) {
-                            VStack(spacing: 14 * scale) {
-                                Logo(image: item.imageUrl.flatMap { images[$0] }, maxHeight: 210)
-                                Text(item.when)
-                                    .slideFont(36)
-                                Text(item.title)
-                                    .slideFont(40)
-                                    .foregroundStyle(.white)
-                                Text(item.time)
-                                    .slideFont(34, italic: true)
-                                Text("Next: \(item.next)")
-                                    .slideFont(28)
-                                    .foregroundStyle(.white.opacity(0.85))
-                            }
-                            .foregroundStyle(Theme.gold)
-                        }
-                    }
-                }
+                MonthBoxes(items: slide.items, images: images, width: Margins.width)
                 Spacer(minLength: 30 * scale)
                 SponsorFooter(councilNumber: councilNumber)
             }
@@ -520,25 +565,189 @@ private struct JoinSlide: View {
     }
 }
 
-/// A whole slide made somewhere else, shown as large as fits inside the margins.
-private struct PictureSlide: View {
-    let slide: DisplaySlide.Picture
-    let image: UIImage?
+// MARK: Slides from the Slides tab's layouts
+
+/// A slide drawn from its layout: each part in its box, placed by percentages of the screen, with its text and
+/// boxes made smaller until they fit, the same way the dashboard's preview draws it.
+private struct LayoutSlide: View {
+    let layout: SlideLayout
+    let slide: DisplaySlide
+    let images: [URL: UIImage]
 
     var body: some View {
-        ZStack {
+        GeometryReader { geo in
+            let width = geo.size.width
+            let height = geo.size.height
+            ZStack(alignment: .topLeading) {
+                background
+                ForEach(layout.parts) { part in
+                    LayoutPart(part: part, slide: slide, images: images, screenWidth: width)
+                        .frame(width: max(1, part.w / 100 * width), height: max(1, part.h / 100 * height))
+                        .clipped()
+                        .position(x: (part.x + part.w / 2) / 100 * width, y: (part.y + part.h / 2) / 100 * height)
+                }
+            }
+        }
+        .ignoresSafeArea()
+    }
+
+    @ViewBuilder private var background: some View {
+        switch layout.background.style {
+        case "gradient":
+            NavyGoldBackground()
+        case "picture":
+            ZStack {
+                Theme.navy
+                if let url = layout.background.imageUrl.flatMap(URL.init(string:)), let image = images[url] {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .accessibilityHidden(true)
+                }
+            }
+            .clipped()
+            .ignoresSafeArea()
+        default:
             Theme.navy.ignoresSafeArea()
-            if let image {
+        }
+    }
+}
+
+/// Fits a part's content in its box: the full size when it fits, else smaller steps until it does.
+private struct FitInBox<Content: View>: View {
+    var alignment: Alignment = .center
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            content.environment(\.slideScale, 1)
+            content.environment(\.slideScale, 0.9)
+            content.environment(\.slideScale, 0.8)
+            content.environment(\.slideScale, 0.7)
+            content.environment(\.slideScale, 0.62)
+            content.environment(\.slideScale, 0.54)
+            content.environment(\.slideScale, 0.46)
+            content.environment(\.slideScale, 0.38)
+            content.environment(\.slideScale, 0.3)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+    }
+}
+
+private struct LayoutPart: View {
+    let part: SlideLayout.Part
+    let slide: DisplaySlide
+    let images: [URL: UIImage]
+    let screenWidth: CGFloat
+
+    var body: some View {
+        switch part.type {
+        case "text":
+            FitInBox(alignment: alignment) {
+                LayoutText(lines: part.lines ?? [], align: horizontal, screenWidth: screenWidth)
+            }
+        case "image":
+            if let url = part.image, let image = images[url] {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .padding(.horizontal, Margins.horizontal)
-                    .padding(.vertical, Margins.vertical)
-                    .accessibilityLabel(slide.title)
-            } else {
-                Emblem(size: 360).opacity(0.2)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityHidden(true)
+            } else if part.shield == true {
+                Image("Shield")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityHidden(true)
             }
+        case "qr":
+            LayoutQRCode(part: part, images: images)
+        case "groups":
+            FitInBox(alignment: .top) {
+                switch slide {
+                case let .weeklyGroups(s): WeekBoxes(days: s.days, images: images, width: part.w / 100 * screenWidth)
+                case let .monthlyGroups(s): MonthBoxes(items: s.items, images: images, width: part.w / 100 * screenWidth)
+                default: EmptyView()
+                }
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    private var horizontal: HorizontalAlignment {
+        switch part.align {
+        case "left": .leading
+        case "right": .trailing
+        default: .center
+        }
+    }
+
+    private var alignment: Alignment {
+        let h: HorizontalAlignment = horizontal
+        switch part.valign {
+        case "top": return Alignment(horizontal: h, vertical: .top)
+        case "bottom": return Alignment(horizontal: h, vertical: .bottom)
+        default: return Alignment(horizontal: h, vertical: .center)
+        }
+    }
+}
+
+/// A text part's lines, sized as a share of the screen's width and made smaller with the part when it has to fit.
+private struct LayoutText: View {
+    @Environment(\.slideScale) var scale
+    let lines: [SlideLayout.Line]
+    let align: HorizontalAlignment
+    let screenWidth: CGFloat
+
+    var body: some View {
+        VStack(alignment: align, spacing: 0.6 / 100 * screenWidth * scale) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(line.text)
+                    .font(.system(size: max(8, line.size / 100 * screenWidth * scale), design: .serif))
+                    .italic(line.italic == true)
+                    .foregroundStyle(color(line.color))
+            }
+        }
+        .multilineTextAlignment(align == .leading ? .leading : align == .trailing ? .trailing : .center)
+        .frame(maxWidth: .infinity, alignment: Alignment(horizontal: align, vertical: .center))
+    }
+
+    private func color(_ name: String) -> Color {
+        switch name {
+        case "gold": Theme.gold
+        case "navy": Theme.navy
+        default: .white
+        }
+    }
+}
+
+/// A QR code part: a QR code picture from the Pictures tab, or one the TV makes for the part's link.
+private struct LayoutQRCode: View {
+    let part: SlideLayout.Part
+    let images: [URL: UIImage]
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = min(geo.size.width, geo.size.height)
+            Group {
+                if let url = part.image, let image = images[url] {
+                    Image(uiImage: image)
+                        .interpolation(.none)
+                        .resizable()
+                        .scaledToFit()
+                        .accessibilityLabel("QR code")
+                } else if let link = part.url.flatMap(URL.init(string:)) {
+                    QRCodeView(url: link)
+                } else {
+                    Color.white
+                }
+            }
+            .padding(side * 0.04)
+            .frame(width: side, height: side)
+            .background(.white, in: RoundedRectangle(cornerRadius: side * 0.03))
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
         }
     }
 }
