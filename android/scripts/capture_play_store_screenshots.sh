@@ -50,7 +50,17 @@ start_emulator() {
         android_cli emulator start --headless "$profile"
     fi
     adb wait-for-device
-    # A freshly booted emulator sits on its lock screen, which hides the app from the test.
+    # A freshly booted emulator is still busy for a while after it reports it has started, and
+    # "System UI isn't responding" can cover the app. Wait for the boot to finish, hide such
+    # dialogs, and give System UI time to settle before the test opens the app.
+    for _ in $(seq 1 60); do
+        [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == "1" ]] && break
+        sleep 2
+    done
+    adb shell settings put global hide_error_dialogs 1
+    sleep 30
+    adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null || true
+    # It can also sit on its lock screen, which hides the app from the test.
     adb shell input keyevent KEYCODE_WAKEUP
     adb shell wm dismiss-keyguard
     adb shell settings put system screen_off_timeout 1800000
