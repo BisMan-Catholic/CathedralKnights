@@ -5,7 +5,8 @@ import type { DB } from "../src/db.js";
 import { openSqlite as openDb } from "../src/platform/node-sqlite.js";
 import { describeRepeat, expandCalendar } from "../src/feeds/calendar.js";
 import { parseNews, parseNewsEntries } from "../src/feeds/news.js";
-import { awardDisplayName, awardName, awardsFromEntry, buildSlides, latestAwards, pagePicture, pagePictures, saveAwards } from "../src/feeds/display.js";
+import { awardDisplayName, awardName, awardsFromEntry, buildSlides, latestAwards, pagePicture, pagePictures, picturePages, placeCustomSlides, saveAwards, type CustomSlide } from "../src/feeds/display.js";
+import { defaultLayout, fillLine, LayoutSchema, resolveLayout } from "../src/display-layouts.js";
 import { createApp } from "../src/app.js";
 import { initConfig } from "../src/config.js";
 
@@ -67,7 +68,8 @@ describe("pictures on website pages", () => {
     const html = `<header><img src="https://files.example.test/1/pictures/2021/7/apple-touch-icon.png?t=1"></header>
       <main><img alt="The Foxhole" src="https://files.example.test/1/pictures/2026/12/The%20Foxhole.jpeg?t=2"></main>`;
     expect(pagePicture(html, "https://example.test/events/the-foxhole")).toBe("https://files.example.test/1/pictures/2026/12/The%20Foxhole.jpeg?t=2");
-    expect(pagePicture(`<img src="/pictures/2026/12/shield-1024-2.png">`, "https://example.test/events/x")).toBeNull();
+    // An event's own picture counts, even the council's shield (the meeting's logo).
+    expect(pagePicture(`<img src="/pictures/2026/12/shield-1024-2.png">`, "https://example.test/events/x")).toBe("https://example.test/pictures/2026/12/shield-1024-2.png");
     expect(pagePicture(`<img src="/images/spacer.gif">`, "https://example.test/events/x")).toBeNull();
   });
 
@@ -87,6 +89,29 @@ describe("pictures on website pages", () => {
     expect(fetched).toHaveLength(3); // only the page not read yet
     expect(second.get("https://example.test/events/b")).toBe("https://example.test/pictures/2026/12/b.jpg");
     expect(second.get("https://example.test/events/gone")).toBeNull();
+  });
+
+  it("looks again within the hour for a page without a picture, and the next day for one with", async () => {
+    const db = openDb(":memory:");
+    let picture = "";
+    const fetched: string[] = [];
+    const fetchText = async (url: string) => {
+      fetched.push(url);
+      return url.endsWith("/movie") ? picture : `<img src="/pictures/2026/12/forge.jpg">`;
+    };
+    const pages = ["https://example.test/events/movie", "https://example.test/events/forge"];
+    await pagePictures(db, pages, fetchText, 6);
+    expect(fetched).toHaveLength(2);
+    // An officer adds the event's logo; two hours later only that page is read again.
+    picture = `<img src="/pictures/2026/12/movie.jpg">`;
+    await db.run("UPDATE display_pictures SET checked_at = checked_at - 7200");
+    const later = await pagePictures(db, pages, fetchText, 6);
+    expect(fetched.slice(2)).toEqual(["https://example.test/events/movie"]);
+    expect(later.get("https://example.test/events/movie")).toBe("https://example.test/pictures/2026/12/movie.jpg");
+    // A day on, the page with a picture is read again too, in case it changed.
+    await db.run("UPDATE display_pictures SET checked_at = checked_at - 86401");
+    await pagePictures(db, pages, fetchText, 6);
+    expect(fetched.slice(3).sort()).toEqual(pages.slice().sort());
   });
 });
 
@@ -119,6 +144,9 @@ describe("display slides", () => {
   const pictures = new Map<string, string | null>([
     ["https://example.test/news/january-2027-knight-of-the-month-announced", "https://files.example.test/pictures/2026/12/sample.jpeg"],
     ["https://example.test/events/4th-sunday-of-advent-breakfast", "https://files.example.test/pictures/2026/12/breakfast.jpeg"],
+    ["https://example.test/events/the-forge", "https://files.example.test/pictures/2026/12/forge.jpeg"],
+    ["https://example.test/events/men-s-movie-night", "https://files.example.test/pictures/2026/12/movie.jpeg"],
+    ["https://example.test/events/monthly-council-meeting", "https://files.example.test/pictures/2026/12/shield.png"],
   ]);
   const slides = buildSlides(events, latest, pictures, { timeZone: "America/Chicago", councilName: "Council", councilNumber: "0000", joinUrl: "https://app.example.test/join", now: NOW });
 
@@ -128,12 +156,89 @@ describe("display slides", () => {
 
   it("shows the next council meeting, not the officers' meeting", () => {
     const m = slides[0];
-    expect(m.type === "meeting" && m).toMatchObject({ heading: "Next Council Meeting", date: "Thursday, January 21, 2027", time: "7:00 PM" });
+    expect(m.type === "meeting" && m).toMatchObject({ heading: "Next Council Meeting", date: "Thursday, January 21, 2027", time: "7:00 PM", imageUrl: "https://files.example.test/pictures/2026/12/shield.png" });
+    // A logo uploaded on the Slides tab comes first.
+    const uploaded = buildSlides(events, [], pictures, { timeZone: "America/Chicago", councilName: "C", councilNumber: "0", joinUrl: "https://app.example.test/join", joinQrImageUrl: "https://app.example.test/api/display/uploads/joinQr?v=1", meetingLogoUrl: "https://app.example.test/api/display/uploads/meetingLogo?v=1", now: NOW });
+    expect(uploaded[0]).toMatchObject({ type: "meeting", imageUrl: "https://app.example.test/api/display/uploads/meetingLogo?v=1" });
+    expect(uploaded.at(-1)).toMatchObject({ type: "join", qrImageUrl: "https://app.example.test/api/display/uploads/joinQr?v=1", logoUrl: "https://app.example.test/api/display/uploads/meetingLogo?v=1" });
+  });
+
+  it("puts the Knights' meeting logo on the join slide, even with the meeting slide turned off", () => {
+    expect(slides.at(-1)).toMatchObject({ type: "join", logoUrl: "https://files.example.test/pictures/2026/12/shield.png" });
+    const show = { meeting: false };
+    const noMeeting = buildSlides(events, [], pictures, { timeZone: "America/Chicago", councilName: "C", councilNumber: "0", joinUrl: "https://app.example.test/join", show, now: NOW });
+    expect(noMeeting.map((s) => s.type)).not.toContain("meeting");
+    expect(noMeeting.at(-1)).toMatchObject({ type: "join", logoUrl: "https://files.example.test/pictures/2026/12/shield.png" });
+    expect(picturePages(events, [], show, NOW)).toContain("https://example.test/events/monthly-council-meeting");
+  });
+
+  it("places custom slides first, last or after a kind of slide", () => {
+    const own = (id: string, after: CustomSlide["after"]): CustomSlide => ({ id, title: id, after });
+    const placed = placeCustomSlides(slides, [own("a", "end"), own("b", "start"), own("c", "knightOfMonth"), own("d", "knightOfMonth"), own("e", "familyOfYear")]);
+    expect(placed.map((s) => (s.type === "custom" ? s.id : s.type))).toEqual([
+      "custom-b", "meeting", "award", "custom-c", "custom-d", "award", "award",
+      // No Family of the Year slide right now: it goes where that slide would be.
+      "custom-e", "weeklyGroups", "monthlyGroups", "event", "join", "custom-a",
+    ]);
+    expect(placeCustomSlides([], [own("a", "meeting")]).map((s) => s.type)).toEqual(["custom"]);
+  });
+
+  it("fills each kind of slide's standard layout with its content", () => {
+    const ctx = { council: "0000", pictureUrl: (id: number | undefined) => (id === 7 ? "https://app.example.test/api/display/pictures/7?v=1" : null), meetingLogoUrl: "https://files.example.test/pictures/2026/12/shield.png", joinUrl: "https://app.example.test/join" };
+    const meeting = resolveLayout(defaultLayout("meeting"), slides[0], ctx);
+    expect(meeting.background.style).toBe("gradient");
+    const words = meeting.parts.find((p) => p.id === "words");
+    // The meeting has no location, so its line is left out.
+    expect(words?.type === "text" && words.lines.map((l) => l.text)).toEqual(["Next Council Meeting", "Day:  Thursday, January 21, 2027", "Meeting Time:  7:00 PM"]);
+    expect(meeting.parts.find((p) => p.id === "logo")).toMatchObject({ type: "image", imageUrl: "https://files.example.test/pictures/2026/12/shield.png" });
+
+    const knight = slides.find((s) => s.type === "award" && s.kind === "knightOfMonth")!;
+    const award = resolveLayout(defaultLayout("knightOfMonth"), knight, ctx);
+    expect(award.parts.find((p) => p.id === "photo")).toMatchObject({ imageUrl: "https://files.example.test/pictures/2026/12/sample.jpeg" });
+    const awardWords = award.parts.find((p) => p.id === "words");
+    expect(awardWords?.type === "text" && awardWords.lines[0].text).toBe("Knight of the Month");
+    expect(awardWords?.type === "text" && awardWords.lines[2].color).toBe("gold");
+
+    const week = resolveLayout(defaultLayout("weeklyGroups"), slides.find((s) => s.type === "weeklyGroups")!, ctx);
+    expect(week.parts.map((p) => p.type)).toEqual(["text", "groups", "text"]);
+    expect(week.parts[2].type === "text" && week.parts[2].lines[0].text).toBe("Sponsored by: Council 0000");
+
+    const join = resolveLayout(defaultLayout("join"), slides.at(-1)!, ctx);
+    expect(join.parts.find((p) => p.type === "qr")).toMatchObject({ imageUrl: null, url: "https://app.example.test/join" });
+    // A QR code picture from the library, and a deleted one falling back to the Tap to Join page.
+    const withQr = { ...defaultLayout("join"), parts: defaultLayout("join").parts.map((p) => (p.type === "qr" ? { ...p, source: "library" as const, pictureId: 7 } : p)) };
+    expect(resolveLayout(withQr, slides.at(-1)!, ctx).parts.find((p) => p.type === "qr")).toMatchObject({ imageUrl: "https://app.example.test/api/display/pictures/7?v=1", url: null });
+    const gone = { ...withQr, parts: withQr.parts.map((p) => (p.type === "qr" ? { ...p, pictureId: 8 } : p)) };
+    expect(resolveLayout(gone, slides.at(-1)!, ctx).parts.find((p) => p.type === "qr")).toMatchObject({ imageUrl: null, url: "https://app.example.test/join" });
+  });
+
+  it("draws custom slides from their own parts", () => {
+    const ctx = { council: "0000", pictureUrl: () => null, meetingLogoUrl: null, joinUrl: "https://app.example.test/join" };
+    const slide = { type: "custom" as const, id: "custom-1", title: "Fish fry" };
+    const layout = {
+      background: { style: "picture" as const, pictureId: 3 },
+      parts: [
+        { id: "t", type: "text" as const, x: 10, y: 10, w: 80, h: 20, align: "center" as const, valign: "top" as const, lines: [{ text: "Fish fry, Council {council}", size: 4, color: "gold" as const }, { text: "{heading}", size: 2, color: "white" as const }] },
+        { id: "hid", type: "text" as const, x: 0, y: 0, w: 10, h: 10, hidden: true, align: "left" as const, valign: "top" as const, lines: [{ text: "Hidden", size: 2, color: "white" as const }] },
+        { id: "q", type: "qr" as const, x: 70, y: 50, w: 20, h: 40, source: "link" as const, url: "https://example.test/fish" },
+        { id: "g", type: "groups" as const, x: 0, y: 0, w: 10, h: 10 },
+      ],
+    };
+    const r = resolveLayout(layout, slide, ctx);
+    // The deleted background picture falls back to navy; hidden parts and group boxes off a group slide are left out.
+    expect(r.background).toEqual({ style: "navy", imageUrl: null });
+    expect(r.parts.map((p) => p.id)).toEqual(["t", "q"]);
+    expect(r.parts[0].type === "text" && r.parts[0].lines.map((l) => l.text)).toEqual(["Fish fry, Council 0000"]);
+    expect(r.parts[1]).toMatchObject({ url: "https://example.test/fish" });
+    expect(fillLine("Day: {date}", {})).toBeNull();
+    expect(fillLine("Plain words", {})).toBe("Plain words");
+    expect(LayoutSchema.safeParse({ background: { style: "navy" }, parts: [{ id: "x", type: "text", x: 0, y: 0, w: 0, h: 10, align: "left", valign: "top", lines: [] }] }).success).toBe(false);
   });
 
   it("uses the full-size picture from the post's page, else the feed's", () => {
     const knight = slides.find((s) => s.type === "award" && s.kind === "knightOfMonth");
-    expect(knight).toMatchObject({ heading: "Knight of the Month", period: "January 2027", displayName: "Knight Sample Person", imageUrl: "https://files.example.test/pictures/2026/12/sample.jpeg" });
+    expect(knight).toMatchObject({ heading: "Knight of the Month", period: "January 2027", displayName: "Knight Sample Person", imageUrl: "https://files.example.test/pictures/2026/12/sample.jpeg",
+      text: "Brother Knight Sample Person has been chosen as the January Knight of the Month!" });
     const family = slides.find((s) => s.type === "award" && s.kind === "familyOfMonth");
     expect(family).toMatchObject({ imageUrl: "https://example.test/thumb/pictures-news/2026/12/sample%20family.png" });
     const year = slides.find((s) => s.type === "award" && s.kind === "knightOfYear");
@@ -143,23 +248,34 @@ describe("display slides", () => {
   it("lays out this week's groups by day from Monday", () => {
     const w = slides.find((s) => s.type === "weeklyGroups");
     expect(w?.type === "weeklyGroups" && w.days).toEqual([
-      { weekday: "Monday", items: [{ title: "The Forge", time: "7:00 PM", location: "" }] },
-      { weekday: "Wednesday", items: [{ title: "Reasonable Faith", time: "6:00 PM", location: "" }, { title: "Dads in Prayer", time: "8:30 PM", location: "" }] },
-      { weekday: "Saturday", items: [{ title: "The Foxhole", time: "6:30 AM", location: "Basement Room #3" }] },
+      { weekday: "Monday", items: [{ title: "The Forge", time: "7:00 PM", location: "", imageUrl: "https://files.example.test/pictures/2026/12/forge.jpeg" }] },
+      { weekday: "Wednesday", items: [{ title: "Reasonable Faith", time: "6:00 PM", location: "", imageUrl: null }, { title: "Dads in Prayer", time: "8:30 PM", location: "", imageUrl: null }] },
+      { weekday: "Saturday", items: [{ title: "The Foxhole", time: "6:30 AM", location: "Basement Room #3", imageUrl: null }] },
     ]);
   });
 
   it("lists monthly gatherings with when they happen", () => {
     const m = slides.find((s) => s.type === "monthlyGroups");
-    expect(m?.type === "monthlyGroups" && m.items.map((i) => [i.title, i.when, i.time])).toEqual([
-      ["1st Wed. Votive Mass for St. Joseph", "1st Wednesday of the month", "6:45 AM"],
-      ["Men's Movie Night", "4th Sunday of the month", "7:30 PM"],
+    expect(m?.type === "monthlyGroups" && m.items.map((i) => [i.title, i.when, i.time, i.imageUrl])).toEqual([
+      ["1st Wed. Votive Mass for St. Joseph", "1st Wednesday of the month", "6:45 AM", null],
+      ["Men's Movie Night", "4th Sunday of the month", "7:30 PM", "https://files.example.test/pictures/2026/12/movie.jpeg"],
     ]);
   });
 
   it("gives one-time events their picture and a short description", () => {
     const e = slides.find((s) => s.type === "event");
     expect(e).toMatchObject({ title: "4th Sunday of Advent Breakfast", date: "Sunday, December 20, 2026", time: "6:00 AM", imageUrl: "https://files.example.test/pictures/2026/12/breakfast.jpeg", summary: "Help serve breakfast after every Mass. Sign up to volunteer." });
+  });
+
+  it("asks for each group's, the meeting's and each event's page once", () => {
+    const pages = picturePages(events, latest, {}, NOW);
+    expect(pages).toContain("https://example.test/events/monthly-council-meeting");
+    expect(pages).toContain("https://example.test/events/the-forge");
+    expect(pages).toContain("https://example.test/events/men-s-movie-night");
+    expect(pages).toContain("https://example.test/events/4th-sunday-of-advent-breakfast");
+    expect(pages).not.toContain("https://example.test/events/monthly-officer-meeting");
+    expect(new Set(pages).size).toBe(pages.length);
+    expect(picturePages(events, latest, { weeklyGroups: false }, NOW)).not.toContain("https://example.test/events/the-forge");
   });
 
   it("drops a month award once its month is long past", () => {

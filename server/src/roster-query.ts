@@ -8,50 +8,51 @@ export interface RosterFilters {
   name: string;
   degree: string;
   type: string;
+  class: string;
   since: string;
   paid: string;
   recurring: string;
   balance: string;
+  wallet: string;
   sort: number;
   dir: "asc" | "desc";
   page: number;
   size: number;
 }
 
+/**
+ * Whether a member's card is in Apple Wallet (a device registered it, and Apple tells the server when it's removed) or
+ * in Google Wallet (he started Add to Google Wallet; Google doesn't say whether he finished).
+ */
+const IN_APPLE = `EXISTS (SELECT 1 FROM passes wp JOIN pass_registrations wr ON wr.serial = wp.serial WHERE wp.member_number = members.member_number)`;
+const IN_GOOGLE = `EXISTS (SELECT 1 FROM passes wp WHERE wp.member_number = members.member_number AND wp.google_saved = 1)`;
+
 const SORT_COLUMNS = [
   "CAST(member_number AS INTEGER)",
   "lower(last_name || ' ' || first_name || ' ' || middle_initial || ' ' || suffix)",
   "degree",
-  `trim(
-    CASE
-      WHEN member_type IN ('A', 'D') THEN 'Associate'
-      WHEN member_type = 'I' THEN 'Insurance'
-      WHEN member_type IS NULL OR member_type = '' THEN ''
-      ELSE member_type
-    END ||
-    CASE
-      WHEN member_class IS NULL OR member_class = '' THEN ''
-      WHEN member_type IS NULL OR member_type = '' THEN
-        CASE
-          WHEN member_class = 'H' THEN 'Honorary'
-          WHEN member_class = 'L' THEN 'Honorary Life'
-          ELSE member_class
-        END
-      ELSE
-        CASE
-          WHEN member_class = 'H' THEN ', Honorary'
-          WHEN member_class = 'L' THEN ', Honorary Life'
-          ELSE ', ' || member_class
-        END
-    END
-  )`,
+  `CASE
+    WHEN member_type IN ('A', 'D') THEN 'Associate'
+    WHEN member_type = 'I' THEN 'Insurance'
+    WHEN member_type IS NULL THEN ''
+    ELSE member_type
+  END`,
+  `CASE
+    WHEN member_class = 'H' THEN 'Honorary'
+    WHEN member_class = 'L' THEN 'Honorary Life'
+    WHEN member_class IS NULL THEN ''
+    ELSE member_class
+  END`,
   "NULLIF(substr(first_degree_date, 1, 4), '')",
   "CASE WHEN guest = 1 THEN NULL ELSE dues_paid_through END",
   "recurring_dues",
   "dues_assessment_balance",
+  `CASE WHEN ${IN_APPLE} AND ${IN_GOOGLE} THEN 'Apple and Google' WHEN ${IN_APPLE} THEN 'Apple' WHEN ${IN_GOOGLE} THEN 'Google' ELSE '' END`,
 ] as const;
 
-const TYPE_CLASS = SORT_COLUMNS[3];
+/** The Type and Class columns, named as the roster shows them (an A or D member is Associate, H is Honorary). */
+const TYPE_NAME = SORT_COLUMNS[3];
+const CLASS_NAME = SORT_COLUMNS[4];
 
 export function rosterFilters(params: Record<string, string | undefined>): RosterFilters {
   const integer = (value: string | undefined, fallback: number) => {
@@ -68,16 +69,18 @@ export function rosterFilters(params: Record<string, string | undefined>): Roste
     name: (params.name ?? "").trim().slice(0, 100),
     degree: params.degree ?? "",
     type: params.type ?? "",
+    class: params.class ?? "",
     since: (params.since ?? "").trim().slice(0, 30),
     paid: params.paid ?? "",
     recurring: params.recurring ?? "",
     balance: params.balance ?? "",
+    wallet: params.wallet ?? "",
     sort: Number.isInteger(sort) && sort >= 0 && sort < SORT_COLUMNS.length ? sort : 1,
     dir: params.dir === "desc" ? "desc" : "asc",
     page: integer(params.page, 1),
     size: Number.isSafeInteger(Number(params.size)) && Number(params.size) >= 1 && Number(params.size) <= 100
       ? Number(params.size)
-      : 25,
+      : 10,
   };
 }
 
@@ -137,7 +140,7 @@ export function rosterWhere(filters: RosterFilters): { sql: string; args: SqlArg
     conditions.push(`instr(lower(
       member_number || ' ' || first_name || ' ' || middle_initial || ' ' ||
       last_name || ' ' || suffix || ' ' || clergy_status || ' ' ||
-      council_number || ' ' || degree || ' ' || ${TYPE_CLASS} || ' ' ||
+      council_number || ' ' || degree || ' ' || ${TYPE_NAME} || ' ' || ${CLASS_NAME} || ' ' ||
       first_degree_date || ' ' || dues_paid_through || ' ' ||
       recurring_dues ||
       CASE WHEN recurring_dues = 1 THEN ' Yes' ELSE '' END || ' ' ||
@@ -175,8 +178,13 @@ export function rosterWhere(filters: RosterFilters): { sql: string; args: SqlArg
   }
 
   if (filters.type) {
-    conditions.push(`${TYPE_CLASS} = ?`);
+    conditions.push(`${TYPE_NAME} = ?`);
     args.push(filters.type === "(none)" ? "" : filters.type);
+  }
+
+  if (filters.class) {
+    conditions.push(`${CLASS_NAME} = ?`);
+    args.push(filters.class === "(none)" ? "" : filters.class);
   }
 
   if (filters.since) {
@@ -208,29 +216,45 @@ export function rosterWhere(filters: RosterFilters): { sql: string; args: SqlArg
     conditions.push("dues_assessment_balance IS NULL");
   }
 
+  switch (filters.wallet) {
+    case "apple":
+      conditions.push(IN_APPLE);
+      break;
+    case "google":
+      conditions.push(IN_GOOGLE);
+      break;
+    case "both":
+      conditions.push(`${IN_APPLE} AND ${IN_GOOGLE}`);
+      break;
+    case "either":
+      conditions.push(`(${IN_APPLE} OR ${IN_GOOGLE})`);
+      break;
+    case "none":
+      conditions.push(`NOT ${IN_APPLE} AND NOT ${IN_GOOGLE}`);
+      break;
+  }
+
   return { sql: conditions.join(" AND "), args };
 }
 
 export interface RosterOptions {
   activeMembers: number;
   guests: number;
-  typeClasses: string[];
+  types: string[];
+  classes: string[];
   paidYears: number[];
 }
 
 export async function queryRosterOptions(db: DB): Promise<RosterOptions> {
-  const [counts, types, years] = await Promise.all([
+  const [counts, types, classes, years] = await Promise.all([
     db.get<{ activeMembers: number; guests: number }>(
       `SELECT
          SUM(CASE WHEN active = 1 AND guest = 0 THEN 1 ELSE 0 END) AS activeMembers,
          SUM(CASE WHEN active = 1 AND guest = 1 THEN 1 ELSE 0 END) AS guests
        FROM members`,
     ),
-    db.all<{ typeClass: string }>(
-      `SELECT DISTINCT ${TYPE_CLASS} AS typeClass
-       FROM members
-       ORDER BY typeClass`,
-    ),
+    db.all<{ value: string }>(`SELECT DISTINCT ${TYPE_NAME} AS value FROM members ORDER BY value`),
+    db.all<{ value: string }>(`SELECT DISTINCT ${CLASS_NAME} AS value FROM members ORDER BY value`),
     db.all<{ year: number }>(
       `SELECT DISTINCT dues_paid_through AS year
        FROM members
@@ -242,13 +266,22 @@ export async function queryRosterOptions(db: DB): Promise<RosterOptions> {
   return {
     activeMembers: Number(counts?.activeMembers ?? 0),
     guests: Number(counts?.guests ?? 0),
-    typeClasses: types.map((row) => row.typeClass ?? ""),
+    types: types.map((row) => row.value ?? ""),
+    classes: classes.map((row) => row.value ?? ""),
     paidYears: years.map((row) => Number(row.year)),
   };
 }
 
+/** Where a member's card is: Apple Wallet, Google Wallet (started), both or neither. */
+export interface WalletUse {
+  apple: boolean;
+  google: boolean;
+}
+
 export interface RosterPage {
   members: Member[];
+  /** By member number, for the members on this page. */
+  wallets: Map<string, WalletUse>;
   total: number;
   page: number;
   size: number;
@@ -278,8 +311,8 @@ export async function queryRoster(db: DB, filters: RosterFilters): Promise<Roste
   const page = Math.min(filters.page, pages);
   const offset = (page - 1) * filters.size;
   const orderBy = rosterOrderBy(filters);
-  const rows = await db.all(
-    `SELECT * FROM members
+  const rows = await db.all<Record<string, unknown>>(
+    `SELECT *, ${IN_APPLE} AS wallet_apple, ${IN_GOOGLE} AS wallet_google FROM members
      WHERE ${where.sql}
      ORDER BY ${orderBy},
        last_name ASC, first_name ASC, member_number ASC
@@ -289,7 +322,8 @@ export async function queryRoster(db: DB, filters: RosterFilters): Promise<Roste
     offset,
   );
 
-  return { members: rows.map(memberFromDbRow), total, page, size: filters.size, pages };
+  const wallets = new Map(rows.map((r) => [String(r.member_number), { apple: Number(r.wallet_apple) === 1, google: Number(r.wallet_google) === 1 }]));
+  return { members: rows.map(memberFromDbRow), wallets, total, page, size: filters.size, pages };
 }
 
 export async function listFilteredRoster(db: DB, filters: RosterFilters): Promise<Member[]> {

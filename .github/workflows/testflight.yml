@@ -35,8 +35,6 @@ jobs:
 
   screenshots:
     needs: testflight
-    # There are no Apple TV screenshots, so an Apple TV-only run skips them.
-    if: inputs.only != 'tvOS'
     uses: ./.github/workflows/screenshots.yml
     with:
       version: ${{ needs.testflight.outputs.version }}

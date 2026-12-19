@@ -13,7 +13,7 @@ follow [Semantic Versioning](https://semver.org/).
 - The slides come from what officers already post on [cathedralknights.church](https://cathedralknights.church): calendar events, and news posts titled like "January 2027 Knight of the Month announced" or "2026 Knight of the Year announced", with the post's photo
 - On the Apple TV, each slide stays up for about 12 seconds and new slides arrive every 15 minutes. The last slides stay up if the internet drops, the screen doesn't go to sleep, left and right on the remote move between slides, and Play/Pause holds one
 
-## [1.4.0] - Unreleased
+## [1.4.0] - 2026-12-19
 
 ### Added
 - **iMessage sticker pack**: Open Cathedral Knights from the app drawer in any Messages conversation to send stickers.

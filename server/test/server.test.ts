@@ -505,10 +505,15 @@ describe("API + Wallet", () => {
     expect(manifest.headers.get("content-type")).toBe("application/manifest+json");
     const m = await manifest.json();
     expect(m).toMatchObject({ short_name: "Officers", start_url: "/admin", display: "standalone" });
-    expect(m.icons.map((i: { src: string }) => i.src)).toEqual(["/icon-192.png", "/icon-512.png"]);
+    // Icon URLs carry a fingerprint of the file, so a new icon reaches devices that cached the old one.
+    expect(m.icons.map((i: { src: string }) => i.src)).toEqual([expect.stringMatching(/^\/icon-192\.png\?v=\w+$/), expect.stringMatching(/^\/icon-512\.png\?v=\w+$/)]);
     // Every page points at the icons; the dashboard's sign-in page also links the manifest.
     const signIn = await (await app.request("/admin/sign-in")).text();
-    expect(signIn).toContain('rel="apple-touch-icon" href="/apple-touch-icon.png"');
+    expect(signIn).toMatch(/rel="apple-touch-icon" href="\/apple-touch-icon\.png\?v=\w+"/);
+    expect(signIn).toMatch(/<img class="logo" src="\/logo\.svg\?v=\w+"/);
+    // The fingerprinted URL still serves the file.
+    const logoSrc = signIn.match(/src="(\/logo\.svg\?v=\w+)"/)![1];
+    expect((await app.request(logoSrc)).headers.get("content-type")).toBe("image/svg+xml");
     expect(signIn).toContain('rel="manifest" href="/manifest.webmanifest"');
     expect(signIn).toContain('name="apple-mobile-web-app-title" content="Officers"');
   });
@@ -570,7 +575,13 @@ describe("API + Wallet", () => {
     expect(roster).toContain("Insurance");
     expect(roster).toContain("Honorary");
     expect(roster).toContain('id="q"');
-    expect(roster).toContain('<a class="sort" href="/admin/roster?sort=0&amp;dir=asc&amp;page=1&amp;size=25">Number</a>');
+    expect(roster).toContain('<a class="sort" href="/admin/roster?sort=0&amp;dir=asc&amp;page=1&amp;size=10">Number</a>');
+    expect(roster).toContain('<a class="sort" href="/admin/roster?sort=3&amp;dir=asc&amp;page=1&amp;size=10">Type</a>');
+    expect(roster).toContain('<a class="sort" href="/admin/roster?sort=4&amp;dir=asc&amp;page=1&amp;size=10">Class</a>');
+    expect(roster).toContain('name="class" data-col="4"');
+    expect(roster).toContain('<a class="sort" href="/admin/roster?sort=9&amp;dir=asc&amp;page=1&amp;size=10">Wallet</a>');
+    expect(roster).toContain('name="wallet" data-col="9"');
+    expect(roster).toContain('<option value="10" selected>10</option>');
     expect(roster).toContain('aria-label="Filter by degree"');
     expect(roster).toContain('<option value="Insurance">Insurance</option>');
     // Every tab uses the whole width of the screen; the other tabs set their cards side by side in a grid.
@@ -1196,6 +1207,46 @@ describe("API + Wallet", () => {
       expect(await (await app.request("/admin", { headers: { cookie } })).text()).not.toContain("Honorary Life member");
     });
 
+    it("lets an admin choose which tabs an officer can open", async () => {
+      const { cookie: admin } = await officer();
+      const sam = await secondOfficer(admin);
+      // Every tab to start with, and every box ticked on the Officers tab.
+      expect(await (await app.request("/admin", { headers: { cookie: sam } })).text()).toContain('href="/admin/roster"');
+      const officersPage = await (await app.request("/admin/officers", { headers: { cookie: admin } })).text();
+      expect(officersPage).toContain("Tabs they can open");
+      expect(officersPage).toContain('name="tab" value="slides" checked');
+
+      const setTabs = (body: string) =>
+        app.request("/admin/officers/sam/permissions", { method: "POST", headers: { cookie: admin, "content-type": "application/x-www-form-urlencoded" }, body });
+      const said = await setTabs("tabs_shown=1&tab=messages&tab=slides");
+      expect(decodeURIComponent(said.headers.get("location")!)).toContain("They can't open Overview, Roster, Settings.");
+      expect(await db.get("SELECT hidden_tabs FROM officers WHERE username = 'sam'")).toEqual({ hidden_tabs: "overview,roster,settings" });
+
+      // The dashboard opens on a tab they have, and the others leave the menu and refuse them.
+      const home = await app.request("/admin", { headers: { cookie: sam } });
+      expect(home.status).toBe(303);
+      expect(home.headers.get("location")).toBe("/admin/messages");
+      const messages = await (await app.request("/admin/messages", { headers: { cookie: sam } })).text();
+      expect(messages).not.toContain('href="/admin/roster"');
+      expect(messages).toContain('href="/admin/slides"');
+      expect(messages).toContain('href="/admin/account"');
+      expect((await app.request("/admin/roster", { headers: { cookie: sam } })).status).toBe(403);
+      expect((await app.request("/admin/roster.csv", { headers: { cookie: sam } })).status).toBe(403);
+      expect((await app.request("/admin/settings", { headers: { cookie: sam } })).status).toBe(403);
+      expect((await post("/admin/roster/new", sam, { member_number: "1000099", first_name: "New", last_name: "Knight", degree: "1", dues_paid_through: "2026" })).status).toBe(403);
+      expect((await app.request("/admin/slides", { headers: { cookie: sam } })).status).toBe(200);
+      expect((await app.request("/admin/account", { headers: { cookie: sam } })).status).toBe(200);
+
+      // Saving other permissions without the tab boxes keeps their tabs; an admin opens every tab.
+      await post("/admin/officers/sam/permissions", admin, { import: "1" });
+      expect(await db.get("SELECT hidden_tabs FROM officers WHERE username = 'sam'")).toEqual({ hidden_tabs: "overview,roster,settings" });
+      await post("/admin/officers/sam/permissions", admin, { admin: "1" });
+      expect((await app.request("/admin/roster", { headers: { cookie: sam } })).status).toBe(200);
+      await post("/admin/officers/sam/permissions", admin, { tabs_shown: "1", tab: "overview" });
+      expect((await app.request("/admin", { headers: { cookie: sam } })).status).toBe(200);
+      expect((await app.request("/admin/slides", { headers: { cookie: sam } })).status).toBe(403);
+    });
+
     it("lets an admin make an officer read only: they see everything but can change nothing", async () => {
       const { cookie: admin } = await officer();
       const sam = await secondOfficer(admin);
@@ -1536,6 +1587,13 @@ describe("API + Wallet", () => {
       expect(check).toContain("Council 2222");
       expect(check).not.toContain("Dues paid");
 
+      // His member page shows the Assembly card he can still add next to the Council card he has.
+      const assemblyRows = await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM passes WHERE member_number = '1000002' AND kind = 'assembly'");
+      const memberPage = await (await app.request("/admin/roster/1000002", { headers: { cookie } })).text();
+      expect(memberPage).toContain("Council card");
+      expect(assemblyRows?.n).toBe(0);
+      expect(memberPage).toMatch(/Assembly card \(4th degree\)<\/td><td class="muted">Not added yet/);
+
       // The Overview counts members only.
       const overview = await (await app.request("/admin", { headers: { cookie } })).text();
       expect(overview).toMatch(/<strong>1<\/strong><div class="muted">active members<\/div>/);
@@ -1736,8 +1794,12 @@ describe("API + Wallet", () => {
       const page = await (await app.request("/admin/slides", { headers: { cookie: admin } })).text();
       expect(page).toContain('href="/admin/slides" aria-current="page"');
       expect(page).toContain('id="player"');
+      expect(page).toContain('id="slides-data"');
       expect(page).toContain("Next Council Meeting");
-      expect(page).toContain('name="show" value="join" checked');
+      expect(page).toContain('href="/admin/slides?view=edit"');
+      const edit = await (await app.request("/admin/slides?view=edit", { headers: { cookie: admin } })).text();
+      expect(edit).toContain('name="show" value="join" checked');
+      expect(edit).toContain('id="editor-data"');
 
       const save = (cookie: string, body: string) =>
         app.request("/admin/slides", { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body });
@@ -1751,15 +1813,109 @@ describe("API + Wallet", () => {
       const feed = await (await app.request("/api/display")).json();
       expect(feed.slideSeconds).toBe(20);
       expect([...new Set(feed.slides.map((s: { type: string }) => s.type))]).toEqual(["meeting", "weeklyGroups"]);
+      // Every slide carries its filled-in layout for the TV.
+      expect(feed.slides[0].layout.parts.find((p: { id: string }) => p.id === "words").lines[0].text).toBe("Next Council Meeting");
       const after = await (await app.request("/admin/slides", { headers: { cookie: sam } })).text();
       expect(after).toContain("Turned off: Knight of the Month");
-      expect(after).not.toContain('name="show" value="join" checked');
+      await save(admin, "slide_seconds=20&show=meeting&show=weeklyGroups&show=join");
 
-      // A read-only officer sees the tab but can't save.
+      // The preview's QR codes, only for web addresses and only for signed-in officers.
+      const qr = await app.request(`/admin/slides/qr.svg?url=${encodeURIComponent("https://app.example.test/join")}`, { headers: { cookie: admin } });
+      expect(qr.headers.get("content-type")).toBe("image/svg+xml");
+      expect(await qr.text()).toMatch(/^<svg [^>]*viewBox="0 0 \d+ \d+"[^>]*><rect [^>]*\/><path d="M/);
+      expect((await app.request("/admin/slides/qr.svg?url=javascript:alert(1)", { headers: { cookie: admin } })).status).toBe(400);
+      expect((await app.request("/admin/slides/qr.svg?url=https://example.test")).status).toBe(303);
+
+      // Pictures: several at once, PNG or JPEG only, optionally each as a slide.
+      const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+      const upload = (cookie: string, files: [Uint8Array, string][], asSlide = false) => {
+        const fd = new FormData();
+        for (const [bytes, name] of files) fd.append("file", new File([bytes], name, { type: "image/png" }));
+        if (asSlide) fd.append("as_slide", "1");
+        return app.request("/admin/slides/pictures", { method: "POST", headers: { cookie }, body: fd });
+      };
+      const svg = new TextEncoder().encode("<svg onload=alert(1)>");
+      expect(decodeURIComponent((await upload(admin, [[svg, "x.svg"]])).headers.get("location")!)).toContain("not a PNG or JPEG");
+      const added = decodeURIComponent((await upload(admin, [[png, "QR code.png"], [svg, "bad.svg"]])).headers.get("location")!);
+      expect(added).toContain("Added QR code.");
+      expect(added).toContain("Skipped bad.svg (not a PNG or JPEG)");
+      const library = await (await app.request("/admin/slides?view=pictures", { headers: { cookie: admin } })).text();
+      expect(library).toContain("QR code");
+      expect(library).toContain("Not on a slide");
+      const qrId = Number(library.match(/\/api\/display\/pictures\/(\d+)/)![1]);
+      const served = await app.request(`/api/display/pictures/${qrId}`);
+      expect(served.headers.get("content-type")).toBe("image/png");
+      expect(new Uint8Array(await served.arrayBuffer())).toEqual(png);
+      expect((await app.request("/api/display/pictures/999")).status).toBe(404);
+
+      // The editor saves a kind of slide's layout: the join slide's QR code from the library.
+      const layoutPost = (cookie: string, key: string, fields: Record<string, string>) =>
+        app.request(`/admin/slides/edit/${key}`, { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() });
+      const join = {
+        background: { style: "navy" },
+        parts: [
+          { id: "words", type: "text", x: 6, y: 42, w: 48, h: 50, align: "left", valign: "top", lines: [{ text: "Join Council {council}!", size: 4.4, color: "gold" }] },
+          { id: "qr", type: "qr", x: 60, y: 6, w: 34, h: 74, source: "library", pictureId: qrId },
+        ],
+      };
+      expect(decodeURIComponent((await layoutPost(admin, "join", { layout: "{nope" })).headers.get("location")!)).toContain("Couldn't read that layout");
+      expect(decodeURIComponent((await layoutPost(admin, "join", { layout: JSON.stringify({ background: { style: "navy" }, parts: [{ id: "x", type: "text", x: 0, y: 0, w: 500, h: 10, align: "left", valign: "top", lines: [] }] }) })).headers.get("location")!)).toContain("Couldn't save that layout");
+      expect(decodeURIComponent((await layoutPost(admin, "join", { layout: JSON.stringify(join) })).headers.get("location")!)).toContain("Saved the Calling all Cathedral Men! layout");
+      let joinSlide = (await (await app.request("/api/display")).json()).slides.at(-1);
+      expect(joinSlide.type).toBe("join");
+      expect(joinSlide.layout.parts[0].lines[0].text).toMatch(/^Join Council \d+!$/);
+      expect(joinSlide.layout.parts[1].imageUrl).toMatch(new RegExp(`/api/display/pictures/${qrId}\\?v=\\d+$`));
+      expect(await (await app.request("/admin/slides?view=pictures", { headers: { cookie: admin } })).text()).toContain("On Calling all Cathedral Men!");
+      // Reset brings back the standard layout, which makes its own QR code.
+      await post("/admin/slides/edit/join/reset", admin);
+      joinSlide = (await (await app.request("/api/display")).json()).slides.at(-1);
+      expect(joinSlide.layout.parts.find((p: { type: string }) => p.type === "qr")).toMatchObject({ imageUrl: null, url: "https://app.example.test/join" });
+
+      // A custom slide: made turned off, then saved with its own parts, placed first and shown.
+      const made = decodeURIComponent((await post("/admin/slides/custom", admin)).headers.get("location")!);
+      const customId = Number(made.match(/slide=custom-(\d+)/)![1]);
+      expect((await (await app.request("/api/display")).json()).slides.map((s: { type: string }) => s.type)).not.toContain("custom");
+      const fish = { background: { style: "gradient" }, parts: [{ id: "t", type: "text", x: 10, y: 10, w: 80, h: 30, align: "center", valign: "center", lines: [{ text: "Fish fry Friday", size: 5, color: "gold" }] }] };
+      expect(decodeURIComponent((await layoutPost(admin, `custom-${customId}`, { layout: JSON.stringify(fish), title: "Fish fry", after: "start", shown: "1" })).headers.get("location")!)).toContain("Saved Fish fry");
+      const first = (await (await app.request("/api/display")).json()).slides[0];
+      expect(first).toMatchObject({ type: "custom", id: `custom-${customId}`, title: "Fish fry" });
+      expect(first.layout.parts[0].lines[0].text).toBe("Fish fry Friday");
+      expect(await (await app.request(`/admin/slides?view=edit&slide=custom-${customId}`, { headers: { cookie: admin } })).text()).toContain('value="Fish fry"');
+      await post(`/admin/slides/custom/${customId}/delete`, admin);
+      expect((await (await app.request("/api/display")).json()).slides.map((s: { type: string }) => s.type)).not.toContain("custom");
+
+      // A picture uploaded as a slide of its own; deleting the picture leaves the slide empty, not broken.
+      await upload(admin, [[png, "Flyer.png"]], true);
+      const flyer = (await (await app.request("/api/display")).json()).slides.find((s: { type: string }) => s.type === "custom");
+      expect(flyer.title).toBe("Flyer");
+      const flyerId = Number(flyer.layout.parts[0].imageUrl.match(/pictures\/(\d+)/)[1]);
+      await post(`/admin/slides/pictures/${flyerId}/delete`, admin);
+      expect((await app.request(`/api/display/pictures/${flyerId}`)).status).toBe(404);
+      expect((await (await app.request("/api/display")).json()).slides.find((s: { type: string }) => s.type === "custom").layout.parts).toEqual([]);
+
+      // A read-only officer sees the tab but can't change it.
       await post("/admin/officers/sam/permissions", admin, { readonly: "1" });
-      expect((await app.request("/admin/slides", { headers: { cookie: sam } })).status).toBe(200);
+      expect((await app.request("/admin/slides?view=edit", { headers: { cookie: sam } })).status).toBe(200);
       expect((await save(sam, "slide_seconds=30&show=join")).status).toBe(403);
+      expect((await upload(sam, [[png, "x.png"]])).status).toBe(403);
+      expect((await layoutPost(sam, "join", { layout: JSON.stringify(join) })).status).toBe(403);
+      expect((await post("/admin/slides/custom", sam)).status).toBe(403);
       expect((await (await app.request("/api/display")).json()).slideSeconds).toBe(20);
+    });
+
+    it("moves pictures uploaded before the library into it, once", async () => {
+      const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 9]).toString("base64");
+      await db.run("INSERT INTO display_uploads (kind, content_type, data, updated_at) VALUES ('joinQr', 'image/png', ?, 1), ('meetingLogo', 'image/png', ?, 1)", png, png);
+      await db.run("INSERT INTO display_picture_slides (title, content_type, data, shown, after, created_at, updated_at) VALUES ('Old flyer', 'image/png', ?, 1, 'start', 1, 1)", png);
+      const feed = await (await app.request("/api/display")).json();
+      expect(feed.slides[0]).toMatchObject({ type: "custom", title: "Old flyer" });
+      const join = feed.slides.find((s: { type: string }) => s.type === "join");
+      expect(join.layout.parts.find((p: { type: string }) => p.type === "qr").imageUrl).toMatch(/\/api\/display\/pictures\/\d+/);
+      expect(join.layout.parts.find((p: { id: string }) => p.id === "logo").imageUrl).toMatch(/\/api\/display\/pictures\/\d+/);
+      expect((await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM display_library"))!.n).toBe(3);
+      expect((await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM display_uploads"))!.n).toBe(0);
+      await app.request("/api/display");
+      expect((await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM display_library"))!.n).toBe(3);
     });
   });
 

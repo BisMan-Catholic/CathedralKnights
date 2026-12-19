@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS officers (
   can_backups           INTEGER NOT NULL DEFAULT 0, -- 1 if they may see, download and restore roster backups
   is_admin              INTEGER NOT NULL DEFAULT 0, -- 1 if they have every permission, like the shared login
   read_only             INTEGER NOT NULL DEFAULT 0, -- 1 if they may see everything but change nothing
+  hidden_tabs           TEXT NOT NULL DEFAULT '',   -- tabs they can't open, comma-separated (empty: every tab)
   created_at            INTEGER NOT NULL,
   updated_at            INTEGER NOT NULL
 );
@@ -135,6 +136,7 @@ CREATE TABLE IF NOT EXISTS pass_registrations (
   created_at   INTEGER NOT NULL,
   PRIMARY KEY (device_id, pass_type, serial)
 );
+CREATE INDEX IF NOT EXISTS pass_registrations_serial ON pass_registrations (serial);
 
 -- Phones running the app that accept push notifications.
 -- platform 'ios' = APNs device token, 'android' = Firebase Cloud Messaging registration token.
@@ -240,10 +242,52 @@ CREATE TABLE IF NOT EXISTS display_awards (
   text_image_url      TEXT,
   featured_image_url  TEXT,
   updated_at          INTEGER NOT NULL,
+  -- The post's text, shown on the slide under the photo.
+  text                TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (kind, period)
 );
 
--- Apple TV display: the main picture on a website page (an event or a news post), looked at again after a day or week.
+-- Apple TV display: pictures uploaded before the picture library (the join slide's QR code, the meeting slide's logo); moved into display_library.
+CREATE TABLE IF NOT EXISTS display_uploads (
+  kind          TEXT PRIMARY KEY,
+  content_type  TEXT NOT NULL,
+  data          TEXT NOT NULL,
+  updated_at    INTEGER NOT NULL
+);
+
+-- Apple TV display: picture slides from before the picture library; moved into display_library and display_custom_slides.
+CREATE TABLE IF NOT EXISTS display_picture_slides (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  title         TEXT NOT NULL,
+  content_type  TEXT NOT NULL,
+  data          TEXT NOT NULL,
+  shown         INTEGER NOT NULL DEFAULT 1,
+  after         TEXT NOT NULL DEFAULT 'end',
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL
+);
+
+-- Apple TV display: the Slides tab's picture library (as base64), which the slide editor picks from.
+CREATE TABLE IF NOT EXISTS display_library (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  title         TEXT NOT NULL,
+  content_type  TEXT NOT NULL,
+  data          TEXT NOT NULL,
+  created_at    INTEGER NOT NULL
+);
+
+-- Apple TV display: custom slides made in the Slides tab's editor, each with its layout as JSON.
+CREATE TABLE IF NOT EXISTS display_custom_slides (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  title       TEXT NOT NULL,
+  shown       INTEGER NOT NULL DEFAULT 1,
+  after       TEXT NOT NULL DEFAULT 'end',
+  layout      TEXT NOT NULL,
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
+);
+
+-- Apple TV display: the main picture on a website page (an event or a news post), looked at again after an hour (none yet) or a day.
 CREATE TABLE IF NOT EXISTS display_pictures (
   page_url    TEXT PRIMARY KEY,
   image_url   TEXT,
@@ -274,8 +318,10 @@ export const MIGRATIONS: [table: string, column: string, definition: string][] =
   ["members", "guest", "INTEGER NOT NULL DEFAULT 0"],
   ["officers", "is_admin", "INTEGER NOT NULL DEFAULT 0"],
   ["officers", "read_only", "INTEGER NOT NULL DEFAULT 0"],
+  ["officers", "hidden_tabs", "TEXT NOT NULL DEFAULT ''"],
   ["members", "officer", "INTEGER NOT NULL DEFAULT 0"],
   ["members", "officer_title", "TEXT NOT NULL DEFAULT ''"],
+  ["display_awards", "text", "TEXT NOT NULL DEFAULT ''"],
 ];
 
 

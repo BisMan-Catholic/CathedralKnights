@@ -25,7 +25,17 @@ export interface Officer {
   readOnly: boolean;
   /** Signed in with a temporary password and must choose their own first. */
   mustChangePassword: boolean;
+  /** Tabs they can't open, set on the Officers tab. Admins can open every tab. */
+  hiddenTabs: LimitedTab[];
 }
+
+/** The tabs an officer's permissions can take away. Account always stays, and Officers follows Manage officers. */
+export const LIMITED_TABS = ["overview", "roster", "messages", "slides", "settings"] as const;
+export type LimitedTab = (typeof LIMITED_TABS)[number];
+export const isLimitedTab = (t: string): t is LimitedTab => (LIMITED_TABS as readonly string[]).includes(t);
+export const canOpenTab = (o: Officer, tab: LimitedTab) => !o.hiddenTabs.includes(tab);
+/** The hidden tabs as the database keeps them: a comma-separated list, empty for every tab. */
+export const parseHiddenTabs = (v: string | null | undefined): LimitedTab[] => [...new Set((v ?? "").split(",").map((t) => t.trim()).filter(isLimitedTab))];
 
 export const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
@@ -84,12 +94,13 @@ interface OfficerRow {
   can_backups: number;
   is_admin: number;
   read_only: number;
+  hidden_tabs: string | null;
 }
 
 export async function findOfficer(db: DB, username: string): Promise<Officer | undefined> {
   if (username === mainUsername()) {
     if (!(await sharedLoginOn(db))) return undefined;
-    return { username, name: "", main: true, admin: true, mustChangePassword: false, canImport: true, canManageOfficers: true, canBackups: true, readOnly: false };
+    return { username, name: "", main: true, admin: true, mustChangePassword: false, canImport: true, canManageOfficers: true, canBackups: true, readOnly: false, hiddenTabs: [] };
   }
   const r = await db.get<OfficerRow>("SELECT * FROM officers WHERE username = ?", username);
   if (!r) return undefined;
@@ -99,18 +110,21 @@ export async function findOfficer(db: DB, username: string): Promise<Officer | u
     username: r.username, name: r.name, main: false, admin, mustChangePassword: !!r.must_change_password,
     canImport: admin || (!readOnly && !!r.can_import), canManageOfficers: admin || (!readOnly && !!r.can_manage_officers),
     canBackups: admin || (!readOnly && !!r.can_backups), readOnly,
+    hiddenTabs: admin ? [] : parseHiddenTabs(r.hidden_tabs),
   };
 }
 
 /** Sets what an officer (never the shared login) may do beyond seeing the dashboard. */
 /** Read only clears the others, and an admin is never read only. */
-export async function setPermissions(db: DB, username: string, p: { admin: boolean; canImport: boolean; canManageOfficers: boolean; canBackups: boolean; readOnly?: boolean }) {
+/** Hidden tabs are left as they were unless given; an admin opens every tab whatever is kept. */
+export async function setPermissions(db: DB, username: string, p: { admin: boolean; canImport: boolean; canManageOfficers: boolean; canBackups: boolean; readOnly?: boolean; hiddenTabs?: LimitedTab[] }) {
   const readOnly = !p.admin && !!p.readOnly;
   const extra = (on: boolean) => (on && !readOnly ? 1 : 0);
   await db.run(
     "UPDATE officers SET is_admin = ?, can_import = ?, can_manage_officers = ?, can_backups = ?, read_only = ?, updated_at = ? WHERE username = ?",
     p.admin ? 1 : 0, extra(p.canImport), extra(p.canManageOfficers), extra(p.canBackups), readOnly ? 1 : 0, now(), username,
   );
+  if (p.hiddenTabs) await db.run("UPDATE officers SET hidden_tabs = ? WHERE username = ?", p.hiddenTabs.filter(isLimitedTab).join(","), username);
 }
 
 // ---------- Admins and the shared officer login ----------
@@ -169,8 +183,8 @@ export async function checkPassword(db: DB, user: unknown, password: unknown): P
 }
 
 export async function listOfficers(db: DB) {
-  return db.all<{ username: string; name: string; must_change_password: number; two_factor: number; created_at: number; can_import: number; can_manage_officers: number; can_backups: number; is_admin: number; read_only: number }>(
-    `SELECT o.username, o.name, o.must_change_password, o.created_at, o.can_import, o.can_manage_officers, o.can_backups, o.is_admin, o.read_only,
+  return db.all<{ username: string; name: string; must_change_password: number; two_factor: number; created_at: number; can_import: number; can_manage_officers: number; can_backups: number; is_admin: number; read_only: number; hidden_tabs: string | null }>(
+    `SELECT o.username, o.name, o.must_change_password, o.created_at, o.can_import, o.can_manage_officers, o.can_backups, o.is_admin, o.read_only, o.hidden_tabs,
        (EXISTS (SELECT 1 FROM officer_two_factor t WHERE t.username = o.username AND t.confirmed = 1)
         OR EXISTS (SELECT 1 FROM officer_passkeys p WHERE p.username = o.username)) AS two_factor
      FROM officers o ORDER BY o.is_admin DESC, o.name COLLATE NOCASE`,

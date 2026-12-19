@@ -4,7 +4,8 @@ import { decodeEntities } from "../util/html.js";
 import { zoneFormatter } from "../util/time.js";
 import type { CalendarEvent } from "./calendar.js";
 import type { NewsEntry } from "./news.js";
-import type { SlideKind } from "../settings.js";
+import type { ResolvedLayout } from "../display-layouts.js";
+import { SLIDE_KINDS, type SlideKind } from "../settings.js";
 
 /**
  * The Apple TV display: a loop of slides built from what officers already post on the website, so
@@ -28,6 +29,8 @@ export interface Award {
   /** The picture in the post's text (older posts), else the featured image (newer posts). */
   textImageUrl: string | null;
   featuredImageUrl: string | null;
+  /** The post's own words, shown on the slide ("Brother Knight … has been chosen as the January 2027 Knight of the Month!"). */
+  text: string;
 }
 
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
@@ -77,7 +80,7 @@ export function awardName(text: string, word: "knight" | "family", combined: boo
 /** Reads the award (or awards) a news post announces from its title. */
 export function awardsFromEntry(e: NewsEntry): Award[] {
   const title = e.item.title;
-  const base = { link: e.item.link, postId: e.item.id, published: e.item.published, textImageUrl: e.textImageUrl, featuredImageUrl: e.featuredImageUrl };
+  const base = { link: e.item.link, postId: e.item.id, published: e.item.published, textImageUrl: e.textImageUrl, featuredImageUrl: e.featuredImageUrl, text: shortText(e.text, 400) };
   const kindsFor = (who: string, unit: "Month" | "Year"): [AwardKind, "knight" | "family"][] => {
     const w = who.toLowerCase();
     const both = /\band\b|&/.test(w);
@@ -111,8 +114,8 @@ export function awardsFromEntry(e: NewsEntry): Award[] {
 
 /**
  * The main picture on one of the website's pages (a news post or an event): eCatholic keeps uploads under
- * /pictures/, and the site's own icon is left out. The page's og:image is no help: on event pages and older
- * posts it's the council shield.
+ * /pictures/, and the site's own icon (in the footer) is left out. The page's og:image is no help: on event pages
+ * and older posts it's the council shield, whatever the page shows.
  */
 export function pagePicture(html: string, pageUrl: string): string | null {
   for (const m of html.matchAll(/<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']/gi)) {
@@ -124,7 +127,7 @@ export function pagePicture(html: string, pageUrl: string): string | null {
     }
     if (url.protocol !== "https:" && url.protocol !== "http:") continue;
     if (!/\/pictures\//.test(url.pathname)) continue;
-    if (/apple-touch-icon|favicon|\/logo|shield/i.test(decodeURIComponent(url.pathname))) continue;
+    if (/apple-touch-icon|favicon/i.test(decodeURIComponent(url.pathname))) continue;
     return url.toString();
   }
   return null;
@@ -133,8 +136,8 @@ export function pagePicture(html: string, pageUrl: string): string | null {
 /** Keeps the awards found in the feed, writing only the ones that are new or changed. */
 export async function saveAwards(db: DB, awards: Award[]): Promise<void> {
   if (!awards.length) return;
-  const rows = await db.all<{ kind: string; period: string; label: string; name: string | null; link: string; post_id: string; published_at: string; text_image_url: string | null; featured_image_url: string | null }>(
-    "SELECT kind, period, label, name, link, post_id, published_at, text_image_url, featured_image_url FROM display_awards",
+  const rows = await db.all<{ kind: string; period: string; label: string; name: string | null; link: string; post_id: string; published_at: string; text_image_url: string | null; featured_image_url: string | null; text: string }>(
+    "SELECT kind, period, label, name, link, post_id, published_at, text_image_url, featured_image_url, text FROM display_awards",
   );
   const have = new Map(rows.map((r) => [`${r.kind}|${r.period}`, r]));
   const writes: [string, (string | number | null)[]][] = [];
@@ -148,20 +151,21 @@ export async function saveAwards(db: DB, awards: Award[]): Promise<void> {
   for (const a of latest.values()) {
     const r = have.get(`${a.kind}|${a.period}`);
     if (r && r.published_at > a.published) continue;
-    if (r && r.label === a.label && r.name === a.name && r.link === a.link && r.post_id === a.postId && r.published_at === a.published && r.text_image_url === a.textImageUrl && r.featured_image_url === a.featuredImageUrl) continue;
+    if (r && r.label === a.label && r.name === a.name && r.link === a.link && r.post_id === a.postId && r.published_at === a.published && r.text_image_url === a.textImageUrl && r.featured_image_url === a.featuredImageUrl && r.text === a.text) continue;
     writes.push([
-      `INSERT INTO display_awards (kind, period, label, name, link, post_id, published_at, text_image_url, featured_image_url, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO display_awards (kind, period, label, name, link, post_id, published_at, text_image_url, featured_image_url, text, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (kind, period) DO UPDATE SET label = excluded.label, name = excluded.name, link = excluded.link, post_id = excluded.post_id,
-         published_at = excluded.published_at, text_image_url = excluded.text_image_url, featured_image_url = excluded.featured_image_url, updated_at = excluded.updated_at`,
-      [a.kind, a.period, a.label, a.name, a.link, a.postId, a.published, a.textImageUrl, a.featuredImageUrl, now()],
+         published_at = excluded.published_at, text_image_url = excluded.text_image_url, featured_image_url = excluded.featured_image_url,
+         text = excluded.text, updated_at = excluded.updated_at`,
+      [a.kind, a.period, a.label, a.name, a.link, a.postId, a.published, a.textImageUrl, a.featuredImageUrl, a.text, now()],
     ]);
   }
   if (writes.length) await db.batch(writes);
 }
 
 export async function latestAwards(db: DB): Promise<Award[]> {
-  const rows = await db.all<{ kind: AwardKind; period: string; label: string; name: string | null; link: string; post_id: string; published_at: string; text_image_url: string | null; featured_image_url: string | null }>(
+  const rows = await db.all<{ kind: AwardKind; period: string; label: string; name: string | null; link: string; post_id: string; published_at: string; text_image_url: string | null; featured_image_url: string | null; text: string }>(
     `SELECT a.* FROM display_awards a
      WHERE a.period = (SELECT MAX(b.period) FROM display_awards b WHERE b.kind = a.kind)`,
   );
@@ -175,17 +179,21 @@ export async function latestAwards(db: DB): Promise<Award[]> {
     published: r.published_at,
     textImageUrl: r.text_image_url,
     featuredImageUrl: r.featured_image_url,
+    text: r.text ?? "",
   }));
 }
 
+/**
+ * How long a page's picture is trusted before looking again: a day when there was one, so a changed picture shows the
+ * next day, and an hour when there wasn't, so a picture just added to an event shows within the hour.
+ */
 const DAY = 86_400;
-/** How long a page's picture is trusted before looking again: a week when there was one, a day when there wasn't. */
-const PICTURE_FOUND_TTL = 7 * DAY;
-const PICTURE_MISSING_TTL = DAY;
+const PICTURE_FOUND_TTL = DAY;
+const PICTURE_MISSING_TTL = 3_600;
 
 /**
  * Pictures from the website's own pages (events have none in the calendar feed; newer posts' featured image is
- * a small copy). Each page is read at most once a day or week and remembered, and only a few new pages are read
+ * a small copy). Each page is read at most once an hour (no picture yet) or a day and remembered, and only a few new pages are read
  * per request so a cold start stays quick.
  */
 export async function pagePictures(db: DB, pages: string[], fetchText: (url: string) => Promise<string>, maxFetches = 4): Promise<Map<string, string | null>> {
@@ -235,18 +243,105 @@ export interface DisplayOptions {
   councilName: string;
   councilNumber: string;
   joinUrl: string | null;
+  /** The join slide's QR code, uploaded on the Slides tab. Without it the TV makes one for joinUrl. */
+  joinQrImageUrl?: string | null;
+  /** The meeting slide's logo, uploaded on the Slides tab. Without it the slide uses the meeting's picture on the website. */
+  meetingLogoUrl?: string | null;
+  /** Custom slides made on the Slides tab and turned on, in the order they were made, each placed after a kind of slide. */
+  customSlides?: CustomSlide[];
   /** Kinds of slide turned off on the dashboard's Slides tab. Missing kinds are shown. */
   show?: Partial<Record<SlideKind, boolean>>;
   now?: Date;
 }
 
-export type Slide =
-  | { type: "meeting"; id: string; heading: string; date: string; time: string; location: string; start: string }
-  | { type: "award"; id: string; kind: AwardKind; heading: string; period: string; name: string | null; displayName: string | null; imageUrl: string | null; note: string | null; link: string }
-  | { type: "weeklyGroups"; id: string; heading: string; subheading: string; days: { weekday: string; items: { title: string; time: string; location: string }[] }[] }
-  | { type: "monthlyGroups"; id: string; heading: string; subheading: string; items: { title: string; when: string; time: string; next: string; location: string }[] }
+export type Slide = (
+  | { type: "meeting"; id: string; heading: string; date: string; time: string; location: string; start: string; imageUrl: string | null }
+  | { type: "award"; id: string; kind: AwardKind; heading: string; period: string; name: string | null; displayName: string | null; imageUrl: string | null; text: string; note: string | null; link: string }
+  | { type: "weeklyGroups"; id: string; heading: string; subheading: string; days: { weekday: string; items: { title: string; time: string; location: string; imageUrl: string | null }[] }[] }
+  | { type: "monthlyGroups"; id: string; heading: string; subheading: string; items: { title: string; when: string; time: string; next: string; location: string; imageUrl: string | null }[] }
   | { type: "event"; id: string; title: string; date: string; time: string; location: string; summary: string; imageUrl: string | null; start: string }
-  | { type: "join"; id: string; heading: string; body: string; url: string };
+  | { type: "join"; id: string; heading: string; body: string; url: string; qrImageUrl: string | null; logoUrl: string | null }
+  | { type: "custom"; id: string; title: string }
+) & {
+  /** The slide's layout from the Slides tab, filled in with its content (added by the display feed). */
+  layout?: ResolvedLayout;
+};
+
+/** Where a custom slide goes in the loop: first, last, or after the slides of one kind. */
+export type Placement = "start" | SlideKind | "end";
+export interface CustomSlide {
+  id: string;
+  title: string;
+  after: Placement;
+}
+
+/** Which kind of slide a built slide is, for placing custom slides. */
+function slideKind(s: Slide): SlideKind | null {
+  switch (s.type) {
+    case "award":
+      return s.kind;
+    case "custom":
+      return null;
+    default:
+      return s.type;
+  }
+}
+
+/**
+ * Puts each custom slide after the slides of the kind it was placed after. When that kind shows nothing right now
+ * (turned off, or nothing on the website), it goes where those slides would have been.
+ */
+export function placeCustomSlides(slides: Slide[], pictures: CustomSlide[]): Slide[] {
+  const rank = (p: Placement) => (p === "start" ? -1 : p === "end" ? SLIDE_KINDS.length : SLIDE_KINDS.indexOf(p));
+  const out = [...slides];
+  // Later placements first, so earlier inserts don't move the spots of later ones; same placement keeps upload order.
+  const groups = new Map<number, CustomSlide[]>();
+  for (const p of pictures) {
+    const r = rank(p.after);
+    if (r < -1) continue;
+    groups.set(r, [...(groups.get(r) ?? []), p]);
+  }
+  for (const r of [...groups.keys()].sort((a, b) => b - a)) {
+    let at = 0;
+    out.forEach((s, i) => {
+      const k = slideKind(s);
+      if (k !== null && SLIDE_KINDS.indexOf(k) <= r) at = i + 1;
+    });
+    out.splice(at, 0, ...groups.get(r)!.map((p): Slide => ({ type: "custom", id: `custom-${p.id}`, title: p.title })));
+  }
+  return out;
+}
+
+/** The next council meeting's picture on the website: the Knights' meeting logo the meeting and join slides show. */
+export function meetingPicture(events: CalendarEvent[], pictures: Map<string, string | null>, now = new Date()): string | null {
+  const next = events.find((e) => new Date(e.end) > now && e.source === "council" && isCouncilMeeting(e));
+  return (next?.url && pictures.get(next.url)) || null;
+}
+
+/** The council meeting the meeting slide is about: the next event named Council Meeting, not the officers'. */
+export const isCouncilMeeting = (e: CalendarEvent) => /council\s+meeting/i.test(e.title) && !/officer/i.test(e.title);
+
+/**
+ * The website pages whose pictures the slides use, most wanted first: award posts without a picture in the feed,
+ * the meeting, each weekly and monthly group (its logo) and the one-time events (their flyers).
+ */
+export function picturePages(events: CalendarEvent[], awards: Award[], show: Partial<Record<SlideKind, boolean>>, now = new Date()): string[] {
+  const on = (kind: SlideKind) => show[kind] !== false;
+  const upcoming = events.filter((e) => new Date(e.end) > now && e.source === "council");
+  // Each repeating event once, by its next time.
+  const firstOf = (keep: (e: CalendarEvent) => boolean) => {
+    const seen = new Set<string>();
+    return upcoming.filter((e) => keep(e) && !seen.has(e.uid) && !!seen.add(e.uid)).map((e) => e.url ?? "");
+  };
+  const pages = [
+    ...awards.filter((a) => !a.textImageUrl && on(a.kind)).map((a) => a.link),
+    ...(on("meeting") || on("join") ? upcoming.filter(isCouncilMeeting).slice(0, 1).map((e) => e.url ?? "") : []),
+    ...(on("weeklyGroups") ? firstOf((e) => e.repeat?.frequency === "weekly" && e.category !== "meeting") : []),
+    ...(on("monthlyGroups") ? firstOf((e) => e.repeat?.frequency === "monthly" && e.category !== "meeting") : []),
+    ...(on("event") ? upcoming.filter((e) => !e.recurring && e.category !== "meeting").slice(0, 6).map((e) => e.url ?? "") : []),
+  ];
+  return [...new Set(pages.filter(Boolean))];
+}
 
 const AWARD_HEADINGS: Record<AwardKind, string> = {
   knightOfMonth: "Knight of the Month",
@@ -309,9 +404,16 @@ export function buildSlides(events: CalendarEvent[], awards: Award[], pictures: 
   const slides: Slide[] = [];
   const on = (kind: SlideKind) => opts.show?.[kind] !== false;
 
-  const meeting = on("meeting") && upcoming.find((e) => /council\s+meeting/i.test(e.title) && !/officer/i.test(e.title));
+  const picture = (e: CalendarEvent) => (e.url && pictures.get(e.url)) || null;
+  const nextMeeting = upcoming.find(isCouncilMeeting);
+  // The Knights' meeting logo, on the meeting slide and the join slide: uploaded on the Slides tab, or the meeting's picture on the website.
+  const meetingLogo = opts.meetingLogoUrl ?? (nextMeeting ? picture(nextMeeting) : null);
+  const meeting = on("meeting") && nextMeeting;
   if (meeting) {
-    slides.push({ type: "meeting", id: `meeting-${meeting.id}`, heading: "Next Council Meeting", date: date(meeting.start), time: time(meeting), location: meeting.location, start: meeting.start });
+    slides.push({
+      type: "meeting", id: `meeting-${meeting.id}`, heading: "Next Council Meeting", date: date(meeting.start), time: time(meeting),
+      location: meeting.location, start: meeting.start, imageUrl: meetingLogo,
+    });
   }
 
   const order: AwardKind[] = ["knightOfMonth", "familyOfMonth", "knightOfYear", "familyOfYear"];
@@ -328,6 +430,7 @@ export function buildSlides(events: CalendarEvent[], awards: Award[], pictures: 
       name: a.name,
       displayName: awardDisplayName(kind, a.name),
       imageUrl,
+      text: a.text,
       note: AWARD_NOTES[kind] ?? null,
       link: a.link,
     });
@@ -341,11 +444,11 @@ export function buildSlides(events: CalendarEvent[], awards: Award[], pictures: 
     if (!weekly.has(e.uid)) weekly.set(e.uid, e);
   }
   if (weekly.size && on("weeklyGroups")) {
-    const days = new Map<string, { title: string; time: string; location: string; start: string }[]>();
+    const days = new Map<string, { title: string; time: string; location: string; start: string; imageUrl: string | null }[]>();
     for (const e of weekly.values()) {
       const d = weekday(e.start);
       const list = days.get(d) ?? [];
-      list.push({ title: e.title, time: time(e), location: e.location, start: e.start });
+      list.push({ title: e.title, time: time(e), location: e.location, start: e.start, imageUrl: picture(e) });
       days.set(d, list);
     }
     const wallMinutes = (iso: string) => {
@@ -359,7 +462,7 @@ export function buildSlides(events: CalendarEvent[], awards: Award[], pictures: 
       subheading: "All men are invited!",
       days: WEEK_ORDER.filter((d) => days.has(d)).map((d) => ({
         weekday: d,
-        items: days.get(d)!.sort((a, b) => wallMinutes(a.start) - wallMinutes(b.start)).map(({ title, time, location }) => ({ title, time, location })),
+        items: days.get(d)!.sort((a, b) => wallMinutes(a.start) - wallMinutes(b.start)).map(({ title, time, location, imageUrl }) => ({ title, time, location, imageUrl })),
       })),
     });
   }
@@ -379,7 +482,7 @@ export function buildSlides(events: CalendarEvent[], awards: Award[], pictures: 
       items: [...monthly.values()]
         .sort((a, b) => a.start.localeCompare(b.start))
         .slice(0, 6)
-        .map((e) => ({ title: e.title, when: e.repeat!.label, time: time(e), next: date(e.start), location: e.location })),
+        .map((e) => ({ title: e.title, when: e.repeat!.label, time: time(e), next: date(e.start), location: e.location, imageUrl: picture(e) })),
     });
   }
 
@@ -394,7 +497,7 @@ export function buildSlides(events: CalendarEvent[], awards: Award[], pictures: 
       time: e.allDay ? "" : time(e),
       location: e.location,
       summary: shortText(e.description),
-      imageUrl: (e.url && pictures.get(e.url)) || null,
+      imageUrl: picture(e),
       start: e.start,
     });
   }
@@ -406,7 +509,9 @@ export function buildSlides(events: CalendarEvent[], awards: Award[], pictures: 
       heading: "Calling all Cathedral Men!",
       body: `Become a member or transfer into Council ${opts.councilNumber} today.`,
       url: opts.joinUrl,
+      qrImageUrl: opts.joinQrImageUrl ?? null,
+      logoUrl: meetingLogo,
     });
   }
-  return slides;
+  return opts.customSlides?.length ? placeCustomSlides(slides, opts.customSlides) : slides;
 }
