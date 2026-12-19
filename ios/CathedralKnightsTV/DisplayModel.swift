@@ -81,7 +81,7 @@ final class DisplayModel {
 
     /// Loads pictures ahead of their slides, sized down for the screen, and lets go of ones no slide uses any more.
     private func loadImages(for slides: [DisplaySlide]) async {
-        let wanted = Set(slides.compactMap(\.imageURL))
+        let wanted = Set(slides.flatMap(\.imageURLs))
         images = images.filter { wanted.contains($0.key) }
         for url in wanted where images[url] == nil {
             guard let result = try? await URLSession.shared.data(from: url),
