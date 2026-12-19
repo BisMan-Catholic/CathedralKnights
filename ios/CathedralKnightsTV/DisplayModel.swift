@@ -13,6 +13,8 @@ final class DisplayModel {
     private(set) var council: DisplayCouncil?
     /// True when the last try to reach the server failed (the loop keeps showing the last slides it had).
     private(set) var loadFailed = false
+    /// True once slides have arrived, even an empty set (every kind turned off on the dashboard's Slides tab).
+    private(set) var loaded = false
     /// Play/Pause on the remote holds the current slide.
     var paused = false
 
@@ -61,6 +63,7 @@ final class DisplayModel {
     }
 
     private func apply(_ response: DisplayResponse) {
+        loaded = true
         let newPages = DisplayPage.pages(from: response.slides)
         let currentID = current?.id
         pages = newPages
