@@ -10,22 +10,26 @@ ROOT = Path(__file__).resolve().parents[1]
 NAVY = (11, 42, 85)
 GOLD = (226, 179, 60)
 WHITE = (255, 255, 255)
-FONT_CANDIDATES = (
-    Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
-    Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
-    Path("/System/Library/Fonts/Supplemental/Arial.ttf"),
-    Path("/System/Library/Fonts/Supplemental/Arial Bold.ttf"),
-)
+# Arial or a font with Arial's widths first, so the title fits the same on every machine; DejaVu Sans is wider.
+FONT_CANDIDATES = {
+    False: (
+        Path("/System/Library/Fonts/Supplemental/Arial.ttf"),
+        Path("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"),
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+    ),
+    True: (
+        Path("/System/Library/Fonts/Supplemental/Arial Bold.ttf"),
+        Path("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+    ),
+}
 
 
 def load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
-    candidates = list(FONT_CANDIDATES)
-    if bold:
-        candidates.reverse()
-    for candidate in candidates:
+    for candidate in FONT_CANDIDATES[bold]:
         if candidate.is_file():
             return ImageFont.truetype(str(candidate), size=size)
-    raise FileNotFoundError("Install DejaVu Sans or Arial to render Play graphics.")
+    raise FileNotFoundError("Install Liberation Sans, Arial or DejaVu Sans to render Play graphics.")
 
 
 def load_foreground(path: Path, size: tuple[int, int]) -> Image.Image:
