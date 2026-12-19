@@ -2,7 +2,8 @@ import { config } from "../config.js";
 import type { DB } from "../db.js";
 import { displaySettings } from "../settings.js";
 import { expandCalendar, websiteEventUrl } from "./calendar.js";
-import { awardsFromEntry, buildSlides, latestAwards, pagePictures, saveAwards, type Slide } from "./display.js";
+import { awardsFromEntry, buildSlides, latestAwards, pagePictures, picturePages, saveAwards, type Slide } from "./display.js";
+import { uploadUrls } from "../display-uploads.js";
 import { parseNewsEntries } from "./news.js";
 
 export interface DisplayFeed {
@@ -39,16 +40,14 @@ export async function loadDisplay(db: DB, fetchText: (url: string) => Promise<st
   if (xml) await saveAwards(db, parseNewsEntries(xml, config.council.website).flatMap(awardsFromEntry));
   const awards = await latestAwards(db);
   // Pictures from the website's pages: newer posts only carry a small copy in the feed, and events carry none.
-  const pages = [
-    ...awards.filter((a) => !a.textImageUrl && settings.show[a.kind]).map((a) => a.link),
-    ...(settings.show.event ? events.filter((e) => !e.recurring && e.category !== "meeting").slice(0, 6).map((e) => e.url ?? "") : []),
-  ];
-  const pictures = await pagePictures(db, pages, fetchText);
+  const [pictures, uploads] = await Promise.all([pagePictures(db, picturePages(events, awards, settings.show), fetchText, 6), uploadUrls(db, config.publicUrl)]);
   const slides = buildSlides(events, awards, pictures, {
     timeZone: tz,
     councilName: config.council.name,
     councilNumber: config.council.number,
     joinUrl: `${config.publicUrl}/join`,
+    joinQrImageUrl: uploads.joinQr ?? null,
+    meetingLogoUrl: uploads.meetingLogo ?? null,
     show: settings.show,
   });
   if (!ics && !xml && !slides.length) return null;

@@ -241,7 +241,17 @@ CREATE TABLE IF NOT EXISTS display_awards (
   text_image_url      TEXT,
   featured_image_url  TEXT,
   updated_at          INTEGER NOT NULL,
+  -- The post's text, shown on the slide under the photo.
+  text                TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (kind, period)
+);
+
+-- Apple TV display: pictures uploaded on the Slides tab (the join slide's QR code, the meeting slide's logo), as base64.
+CREATE TABLE IF NOT EXISTS display_uploads (
+  kind          TEXT PRIMARY KEY,
+  content_type  TEXT NOT NULL,
+  data          TEXT NOT NULL,
+  updated_at    INTEGER NOT NULL
 );
 
 -- Apple TV display: the main picture on a website page (an event or a news post), looked at again after a day or week.
@@ -277,6 +287,7 @@ export const MIGRATIONS: [table: string, column: string, definition: string][] =
   ["officers", "read_only", "INTEGER NOT NULL DEFAULT 0"],
   ["members", "officer", "INTEGER NOT NULL DEFAULT 0"],
   ["members", "officer_title", "TEXT NOT NULL DEFAULT ''"],
+  ["display_awards", "text", "TEXT NOT NULL DEFAULT ''"],
 ];
 
 
