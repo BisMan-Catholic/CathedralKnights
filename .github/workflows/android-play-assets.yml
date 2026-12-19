@@ -1,0 +1,16 @@
+# On-demand capture of the Google Play listing assets for the Android app.
+name: Google Play assets
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  assets:
+    uses: BisMan-Catholic/.github/.github/workflows/android-play-assets.yml@main
+    with:
+      working-directory: android
+      module: app
+      application-id: com.bismancatholic.cathedralknights

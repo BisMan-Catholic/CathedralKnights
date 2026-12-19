@@ -104,7 +104,10 @@ export async function dashboardStats(db: DB, at = new Date()) {
   // Guests are Knights of other councils: they have cards, but aren't counted as members here.
   const members = everyone.filter((m) => !m.guest);
   const year = currentDuesYear(at);
-  const paid = members.filter((m) => duesCurrent(m, at)).length;
+  const current = members.filter((m) => duesCurrent(m, at));
+  const paid = current.filter((m) => m.duesPaidThrough >= year).length;
+  // Paid through last year, with the card still good in the dues grace period (Settings tab): not counted as behind.
+  const inGrace = current.length - paid;
   const balances = members.map((m) => m.duesAssessmentBalance ?? 0);
   const decades = members
     .map((m) => (/^\d{4}/.test(m.firstDegreeDate) ? `${Math.floor(Number(m.firstDegreeDate.slice(0, 4)) / 10) * 10}s` : NOT_LISTED))
@@ -202,7 +205,8 @@ export async function dashboardStats(db: DB, at = new Date()) {
     milestones,
     members: members.length,
     paid,
-    behind: members.length - paid,
+    inGrace,
+    behind: members.length - current.length,
     honoraryLifeToCheck: members.filter((m) => m.memberClass === "L" && m.duesPaidThrough !== year).length,
     fourth: members.filter((m) => m.degree === 4).length,
     recurring: members.filter((m) => m.recurringDues).length,

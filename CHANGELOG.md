@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Cathedral Knights are documented here. The format
+All notable changes to Cathedral Knights (iPhone, iPad, Mac and Android) are documented here. One release ships every app under the same version; Android's history from before it joined this repository is in [android/CHANGELOG.md](android/CHANGELOG.md). The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
@@ -32,7 +32,7 @@ follow [Semantic Versioning](https://semver.org/).
     - Palm Sunday Breakfast
   - Faith & council-life SF Symbol badges (Cross, Charity, Scripture, Holy Spirit, Meeting, Reminder, Announcement, Brotherhood, Well done, Unity, Patriotism, Star, Parish, Fellowship, Volunteer, Family, Rosary, Knight of Wine)
 
-## [1.3.1] - Unreleased
+## [1.3.1] - 2026-12-17
 
 ### Fixed
 - Links in an event’s details (Sign Up Here, website pages, and other links from the calendar) are tappable again
