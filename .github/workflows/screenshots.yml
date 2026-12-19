@@ -11,6 +11,9 @@ on:
       version:
         type: string
         default: ""
+      only:
+        type: string
+        default: ""
       # Declared so a call from TestFlight captures, even though its event is a push.
       mode:
         type: string
