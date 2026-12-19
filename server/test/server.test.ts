@@ -1819,6 +1819,13 @@ describe("API + Wallet", () => {
       expect(after).toContain("Turned off: Knight of the Month");
       await save(admin, "slide_seconds=20&show=meeting&show=weeklyGroups&show=join");
 
+      // The preview's QR codes, only for web addresses and only for signed-in officers.
+      const qr = await app.request(`/admin/slides/qr.svg?url=${encodeURIComponent("https://app.example.test/join")}`, { headers: { cookie: admin } });
+      expect(qr.headers.get("content-type")).toBe("image/svg+xml");
+      expect(await qr.text()).toMatch(/^<svg [^>]*viewBox="0 0 \d+ \d+"[^>]*><rect [^>]*\/><path d="M/);
+      expect((await app.request("/admin/slides/qr.svg?url=javascript:alert(1)", { headers: { cookie: admin } })).status).toBe(400);
+      expect((await app.request("/admin/slides/qr.svg?url=https://example.test")).status).toBe(303);
+
       // Pictures: several at once, PNG or JPEG only, optionally each as a slide.
       const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
       const upload = (cookie: string, files: [Uint8Array, string][], asSlide = false) => {
