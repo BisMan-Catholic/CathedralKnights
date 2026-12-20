@@ -244,7 +244,7 @@ struct SlideLayout: Codable, Hashable, Sendable {
 
     struct Part: Codable, Hashable, Sendable, Identifiable {
         let id: String
-        /// "text", "image", "qr" or "groups"; a part of a type this build doesn't know is skipped.
+        /// "text", "image", "qr", "groups" or "widget"; a part of a type this build doesn't know is skipped.
         let type: String
         let x: Double
         let y: Double
@@ -258,6 +258,22 @@ struct SlideLayout: Codable, Hashable, Sendable {
         let shield: Bool?
         /// The link a QR code opens, when the TV makes the QR code.
         let url: String?
+        /// A widget's look: "cards" (boxes side by side) or "list".
+        let look: String?
+        /// A widget's entries, filled in from the website by the server.
+        let items: [WidgetItem]?
+        /// What a widget says when nothing matches.
+        let empty: String?
+
+        var image: URL? { imageUrl.flatMap(URL.init(string:)) }
+    }
+
+    /// One entry of a widget: a group, event or news post.
+    struct WidgetItem: Codable, Hashable, Sendable {
+        let title: String
+        let detail: String
+        let place: String
+        let imageUrl: String?
 
         var image: URL? { imageUrl.flatMap(URL.init(string:)) }
     }
@@ -272,7 +288,8 @@ struct SlideLayout: Codable, Hashable, Sendable {
     }
 
     var imageURLs: [URL] {
-        parts.compactMap(\.image) + [background.imageUrl.flatMap(URL.init(string:))].compactMap { $0 }
+        parts.compactMap(\.image) + parts.flatMap { ($0.items ?? []).compactMap(\.image) }
+            + [background.imageUrl.flatMap(URL.init(string:))].compactMap { $0 }
     }
 }
 

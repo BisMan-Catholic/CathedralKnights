@@ -671,6 +671,10 @@ private struct LayoutPart: View {
                 default: EmptyView()
                 }
             }
+        case "widget":
+            FitInBox(alignment: .top) {
+                LayoutWidget(part: part, images: images, width: part.w / 100 * screenWidth)
+            }
         default:
             EmptyView()
         }
@@ -748,6 +752,85 @@ private struct LayoutQRCode: View {
             .frame(width: side, height: side)
             .background(.white, in: RoundedRectangle(cornerRadius: side * 0.03))
             .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+        }
+    }
+}
+
+/// A widget part: the groups, events or news it lists, in boxes side by side or one under another, or the line it
+/// shows when nothing matches. Sizes are points on the TV's 1920-point-wide screen, like the built-in slides.
+private struct LayoutWidget: View {
+    @Environment(\.slideScale) var scale
+    let part: SlideLayout.Part
+    let images: [URL: UIImage]
+    let width: CGFloat
+
+    private var items: [SlideLayout.WidgetItem] { part.items ?? [] }
+
+    var body: some View {
+        if items.isEmpty {
+            Text(part.empty ?? "")
+                .slideFont(46, italic: true)
+                .foregroundStyle(Theme.gold)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+        } else if part.look == "list" {
+            VStack(alignment: .leading, spacing: 24 * scale) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    HStack(spacing: 28 * scale) {
+                        if let image = item.image.flatMap({ images[$0] }) {
+                            Logo(image: image, maxWidth: 190, maxHeight: 150)
+                        }
+                        Words(item: item, alignment: .leading)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            VStack(spacing: 40 * scale) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    HStack(alignment: .top, spacing: 40) {
+                        ForEach(Array(row.enumerated()), id: \.offset) { _, item in
+                            GlowBox(width: boxWidth, padding: 24) {
+                                VStack(spacing: 10 * scale) {
+                                    Logo(image: item.image.flatMap { images[$0] }, maxHeight: items.count > 4 ? 130 : 190)
+                                    Words(item: item, alignment: .center)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// Up to four boxes in a row; more go in two rows (three at most past twelve, which the server never sends).
+    private var columns: Int { items.count <= 4 ? items.count : min(6, (items.count + 1) / 2) }
+
+    private var rows: [[SlideLayout.WidgetItem]] {
+        stride(from: 0, to: items.count, by: max(columns, 1)).map { Array(items[$0 ..< min($0 + columns, items.count)]) }
+    }
+
+    private var boxWidth: CGFloat {
+        let count = CGFloat(max(columns, 1))
+        return min(columns <= 3 ? 500 : 384, (width - (count - 1) * 40) / count)
+    }
+
+    private struct Words: View {
+        let item: SlideLayout.WidgetItem
+        let alignment: HorizontalAlignment
+
+        var body: some View {
+            VStack(alignment: alignment, spacing: 6) {
+                Text(item.title).slideFont(40).foregroundStyle(Theme.gold)
+                if !item.detail.isEmpty {
+                    Text(item.detail).slideFont(34, italic: true).foregroundStyle(.white)
+                }
+                if !item.place.isEmpty {
+                    Text(item.place).slideFont(27).foregroundStyle(.white.opacity(0.85))
+                }
+            }
+            .multilineTextAlignment(alignment == .leading ? .leading : .center)
         }
     }
 }
