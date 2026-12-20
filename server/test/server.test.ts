@@ -330,6 +330,22 @@ describe("API + Wallet", () => {
     return { res, cookie };
   };
 
+  it("limits dashboard sign-in tries across every running copy of the server", async () => {
+    const other = createApp(db, { fetchText });
+    const tryWrong = (a: typeof app) =>
+      a.request("https://app.example.test/admin/sign-in", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "cf-connecting-ip": "203.0.113.7" }, body: "user=officer&password=wrong" });
+    for (let i = 0; i < 10; i++) expect((await tryWrong(i % 2 ? other : app)).status).toBe(401);
+    const blocked = await tryWrong(createApp(db, { fetchText }));
+    expect(blocked.status).toBe(429);
+    expect(await blocked.text()).toContain("Too many tries");
+    // Another address still gets in, the tries are stored only as hashes, and the limit ends with its window.
+    expect((await officer()).res.status).toBe(303);
+    expect(JSON.stringify(await db.all("SELECT * FROM rate_limits"))).not.toContain("203.0.113.7");
+    vi.setSystemTime(Date.now() + 15 * 60_000);
+    expect((await tryWrong(other)).status).toBe(401);
+    expect((await db.get<{ n: number }>("SELECT count(*) AS n FROM rate_limits WHERE expires_at <= ?", Math.floor(Date.now() / 1000)))!.n).toBe(0);
+  });
+
   it("rejects roster sync without the token", async () => {
     expect((await app.request("/admin/roster/sync", { method: "POST", body: "x" })).status).toBe(401);
   });

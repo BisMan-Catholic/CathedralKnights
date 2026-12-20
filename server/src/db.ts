@@ -293,6 +293,14 @@ CREATE TABLE IF NOT EXISTS display_pictures (
   image_url   TEXT,
   checked_at  INTEGER NOT NULL
 );
+
+-- Officer dashboard sign-in tries, shared by every running copy of the server (src/rate-limits.ts). key is a hash; a
+-- row is deleted after its window ends.
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key         TEXT PRIMARY KEY,
+  count       INTEGER NOT NULL,
+  expires_at  INTEGER NOT NULL
+);
 `;
 
 /** Columns added after the first release: [table, column, definition]. Mirrors migrations/0002+. */
