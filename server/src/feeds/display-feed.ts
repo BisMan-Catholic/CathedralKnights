@@ -1,13 +1,16 @@
 import { config } from "../config.js";
 import type { DB } from "../db.js";
 import { displaySettings } from "../settings.js";
-import { expandCalendar, websiteEventUrl } from "./calendar.js";
+import { eventTitleKey, expandCalendar, type ListedEvent, listedEvents, listedEventUrl } from "./calendar.js";
 import { awardsFromEntry, buildSlides, latestAwards, meetingPicture, pagePictures, picturePages, saveAwards, type Slide } from "./display.js";
 import { defaultLayout, layoutKey, listCustomSlides, moveOldUploads, pictureUrls, resolveLayout, savedLayouts } from "../display-layouts.js";
 import { type CustomSlideRow, type Layout } from "../display-layouts.js";
 import { type LibraryPicture, listLibrary } from "../display-uploads.js";
 import type { SlideKind } from "../settings.js";
 import { parseNewsEntries } from "./news.js";
+
+/** The website's events page, which lists each upcoming event with its link and picture. */
+export const eventsPageUrl = () => `${config.council.website.replace(/\/$/, "")}/events`;
 
 export interface DisplayFeed {
   generatedAt: string;
@@ -43,7 +46,7 @@ export async function loadDisplayParts(db: DB, fetchText: (url: string) => Promi
   const tz = config.council.timeZone;
   const from = new Date(Date.now() - 2 * 3_600_000);
   const to = new Date(Date.now() + 45 * 86_400_000);
-  const [ics, xml, settings] = await Promise.all([
+  const [ics, xml, settings, eventsHtml] = await Promise.all([
     fetchText(config.feeds.calendar).catch((e) => {
       console.error("display: calendar feed failed", e);
       return null;
@@ -53,14 +56,29 @@ export async function loadDisplayParts(db: DB, fetchText: (url: string) => Promi
       return null;
     }),
     displaySettings(db),
+    // The website's events page: each event's real page and its picture, which the calendar feed doesn't carry.
+    fetchText(eventsPageUrl()).catch((e) => {
+      console.error("display: events page failed", e);
+      return null;
+    }),
   ]);
-  const events = ics ? expandCalendar(ics, { from, to, defaultTimeZone: tz, eventUrl: websiteEventUrl(config.council.website), includeRepeat: true }) : [];
+  const listed = eventsHtml ? listedEvents(eventsHtml, config.council.website) : new Map<string, ListedEvent>();
+  const events = ics ? expandCalendar(ics, { from, to, defaultTimeZone: tz, eventUrl: listedEventUrl(listed, config.council.website), includeRepeat: true }) : [];
+  // Events on the events page take their picture from there; their pages aren't read one by one.
+  const fromListing = new Map<string, string | null>();
+  for (const e of events) {
+    const l = listed.get(eventTitleKey(e.title));
+    if (l && e.url) fromListing.set(e.url, l.imageUrl);
+  }
   if (xml) await saveAwards(db, parseNewsEntries(xml, config.council.website).flatMap(awardsFromEntry));
   const awards = await latestAwards(db);
   // Pictures from the website's pages: newer posts only carry a small copy in the feed, and events carry none.
   await moveOldUploads(db);
   const [pictures, library, layouts, custom] = await Promise.all([
-    pagePictures(db, picturePages(events, awards, settings.show), fetchText, 6),
+    pagePictures(db, picturePages(events, awards, settings.show).filter((p) => !fromListing.has(p)), fetchText, 6).then((found) => {
+      for (const [url, image] of fromListing) found.set(url, image);
+      return found;
+    }),
     listLibrary(db),
     savedLayouts(db),
     listCustomSlides(db),
