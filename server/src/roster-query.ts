@@ -38,6 +38,7 @@ const SORT_COLUMNS = [
     ELSE member_type
   END`,
   `CASE
+    WHEN member_class = 'R' THEN 'Regular'
     WHEN member_class = 'H' THEN 'Honorary'
     WHEN member_class = 'L' THEN 'Honorary Life'
     WHEN member_class IS NULL THEN ''
@@ -50,7 +51,7 @@ const SORT_COLUMNS = [
   `CASE WHEN ${IN_APPLE} AND ${IN_GOOGLE} THEN 'Apple and Google' WHEN ${IN_APPLE} THEN 'Apple' WHEN ${IN_GOOGLE} THEN 'Google' ELSE '' END`,
 ] as const;
 
-/** The Type and Class columns, named as the roster shows them (an A or D member is Associate, H is Honorary). */
+/** The Type and Class columns, named as the roster shows them (an A or D member is Associate, R is Regular, H is Honorary). */
 const TYPE_NAME = SORT_COLUMNS[3];
 const CLASS_NAME = SORT_COLUMNS[4];
 
@@ -117,10 +118,6 @@ export function rosterWhere(filters: RosterFilters): { sql: string; args: SqlArg
     case "behind":
       conditions.push("active = 1 AND guest = 0 AND dues_paid_through <= ?");
       args.push(duesBehindThrough());
-      break;
-    case "honorary-life":
-      conditions.push("active = 1 AND guest = 0 AND member_class = 'L' AND dues_paid_through <> ?");
-      args.push(currentDuesYear());
       break;
     case "owes":
       conditions.push("active = 1 AND guest = 0 AND COALESCE(dues_assessment_balance, 0) > 0");

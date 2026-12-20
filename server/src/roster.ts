@@ -306,9 +306,22 @@ export function currentDuesYear(at = new Date()): number {
   return yearIn(at, config.council.timeZone);
 }
 
-/** Honorary Life members should always be paid through the current year; flag one who isn't, so an officer can check with the billing office. */
-export function honoraryLifeNeedsCheck(m: Pick<Member, "active" | "guest" | "memberClass" | "duesPaidThrough">, at = new Date()): boolean {
-  return m.active && !m.guest && m.memberClass === "L" && m.duesPaidThrough !== currentDuesYear(at);
+/**
+ * Honorary Life members owe no dues, and members on recurring dues pay on the council website every Jan 1, so both
+ * are kept paid through next year: their Wallet cards never run out while the year's billing is recorded. An Honorary
+ * Life member's balance is kept at $0. Guests and inactive members are left as they are.
+ */
+export function keptPaidAhead(m: Pick<Member, "active" | "guest" | "memberClass" | "recurringDues">): boolean {
+  return m.active && !m.guest && (m.memberClass === "L" || m.recurringDues);
+}
+
+/** The member with those rules applied: what saveMembers stores, and what the nightly check fixes. */
+export function withDuesRules(m: Member, at = new Date()): Member {
+  if (!keptPaidAhead(m)) return m;
+  const ahead = currentDuesYear(at) + 1;
+  const paid = m.duesPaidThrough < ahead ? ahead : m.duesPaidThrough;
+  const balance = m.memberClass === "L" ? 0 : m.duesAssessmentBalance;
+  return paid === m.duesPaidThrough && balance === m.duesAssessmentBalance ? m : { ...m, duesPaidThrough: paid, duesAssessmentBalance: balance };
 }
 
 export function displayName(m: Pick<Member, "firstName" | "middleInitial" | "lastName" | "suffix">): string {
@@ -475,6 +488,9 @@ export interface ChangedBy {
 
 export const SYNC_USER: ChangedBy = { username: "sync", name: "Sync roster" };
 
+/** The nightly check that keeps Honorary Life and recurring-dues members paid through next year (see withDuesRules). */
+export const DUES_RULES_USER: ChangedBy = { username: "dues-rules", name: "Paid ahead automatically" };
+
 export const historyStatement = (by: ChangedBy, action: string, memberNumber: string, name: string, changes: unknown, ts = now()): Statement => [
   "INSERT INTO roster_changes (at, officer, officer_name, action, member_number, name, changes) VALUES (?, ?, ?, ?, ?, ?, ?)",
   [ts, by.username, by.name, action, memberNumber, name, JSON.stringify(changes)],
@@ -508,8 +524,10 @@ export async function saveMembers(db: DB, members: Member[], opts: SaveOptions):
   const existing = new Map((opts.current ?? (await listMembers(db))).map((m) => [m.memberNumber, m]));
   const result: SyncResult = { added: 0, updated: 0, removed: 0, changed: [] };
   const ts = now();
+  const at = new Date(ts * 1000);
   const stmts: Statement[] = [];
-  for (const m of members) {
+  for (const given of members) {
+    const m = withDuesRules(given, at);
     const prev = existing.get(m.memberNumber);
     if (!prev) result.added++;
     else if (cardKey(prev) !== cardKey(m)) {
@@ -533,10 +551,23 @@ export async function saveMembers(db: DB, members: Member[], opts: SaveOptions):
     }
   }
   for (const n of result.changed) stmts.push(["UPDATE passes SET updated_at = ? WHERE member_number = ?", [ts, n]]);
-  if (opts.by.username !== SYNC_USER.username) stmts.push(DASHBOARD_FLAG);
+  // The nightly dues check isn't an officer at the dashboard, so it leaves the old Sync roster as it was.
+  if (opts.by.username !== SYNC_USER.username && opts.by.username !== DUES_RULES_USER.username) stmts.push(DASHBOARD_FLAG);
   stmts.push(...(opts.also ?? []));
   await db.batch(stmts);
   return result;
+}
+
+/**
+ * Moves Honorary Life and recurring-dues members to next year's paid-through (and Honorary Life balances to $0) once
+ * a new year starts, or when an older change left one behind. Runs nightly; a night with nothing to change only reads.
+ * Returns the members whose cards changed, for refreshCards.
+ */
+export async function applyDuesRules(db: DB, at = new Date()): Promise<SyncResult> {
+  const current = await listMembers(db);
+  const due = current.filter((m) => withDuesRules(m, at) !== m);
+  if (!due.length) return { added: 0, updated: 0, removed: 0, changed: [] };
+  return saveMembers(db, due, { by: DUES_RULES_USER, action: "dues", current });
 }
 
 /**

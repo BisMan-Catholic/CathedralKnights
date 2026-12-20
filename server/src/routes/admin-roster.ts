@@ -16,7 +16,7 @@ import { addPending, getPending, listPending, pendingCsv, pendingFromForm, pendi
 import type { ApnsTransport } from "../push/apns.js";
 import type { FetchFn } from "../push/fcm.js";
 import {
-  cardName, currentDuesYear, displayName, duesCurrent, getMember, honoraryLifeNeedsCheck, listMembers, MAX_OFFICES, memberFromRow, memberToRow, OFFICES,
+  cardName, currentDuesYear, displayName, duesCurrent, getMember, listMembers, MAX_OFFICES, memberFromRow, memberToRow, OFFICES,
   officerTitles, rosterCsv, saveMembers, splitOffices, type ChangedBy, type Member, type RosterColumn, type RosterRow,
 } from "../roster.js";
 import { planImport, readImportFile, type ImportFile, type ImportPlan } from "../roster-import.js";
@@ -90,6 +90,7 @@ function memberForm(row: Partial<RosterRow>, opts: { action: string; isNew: bool
       <div>${input("dues_assessment_balance", 'inputmode="decimal" placeholder="0.00"')}</div></div>
     <div class="row"><div><label for="member_type">Member type</label>${select("member_type", row.member_type ?? "", [["", "None"], ["A", "Associate (A)"], ["I", "Insurance (I)"], ["D", "Associate (D)"]])}</div>
       <div><label for="member_class">Member class</label>${select("member_class", row.member_class ?? "", [["", "None"], ["R", "Regular (R)"], ["H", "Honorary (H)"], ["L", "Honorary Life (L)"]])}</div></div>
+    <p class="muted" style="margin-top:4px">Saving keeps an Honorary Life member, or one on recurring dues, paid through next year, and an Honorary Life balance at $0, so his card doesn't run out while the year's billing is recorded.</p>
     <div class="row"><div><label for="first_degree_date">First Degree</label><input id="first_degree_date" name="first_degree_date" type="date" value="${esc(isoFromUs(row.first_degree_date ?? ""))}"></div>
       <div><label for="fourth_degree_date">Fourth Degree</label><input id="fourth_degree_date" name="fourth_degree_date" type="date" value="${esc(isoFromUs(row.fourth_degree_date ?? ""))}"></div></div>
     <div class="row"><div>${input("years_of_service_council", 'inputmode="numeric"')}</div><div>${input("years_of_service_assembly", 'inputmode="numeric"')}</div></div>
@@ -367,10 +368,10 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
 
       return `<tr data-tags="${tags}">
         <td>${esc(m.memberNumber)}</td>
-        <td><a href="/admin/roster/${esc(m.memberNumber)}"><strong>${esc(cardName(m))}</strong></a>${m.guest ? ` <span class="badge">Guest, Council ${esc(m.councilNumber)}</span>` : ""}${officerTitles(m).map((t) => ` <span class="badge">${esc(t)}</span>`).join("")}${honoraryLifeNeedsCheck(m) ? ` <span class="badge warn" title="Honorary Life members should be paid through ${currentDuesYear()}">Check Honorary Life</span>` : ""}</td>
+        <td><a href="/admin/roster/${esc(m.memberNumber)}"><strong>${esc(cardName(m))}</strong></a>${m.guest ? ` <span class="badge">Guest, Council ${esc(m.councilNumber)}</span>` : ""}${officerTitles(m).map((t) => ` <span class="badge">${esc(t)}</span>`).join("")}</td>
         <td>${m.degree}</td>
         <td>${m.memberType ? esc(memberTypeName(m.memberType)) : ""}</td>
-        <td>${m.memberClass ? esc(memberClassName(m.memberClass)) : ""}</td>
+        <td>${m.memberClass ? esc(m.memberClass === "R" ? "Regular" : memberClassName(m.memberClass)) : ""}</td>
         <td>${esc(since)}</td>
         ${m.guest ? '<td class="muted">Guest</td>' : `<td${behind && m.active ? ' class="bad"' : ""}>${m.duesPaidThrough}</td>`}
         <td>${m.recurringDues ? "Yes" : ""}</td>
@@ -399,7 +400,6 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
       ["officer", "Officers"],
       ["behind", "Behind on dues"],
       ["owes", "Owes a balance"],
-      ["honorary-life", "Honorary Life not paid through this year"],
       ["fourth", "4th degree"],
       ["recurring", "Recurring dues"],
       ["inactive", "Inactive"],
@@ -799,7 +799,6 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
       cardName(m),
       `${flash(c)}${errorCard(errors)}
       <div class="card"><p><strong>Member ${esc(m.memberNumber)}</strong> · ${m.active ? "Active" : '<span class="bad">Inactive, card voided</span>'} · ${standing}${officerTitles(m).length ? ` · ${esc(officerTitles(m).join(", "))}` : ""}</p>
-        ${honoraryLifeNeedsCheck(m) ? `<p class="bad">He's Honorary Life, but he's paid through ${m.duesPaidThrough}, not ${currentDuesYear()}. Check with the billing office and update his paid-through year.</p>` : ""}
         ${m.guest ? `<p class="muted">His card shows his own council and that he's a guest of Council ${esc(config.council.number)}. It stays valid until he's marked inactive.</p>` : ""}
         ${!m.guest && m.duesPaidThrough < year ? `<form method="post" action="/admin/roster/${esc(m.memberNumber)}/dues"><input type="hidden" name="year" value="${year}">
           <button>Record ${year} dues</button></form>` : ""}

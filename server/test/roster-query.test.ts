@@ -89,7 +89,7 @@ describe("roster query", () => {
     expect(options.activeMembers).toBe(4);
     expect(options.guests).toBe(1);
     expect(options.types).toEqual(["", "Associate", "Insurance"]);
-    expect(options.classes).toEqual(["", "Honorary", "Honorary Life", "R"]);
+    expect(options.classes).toEqual(["", "Honorary", "Honorary Life", "Regular"]);
     expect(options.paidYears).toEqual([2027, 2026, 2025]);
   });
 
@@ -123,7 +123,7 @@ describe("roster query", () => {
     expect(await numbers({ class: "Honorary" })).toEqual(["1000002", "1000005"]);
     expect(await numbers({ class: "Honorary Life" })).toEqual(["1000003"]);
     expect(await numbers({ class: "(none)" })).toEqual(["1000006"]);
-    expect(await numbers({ type: "Associate", class: "R" })).toEqual(["1000001"]);
+    expect(await numbers({ type: "Associate", class: "Regular" })).toEqual(["1000001"]);
   });
 
   it("combines column filters and supports year ranges", async () => {

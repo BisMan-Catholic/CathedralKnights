@@ -5,7 +5,7 @@
 import { config } from "./config.js";
 import type { DB } from "./db.js";
 import { memberClassName, memberTypeName } from "./passes/membership.js";
-import { cardName, currentDuesYear, duesCurrent, type Member } from "./roster.js";
+import { cardName, currentDuesYear, DUES_RULES_USER, duesCurrent, type Member } from "./roster.js";
 import { esc } from "./util/html.js";
 import { zonedToUtc, zoneFormatter } from "./util/time.js";
 
@@ -151,9 +151,10 @@ export async function dashboardStats(db: DB, at = new Date()) {
   ];
 
   // Dues recorded and balances paid down per month, from the roster's change history (dashboard edits and imports).
-  // Only changes that touch dues or a balance are read and parsed.
+  // Only changes that touch dues or a balance are read and parsed. The nightly move of Honorary Life and recurring
+  // members to next year isn't money coming in, so it's left out.
   const changes = await db.all<{ at: number; changes: string }>(
-    `SELECT at, changes FROM roster_changes WHERE at >= ? AND action <> 'sync'
+    `SELECT at, changes FROM roster_changes WHERE at >= ? AND action <> 'sync' AND officer <> '${DUES_RULES_USER.username}'
        AND (changes LIKE '%"dues_paid_through"%' OR changes LIKE '%"dues_assessment_balance"%') ORDER BY at`,
     since,
   );
@@ -207,7 +208,6 @@ export async function dashboardStats(db: DB, at = new Date()) {
     paid,
     inGrace,
     behind: members.length - current.length,
-    honoraryLifeToCheck: members.filter((m) => m.memberClass === "L" && m.duesPaidThrough !== year).length,
     fourth: members.filter((m) => m.degree === 4).length,
     recurring: members.filter((m) => m.recurringDues).length,
     clergy: members.filter((m) => m.clergyTitle).length,
