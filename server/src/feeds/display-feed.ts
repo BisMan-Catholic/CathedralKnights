@@ -2,8 +2,8 @@ import { config } from "../config.js";
 import type { DB } from "../db.js";
 import { displaySettings } from "../settings.js";
 import { eventTitleKey, expandCalendar, type ListedEvent, listedEvents, listedEventUrl } from "./calendar.js";
-import { awardsFromEntry, buildSlides, latestAwards, meetingPicture, pagePictures, picturePages, saveAwards, type Slide } from "./display.js";
-import { defaultLayout, layoutKey, listCustomSlides, moveOldUploads, pictureUrls, resolveLayout, savedLayouts } from "../display-layouts.js";
+import { awardsFromEntry, buildSlides, latestAwards, meetingPicture, pagePictures, picturePages, saveAwards, type Slide, widgetData, type WidgetData } from "./display.js";
+import { defaultLayout, layoutKey, listCustomSlides, moveOldUploads, pictureUrls, resolveLayout, savedLayouts, widgetSources } from "../display-layouts.js";
 import { type CustomSlideRow, type Layout } from "../display-layouts.js";
 import { type LibraryPicture, listLibrary } from "../display-uploads.js";
 import type { SlideKind } from "../settings.js";
@@ -40,6 +40,8 @@ export interface DisplayParts {
   custom: CustomSlideRow[];
   meetingLogoUrl: string | null;
   joinUrl: string;
+  /** What the widgets can list right now. */
+  widgets: WidgetData;
 }
 
 export async function loadDisplayParts(db: DB, fetchText: (url: string) => Promise<string>): Promise<DisplayParts> {
@@ -70,19 +72,17 @@ export async function loadDisplayParts(db: DB, fetchText: (url: string) => Promi
     const l = listed.get(eventTitleKey(e.title));
     if (l && e.url) fromListing.set(e.url, l.imageUrl);
   }
-  if (xml) await saveAwards(db, parseNewsEntries(xml, config.council.website).flatMap(awardsFromEntry));
+  const entries = xml ? parseNewsEntries(xml, config.council.website) : [];
+  if (xml) await saveAwards(db, entries.flatMap(awardsFromEntry));
   const awards = await latestAwards(db);
-  // Pictures from the website's pages: newer posts only carry a small copy in the feed, and events carry none.
   await moveOldUploads(db);
-  const [pictures, library, layouts, custom] = await Promise.all([
-    pagePictures(db, picturePages(events, awards, settings.show).filter((p) => !fromListing.has(p)), fetchText, 6).then((found) => {
-      for (const [url, image] of fromListing) found.set(url, image);
-      return found;
-    }),
-    listLibrary(db),
-    savedLayouts(db),
-    listCustomSlides(db),
-  ]);
+  const [library, layouts, custom] = await Promise.all([listLibrary(db), savedLayouts(db), listCustomSlides(db)]);
+  // Pictures from the website's pages: newer posts only carry a small copy in the feed, and events carry none.
+  const sources = widgetSources([...Object.values(layouts), ...custom.filter((c) => c.shown).map((c) => c.layout)]);
+  const pages = picturePages(events, awards, settings.show, new Date(), sources).filter((p) => !fromListing.has(p));
+  const pictures = await pagePictures(db, pages, fetchText, 6);
+  for (const [url, image] of fromListing) pictures.set(url, image);
+  const widgets: WidgetData = widgetData(events, entries.map((e) => e.item), pictures, { timeZone: tz });
   const joinUrl = `${config.publicUrl}/join`;
   const built = buildSlides(events, awards, pictures, {
     timeZone: tz,
@@ -93,14 +93,14 @@ export async function loadDisplayParts(db: DB, fetchText: (url: string) => Promi
     customSlides: custom.filter((c) => c.shown).map((c) => ({ id: String(c.id), title: c.title, after: c.after })),
   });
   // Each slide carries its layout, filled in with its content, for the TV and the preview to draw.
-  const ctx = { council: config.council.number, pictureUrl: pictureUrls(library, config.publicUrl), meetingLogoUrl: meetingPicture(events, pictures), joinUrl };
+  const ctx = { council: config.council.number, pictureUrl: pictureUrls(library, config.publicUrl), meetingLogoUrl: meetingPicture(events, pictures), joinUrl, widgets };
   const customLayouts = new Map(custom.map((c) => [`custom-${c.id}`, c.layout]));
   const slides: Slide[] = built.map((s) => {
     const key = layoutKey(s);
     const layout = key ? (layouts[key] ?? defaultLayout(key)) : customLayouts.get(s.id);
     return layout ? { ...s, layout: resolveLayout(layout, s, ctx) } : s;
   });
-  const parts = { built, library, layouts, custom, meetingLogoUrl: ctx.meetingLogoUrl, joinUrl };
+  const parts = { built, library, layouts, custom, meetingLogoUrl: ctx.meetingLogoUrl, joinUrl, widgets };
   if (!ics && !xml && !slides.length) return { feed: null, ...parts };
   const feed: DisplayFeed = {
     generatedAt: new Date().toISOString(),
