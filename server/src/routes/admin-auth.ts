@@ -16,7 +16,7 @@ import {
   adminCount, MIN_ADMINS, readyAdminCount, setSharedLogin, sharedLoginOn, canOpenTab, isLimitedTab, LIMITED_TABS, type LimitedTab, parseHiddenTabs,
 } from "../officers.js";
 import { androidOrigin, newChallenge, PASSKEY_SCRIPT, userHandle, verifyAssertion, verifyRegistration } from "../passkeys.js";
-import { rateLimiter } from "../util/cache.js";
+import { sharedLimiter } from "../rate-limits.js";
 import { esc, page } from "../util/html.js";
 import { clientIp } from "./api.js";
 import { zoneFormatter } from "../util/time.js";
@@ -150,8 +150,9 @@ const codeField = (label = "Code from your authenticator app") =>
   `<label for="code">${label}</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" required>`;
 
 export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
-  const signInLimit = rateLimiter(10, 15 * 60);
-  const codeLimit = rateLimiter(10, 15 * 60);
+  // Shared by every running copy of the server, so the limits hold however the tries are spread out.
+  const signInLimit = sharedLimiter(db, "officer-sign-in", 10, 15 * 60);
+  const codeLimit = sharedLimiter(db, "officer-code", 10, 15 * 60);
 
   async function session(c: Context) {
     return (await lookUpSession(c)).session;
@@ -251,7 +252,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
   });
 
   admin.post("/sign-in", async (c) => {
-    if (!signInLimit(clientIp((n) => c.req.header(n)))) return c.html(signInForm("", "Too many tries. Please wait 15 minutes."), 429);
+    if (!(await signInLimit(clientIp((n) => c.req.header(n))))) return c.html(signInForm("", "Too many tries. Please wait 15 minutes."), 429);
     const f = await c.req.parseBody();
     const officer = await checkPassword(db, f.user, f.password);
     if (!officer) return c.html(signInForm("", "That user name and password don't match."), 401);
@@ -271,7 +272,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     const s = await session(c);
     if (!s) return c.redirect("/admin/sign-in", 303);
     if (!s.pending) return c.redirect("/admin", 303);
-    if (!codeLimit(s.officer.username)) return c.html(await secondStepPage(s.officer.username, "Too many tries. Please wait 15 minutes."), 429);
+    if (!(await codeLimit(s.officer.username))) return c.html(await secondStepPage(s.officer.username, "Too many tries. Please wait 15 minutes."), 429);
     const f = await c.req.parseBody();
     const used = await verifySecondStep(db, s.officer.username, String(f.code ?? ""));
     if (!used) return c.html(await secondStepPage(s.officer.username, "That code didn't work. Codes change every 30 seconds, and each one works once."), 401);
@@ -297,7 +298,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
   admin.post("/two-factor/passkey", async (c) => {
     const s = await session(c);
     if (!s?.pending) return c.json({ error: "Sign in again." }, 401);
-    if (!codeLimit(s.officer.username)) return c.json({ error: "Too many tries. Please wait 15 minutes." }, 429);
+    if (!(await codeLimit(s.officer.username))) return c.json({ error: "Too many tries. Please wait 15 minutes." }, 429);
     const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
     const challenge = await takeChallenge(s.hash, s.challenge);
     const key = await findPasskey(db, s.officer.username, String(body.id ?? ""));
@@ -453,7 +454,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
 
   admin.post("/account/two-factor/confirm", async (c) => {
     const o = c.get("officer");
-    if (!codeLimit(o.username)) return c.html(await accountPage(o, "", "Too many tries. Please wait 15 minutes."), 429);
+    if (!(await codeLimit(o.username))) return c.html(await accountPage(o, "", "Too many tries. Please wait 15 minutes."), 429);
     const f = await c.req.parseBody();
     const codes = await confirmTwoFactor(db, o.username, String(f.code ?? ""));
     if (!codes) {
@@ -466,7 +467,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
 
   admin.post("/account/two-factor/backup-codes", async (c) => {
     const o = c.get("officer");
-    if (!codeLimit(o.username)) return c.html(await accountPage(o, "", "Too many tries. Please wait 15 minutes."), 429);
+    if (!(await codeLimit(o.username))) return c.html(await accountPage(o, "", "Too many tries. Please wait 15 minutes."), 429);
     const f = await c.req.parseBody();
     if ((await verifySecondStep(db, o.username, String(f.code ?? ""))) !== "code") return c.html(await accountPage(o, "", "That code didn't work."), 400);
     return c.html(backupPage(o, await replaceBackupCodes(db, o.username), "New backup codes"));
