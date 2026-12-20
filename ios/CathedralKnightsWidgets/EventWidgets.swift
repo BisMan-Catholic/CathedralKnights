@@ -1,8 +1,8 @@
 import SwiftUI
 import WidgetKit
 
-/// Next event: small shows the next one, medium the next three, large the week. On the Lock Screen,
-/// the next event as a block or one line.
+/// Next event: small shows the next one, medium the next three, large the week, and the Mac's wide
+/// extra-large size the next one beside what comes after it. On the Lock Screen, the next event as a block or one line.
 struct NextEventWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetKind.nextEvent, provider: CouncilProvider()) { entry in
@@ -13,13 +13,14 @@ struct NextEventWidget: Widget {
         .supportedFamilies(Self.families)
     }
 
-    /// Home Screen sizes everywhere, plus the Lock Screen on iPhone and iPad (the Mac has none).
+    /// Home Screen sizes everywhere, plus the Lock Screen on iPhone and iPad (the Mac has none) and the
+    /// wide extra-large size on the Mac.
     private static var families: [WidgetFamily] {
         var families: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge]
         #if os(iOS)
         families += [.accessoryRectangular, .accessoryInline]
         #endif
-        return families + WidgetFamily.portraitSizes
+        return families + WidgetFamily.portraitSizes + WidgetFamily.macWideSizes
     }
 }
 
@@ -40,6 +41,7 @@ struct NextEventView: View {
         case .systemMedium: list(title: "Coming Up", events: Array(upcoming.prefix(3)), empty: "Nothing on the calendar yet")
         case .systemLarge: week(rows: 6)
         case _ where family.isExtraLargePortrait: week(rows: 11)
+        case _ where family.isMacWide: wide
         #if os(iOS)
         case .accessoryRectangular, .accessoryInline: NextEventAccessoryView(entry: entry)
         #endif
@@ -70,6 +72,52 @@ struct NextEventView: View {
                     Text(event.timeText)
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.75))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .accessibilityElement(children: .combine)
+        } else {
+            empty("Nothing on the calendar yet")
+        }
+    }
+
+    /// The Mac's wide extra-large size: the next event large on the left, the six after it on the right.
+    private var wide: some View {
+        HStack(alignment: .top, spacing: 16) {
+            featured
+                .padding(12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            list(title: "After That", events: Array(upcoming.dropFirst().prefix(6)), empty: "Nothing else on the calendar yet")
+        }
+    }
+
+    @ViewBuilder private var featured: some View {
+        if let event = upcoming.first {
+            let now = event.isHappening(at: entry.date)
+            VStack(alignment: .leading, spacing: 6) {
+                Label(now ? "NOW" : "NEXT UP", systemImage: event.category.symbol)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Theme.gold)
+                Spacer(minLength: 0)
+                Text(event.title)
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.8)
+                Text(now ? "Until \(event.end.timeString())" : WidgetSchedule.dayLabel(for: event.start, relativeTo: entry.date))
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+                if !now {
+                    Text(event.timeText)
+                        .font(.headline)
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+                if !event.location.isEmpty {
+                    Label(event.location, systemImage: "mappin.and.ellipse")
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.75))
+                        .lineLimit(2)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

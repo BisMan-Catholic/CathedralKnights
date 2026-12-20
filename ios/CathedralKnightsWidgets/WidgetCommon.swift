@@ -107,6 +107,23 @@ extension WidgetFamily {
         #endif
         return false
     }
+
+    /// The wide extra-large size (8 × 4) on the Mac desktop. The iPhone and Apple Watch don't have it.
+    static var macWideSizes: [WidgetFamily] {
+        #if os(macOS)
+        return [.systemExtraLarge]
+        #else
+        return []
+        #endif
+    }
+
+    var isMacWide: Bool {
+        #if os(macOS)
+        return self == .systemExtraLarge
+        #else
+        return false
+        #endif
+    }
 }
 
 extension View {
