@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DB } from "../src/db.js";
 import { openSqlite as openDb } from "../src/platform/node-sqlite.js";
-import { describeRepeat, expandCalendar } from "../src/feeds/calendar.js";
+import { describeRepeat, eventTitleKey, expandCalendar, listedEvents, listedEventUrl } from "../src/feeds/calendar.js";
 import { parseNews, parseNewsEntries } from "../src/feeds/news.js";
 import { awardDisplayName, awardName, awardsFromEntry, buildSlides, latestAwards, pagePicture, pagePictures, picturePages, placeCustomSlides, saveAwards, type CustomSlide } from "../src/feeds/display.js";
 import { defaultLayout, fillLine, LayoutSchema, resolveLayout } from "../src/display-layouts.js";
@@ -112,6 +112,37 @@ describe("pictures on website pages", () => {
     await db.run("UPDATE display_pictures SET checked_at = checked_at - 86401");
     await pagePictures(db, pages, fetchText, 6);
     expect(fetched.slice(3).sort()).toEqual(pages.slice().sort());
+  });
+});
+
+describe("the website's events page", () => {
+  const listed = listedEvents(fx("events-page.html"), "https://example.test");
+
+  it("takes each event's own page and its full-size picture", () => {
+    expect(listed.get(eventTitleKey("The Foxhole"))).toEqual({
+      url: "https://example.test/men#tabContent_7714915",
+      imageUrl: "https://files.example.test/29526/pictures/2026/12/The%20Foxhole.jpeg?t=1797355259000",
+    });
+    // A repeating event's dated page becomes its page, and a lazy-loaded picture still counts.
+    expect(listed.get(eventTitleKey("The Forge"))).toEqual({
+      url: "https://example.test/events/the-forge",
+      imageUrl: "https://files.example.test/29526/pictures/2026/12/The%20Forge.jpeg?t=1797355310000",
+    });
+    expect(listed.get(eventTitleKey("Help at the pantry"))).toEqual({ url: "https://example.test/events/help-at-the-pantry", imageUrl: null });
+  });
+
+  it("matches titles however the apostrophe is written, and skips menus and buttons", () => {
+    expect(listed.get(eventTitleKey("Men\u2019s Movie Night"))).toEqual({
+      url: "https://example.test/men#tabContent_7714909",
+      imageUrl: "https://files.example.test/29526/pictures/2026/12/Mens%20Movie%20Night-1.jpeg?t=1797356156000",
+    });
+    expect([...listed.keys()].sort()).toEqual(["help at the pantry", "men's movie night", "the forge", "the foxhole"]);
+  });
+
+  it("works out the page from the title for events the page doesn't list", () => {
+    const url = listedEventUrl(listed, "https://example.test");
+    expect(url("Men's Movie Night")).toBe("https://example.test/men#tabContent_7714909");
+    expect(url("Knights Breakfast")).toBe("https://example.test/events/knights-breakfast");
   });
 });
 
@@ -285,12 +316,20 @@ describe("display slides", () => {
 });
 
 describe("GET /api/display", () => {
+  // The council website in the test configuration; the events page fixture's own links are moved onto it.
+  const SITE = "https://cathedralknights.church";
+  const eventsFixture = () => fx("events-page.html").replaceAll("https://example.test", SITE);
   let db: DB;
   let fetched: string[];
   let newsDown = false;
+  let eventsPage: string | null = null;
   const fetchText = async (url: string) => {
     fetched.push(url);
     if (url.endsWith(".ics")) return fx("calendar-display.ics");
+    if (url === `${SITE}/events`) {
+      if (eventsPage === null) throw new Error("down");
+      return eventsPage;
+    }
     if (url.includes("newsRSS")) {
       if (newsDown) throw new Error("down");
       return fx("news-display.xml");
@@ -305,6 +344,7 @@ describe("GET /api/display", () => {
     db = openDb(":memory:");
     fetched = [];
     newsDown = false;
+    eventsPage = null;
   });
   afterEach(() => vi.useRealTimers());
 
@@ -323,5 +363,29 @@ describe("GET /api/display", () => {
     newsDown = true;
     const again = await (await app.request("/api/display")).json();
     expect(again.slides.filter((s: { type: string }) => s.type === "award")).toHaveLength(3);
+  });
+
+  it("takes event pictures from the website's events page instead of reading each event's page", async () => {
+    eventsPage = eventsFixture();
+    const app = createApp(db, { fetchText });
+    const body = await (await app.request("/api/display")).json();
+    type Item = { title: string; imageUrl: string | null };
+    const monthly: Item[] = body.slides.find((s: { type: string }) => s.type === "monthlyGroups").items;
+    expect(monthly.find((i) => i.title === "Men's Movie Night")?.imageUrl).toBe("https://files.example.test/29526/pictures/2026/12/Mens%20Movie%20Night-1.jpeg?t=1797356156000");
+    const weekly: Item[] = body.slides.find((s: { type: string }) => s.type === "weeklyGroups").days.flatMap((d: { items: Item[] }) => d.items);
+    expect(weekly.find((i) => i.title === "The Forge")?.imageUrl).toBe("https://files.example.test/29526/pictures/2026/12/The%20Forge.jpeg?t=1797355310000");
+    // Listed events' pages aren't read; the others still are.
+    expect(fetched).toContain(`${SITE}/events`);
+    expect(fetched.filter((u) => /men#tabContent|\/events\/(the-forge|men-s-movie-night)/.test(u))).toEqual([]);
+    expect(fetched).toContain(`${SITE}/events/reasonable-faith`);
+  });
+
+  it("links events to the pages the events page gives them in the app's events list", async () => {
+    eventsPage = eventsFixture();
+    const app = createApp(db, { fetchText });
+    const { events } = await (await app.request("/api/events?days=60")).json();
+    const url = (t: string) => events.find((e: { title: string }) => e.title === t)?.url;
+    expect(url("Men's Movie Night")).toBe(`${SITE}/men#tabContent_7714909`);
+    expect(url("Reasonable Faith")).toBe(`${SITE}/events/reasonable-faith`);
   });
 });
