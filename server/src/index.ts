@@ -7,6 +7,7 @@ import { nodeApns } from "./platform/node-apns.js";
 import { openSqlite } from "./platform/node-sqlite.js";
 import { folderBackups } from "./platform/node-backups.js";
 import { councilDate, rosterKey, runBackup } from "./backup.js";
+import { keepCardsPaidAhead } from "./cards.js";
 import { dirname, join } from "node:path";
 import { appPushConfigured } from "./push/apns.js";
 import { googleWalletConfigured } from "./passes/google.js";
@@ -29,9 +30,18 @@ async function backupIfDue() {
   const r = await runBackup(db, backups);
   console.log(`roster backup ${r.date}: ${r.members} members, ${r.pending} waiting`);
 }
+// Hourly dues check: keeps Honorary Life and recurring-dues members paid through next year (see applyDuesRules).
+async function duesCheck() {
+  const r = await keepCardsPaidAhead(db, nodeApns);
+  if (r.updated) console.log(`dues check: ${r.updated} members moved to next year, ${r.walletPushes} Wallet pushes, ${r.googleWalletUpdates} Google updates`);
+}
 if (config.databasePath !== ":memory:") {
-  backupIfDue().catch((e) => console.error("roster backup failed", e));
-  setInterval(() => backupIfDue().catch((e) => console.error("roster backup failed", e)), 60 * 60 * 1000).unref();
+  const hourly = () => {
+    backupIfDue().catch((e) => console.error("roster backup failed", e));
+    duesCheck().catch((e) => console.error("dues check failed", e));
+  };
+  hourly();
+  setInterval(hourly, 60 * 60 * 1000).unref();
 }
 
 serve({ fetch: app.fetch, port: config.port }, (info) => {

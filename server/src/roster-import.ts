@@ -6,7 +6,7 @@
 import { config } from "./config.js";
 import {
   currentDuesYear, displayName, memberChanges, memberToRow, parseCsv, parseRoster, ROSTER_COLUMNS, rowsToCsv,
-  type FieldChange, type Member, type RosterColumn, type RosterRow,
+  type FieldChange, type Member, type RosterColumn, type RosterRow, withDuesRules,
 } from "./roster.js";
 
 /** Header names seen in roster files, lowercased with anything but letters and digits turned into "_". */
@@ -177,7 +177,8 @@ export function planImport(current: Member[], file: ImportFile): ImportPlan {
       plan.unchanged++;
       return;
     }
-    const member = parsed.members[i]!;
+    // Saving keeps Honorary Life and recurring-dues members paid ahead, so the preview shows what will really change.
+    const member = withDuesRules(parsed.members[i]!);
     const changes = memberChanges(prev, member);
     if (!prev) {
       plan.added.push({ member, name: displayName(member), changes });

@@ -69,7 +69,6 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | 
           ${stat(a.clergy, "clergy")}
           ${a.guests ? stat(a.guests, a.guests === 1 ? "guest from another council" : "guests from other councils") : ""}
         </div>
-        ${a.honoraryLifeToCheck ? `<p class="bad">${a.honoraryLifeToCheck === 1 ? "1 Honorary Life member isn't" : `${a.honoraryLifeToCheck} Honorary Life members aren't`} paid through ${a.year}. <a href="/admin/roster?group=honorary-life">Check them</a></p>` : ""}
         <p class="muted">${a.lastSync ? `Last changed ${esc(when(a.lastSync))}. ` : ""}Officers add members and record dues on the Roster tab, and cards update right away. <a href="/admin/roster">See the roster</a></p></div>
 
         <div class="card"><h2>Dues</h2><div class="stats">

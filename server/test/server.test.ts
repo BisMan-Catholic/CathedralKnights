@@ -8,7 +8,8 @@ import { createHash, createVerify, generateKeyPairSync, randomBytes } from "node
 import type { DB } from "../src/db.js";
 import { openSqlite as openDb } from "../src/platform/node-sqlite.js";
 import { setGraceDays } from "../src/roster.js";
-import { parseRoster, syncRoster, cardValidUntil, duesCurrent, getMember, memberToRow, officerTitles } from "../src/roster.js";
+import { parseRoster, syncRoster, cardValidUntil, currentDuesYear, duesCurrent, getMember, memberToRow, officerTitles, withDuesRules } from "../src/roster.js";
+import { keepCardsPaidAhead } from "../src/cards.js";
 import { runBackup, type BackupStore } from "../src/backup.js";
 import { expandCalendar, mergeCalendars } from "../src/feeds/calendar.js";
 import { parseNews } from "../src/feeds/news.js";
@@ -17,7 +18,7 @@ import { createApp } from "../src/app.js";
 import { initConfig } from "../src/config.js";
 import { androidOrigin } from "../src/passkeys.js";
 import { fcmTokenIsDead, resetFcmToken } from "../src/push/fcm.js";
-import { NOT_A_GUEST } from "../src/push/apns.js";
+import { NOT_A_GUEST, noPush } from "../src/push/apns.js";
 import { buildPassJson } from "../src/passes/membership.js";
 import { buildGoogleObject } from "../src/passes/google.js";
 import { base32Encode, totpCode, totpStep } from "../src/officers.js";
@@ -107,7 +108,7 @@ describe("roster", () => {
     expect((await getMember(db, "1000002"))?.active).toBe(false);
   });
 
-  it("reads recurring dues, which is stored but changes no Wallet card", async () => {
+  it("reads recurring dues, which keeps him paid through next year", async () => {
     const csv = "member_number,first_name,last_name,degree,dues_paid_through,recurring_dues\n1000011,A,One,3,2026,yes\n1000012,B,Two,3,2026,\n1000013,C,Three,3,2026,No\n";
     const { members, errors } = parseRoster(csv);
     expect(errors).toEqual([]);
@@ -118,10 +119,12 @@ describe("roster", () => {
     const db = openDb(":memory:");
     await syncRoster(db, members);
     expect((await getMember(db, "1000011"))?.recurringDues).toBe(true);
+    expect((await getMember(db, "1000011"))?.duesPaidThrough).toBe(currentDuesYear() + 1);
+    // Turning it on moves his paid-through, and so his card's expiration date.
     const r = await syncRoster(db, members.map((m) => (m.memberNumber === "1000012" ? { ...m, recurringDues: true } : m)));
     expect(r.updated).toBe(1);
-    expect(r.changed).toEqual([]);
-    expect((await getMember(db, "1000012"))?.recurringDues).toBe(true);
+    expect(r.changed).toEqual(["1000012"]);
+    expect(await getMember(db, "1000012")).toMatchObject({ recurringDues: true, duesPaidThrough: currentDuesYear() + 1 });
   });
 
   it("adds the recurring_dues column to an existing Node database", async () => {
@@ -206,11 +209,13 @@ describe("roster", () => {
       const db = openDb(":memory:");
       const { members } = parseRoster(csv);
       await syncRoster(db, members);
-      expect(await getMember(db, "1000031")).toEqual(members[0]);
+      // He's Honorary Life, so he's stored paid through next year with no balance.
+      expect(await getMember(db, "1000031")).toEqual(withDuesRules(members[0]));
+      expect(await getMember(db, "1000031")).toMatchObject({ duesPaidThrough: currentDuesYear() + 1, duesAssessmentBalance: 0 });
       expect(await getMember(db, "1000033")).toEqual(members[2]);
-      const r = await syncRoster(db, members.map((m) => (m.memberNumber === "1000031" ? { ...m, duesAssessmentBalance: 0 } : m)));
+      const r = await syncRoster(db, members.map((m) => (m.memberNumber === "1000031" ? { ...m, yearsOfServiceCouncil: 16 } : m)));
       expect(r.changed).toEqual(["1000031"]);
-      expect((await getMember(db, "1000031"))?.duesAssessmentBalance).toBe(0);
+      expect((await getMember(db, "1000031"))?.yearsOfServiceCouncil).toBe(16);
     });
   });
 });
@@ -1069,10 +1074,10 @@ describe("API + Wallet", () => {
       expect(page).toContain('name="first_name" value="John"');
       expect(page).not.toContain("/admin/roster/1000001/inactive");
       await db.run("INSERT INTO passes (serial, member_number, kind, auth_token, updated_at) VALUES ('s1', '1000001', 'council', 't', 1)");
-      const edited = await post("/admin/roster/1000001", sam, { ...add, member_number: "", first_name: "Jon", degree: "3", dues_paid_through: "2026", first_degree_date: "", recurring_dues: "yes" });
+      const edited = await post("/admin/roster/1000001", sam, { ...add, member_number: "", first_name: "Jon", degree: "3", dues_paid_through: "2026", first_degree_date: "" });
       expect(edited.status).toBe(303);
       const jon = (await getMember(db, "1000001"))!;
-      expect(jon).toMatchObject({ firstName: "Jon", memberNumber: "1000001", recurringDues: true, active: true });
+      expect(jon).toMatchObject({ firstName: "Jon", memberNumber: "1000001", recurringDues: false, active: true });
       expect((await db.get<{ updated_at: number }>("SELECT updated_at FROM passes WHERE serial = 's1'"))!.updated_at).toBeGreaterThan(1);
       const edit = (await history("1000001")).at(-1)!;
       expect(edit.action).toBe("edit");
@@ -1170,7 +1175,8 @@ describe("API + Wallet", () => {
       expect(preview).not.toContain("Mr. John");
       expect((await post(`${up.headers.get("location")!}/apply`, admin)).status).toBe(303);
       expect(await getMember(db, "1000001")).toMatchObject({ duesPaidThrough: 2027, clergyTitle: "" });
-      expect(await getMember(db, "1000003")).toMatchObject({ duesPaidThrough: 2026, memberClass: "L" });
+      // Honorary Life is kept paid through next year, whatever the billing office's file says.
+      expect(await getMember(db, "1000003")).toMatchObject({ duesPaidThrough: 2027, memberClass: "L", duesAssessmentBalance: 0 });
     });
 
     it("builds no new date formatters on a repeat visit to the Overview, which kept it over the Worker's CPU limit", async () => {
@@ -1189,22 +1195,49 @@ describe("API + Wallet", () => {
       expect(built).toBe(0);
     });
 
-    it("flags Honorary Life members who aren't paid through this year", async () => {
+    it("shows Regular in the Class column", async () => {
       const { cookie } = await officer();
-      const pj = (await getMember(db, "1000003"))!; // paid through 2025
-      expect((await post("/admin/roster/1000003", cookie, { ...memberToRow(pj), member_class: "L" })).status).toBe(303);
+      const john = (await getMember(db, "1000001"))!;
+      expect((await post("/admin/roster/1000001", cookie, { ...memberToRow(john), member_class: "R" })).status).toBe(303);
       const list = await (await app.request("/admin/roster", { headers: { cookie } })).text();
-      expect(list.match(/Check Honorary Life/g)).toHaveLength(1);
-      const filtered = await (await app.request("/admin/roster?group=honorary-life", { headers: { cookie } })).text();
-      expect(filtered).toContain("O&#39;Testing");
-      expect(filtered).not.toContain(">1000001<");
-      expect(await (await app.request("/admin/roster/1000003", { headers: { cookie } })).text()).toContain("not 2026. Check with the billing office");
-      expect(await (await app.request("/admin", { headers: { cookie } })).text()).toContain("1 Honorary Life member isn't paid through 2026");
+      expect(list).toContain("<td>Regular</td>");
+      expect(list).not.toContain("<td>R</td>");
+      expect(await (await app.request("/admin/roster?class=Regular", { headers: { cookie } })).text()).toContain('href="/admin/roster/1000001"');
+    });
 
-      // Paid through this year, the flag goes away.
-      expect((await post("/admin/roster/1000003", cookie, { ...memberToRow(pj), member_class: "L", dues_paid_through: "2026" })).status).toBe(303);
+    it("keeps Honorary Life and recurring-dues members paid through next year, and moves them on when the year turns", async () => {
+      const { cookie } = await officer();
+      await db.run("INSERT INTO passes (serial, member_number, kind, auth_token, updated_at) VALUES ('pj', '1000003', 'council', 't', 1)");
+      // Set to Honorary Life: balance $0 and paid through next year, whatever was typed. No flag to check him.
+      const pj = (await getMember(db, "1000003"))!; // paid through 2025
+      expect((await post("/admin/roster/1000003", cookie, { ...memberToRow(pj), member_class: "L", dues_assessment_balance: "25.00" })).status).toBe(303);
+      expect(await getMember(db, "1000003")).toMatchObject({ memberClass: "L", duesPaidThrough: 2027, duesAssessmentBalance: 0 });
       expect(await (await app.request("/admin/roster", { headers: { cookie } })).text()).not.toContain("Check Honorary Life");
       expect(await (await app.request("/admin", { headers: { cookie } })).text()).not.toContain("Honorary Life member");
+      expect(await (await app.request("/admin/roster/1000003", { headers: { cookie } })).text()).not.toContain("Check with the billing office");
+      // His card runs to the end of next year.
+      expect(cardValidUntil((await getMember(db, "1000003"))!).toISOString()).toBe(cardValidUntil({ duesPaidThrough: 2027 }).toISOString());
+
+      // Recurring dues: paid through next year too. The balance stays as it is.
+      const john = (await getMember(db, "1000001"))!; // paid through 2026
+      expect((await post("/admin/roster/1000001", cookie, { ...memberToRow(john), recurring_dues: "yes", dues_assessment_balance: "10.00" })).status).toBe(303);
+      expect(await getMember(db, "1000001")).toMatchObject({ recurringDues: true, duesPaidThrough: 2027, duesAssessmentBalance: 10 });
+
+      // Nothing to do until the year turns.
+      expect((await keepCardsPaidAhead(db, noPush)).updated).toBe(0);
+
+      // Jan 1: both move to 2028, the change is in the history, their cards are refreshed, and it isn't counted as dues paid.
+      vi.setSystemTime(new Date("2027-01-01T12:00:00Z"));
+      const r = await keepCardsPaidAhead(db, noPush);
+      expect(r.changed.sort()).toEqual(["1000001", "1000003"]);
+      expect((await getMember(db, "1000003"))!.duesPaidThrough).toBe(2028);
+      expect((await getMember(db, "1000001"))!.duesPaidThrough).toBe(2028);
+      expect((await history("1000003")).at(-1)).toMatchObject({ officer: "dues-rules", action: "dues" });
+      expect((await db.get<{ updated_at: number }>("SELECT updated_at FROM passes WHERE serial = 'pj'"))!.updated_at).toBeGreaterThan(1);
+      expect((await keepCardsPaidAhead(db, noPush)).updated).toBe(0);
+
+      // A member on neither is left alone.
+      expect((await getMember(db, "1000002"))!.duesPaidThrough).toBeLessThan(2028);
     });
 
     it("lets an admin choose which tabs an officer can open", async () => {

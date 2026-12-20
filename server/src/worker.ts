@@ -4,6 +4,7 @@ import { initConfig } from "./config.js";
 import { d1, type D1Like } from "./platform/d1.js";
 import { r2Backups, runBackup, type R2Like } from "./backup.js";
 import { apnsHost, apnsReason, type ApnsTransport, type PushResult } from "./push/apns.js";
+import { keepCardsPaidAhead } from "./cards.js";
 
 interface Fetcher {
   fetch(input: string, init?: RequestInit): Promise<Response>;
@@ -51,15 +52,25 @@ export default {
     return app.fetch(request, env, ctx as never);
   },
 
-  /** The nightly cron (wrangler.toml [triggers]): saves a copy of the roster and the waiting list. */
+  /**
+   * The nightly cron (wrangler.toml [triggers]): keeps Honorary Life and recurring-dues members paid through next
+   * year (refreshing their cards when the year turns), and saves a copy of the roster and the waiting list.
+   */
   scheduled(_event: unknown, env: Env, ctx: ExecutionContext) {
     initConfig(env);
+    const db = d1(env.DB);
+    ctx.waitUntil(
+      keepCardsPaidAhead(db, workerApns(env)).then(
+        (r) => r.updated && console.log(`dues check: ${r.updated} members moved to next year, ${r.walletPushes} Wallet pushes, ${r.googleWalletUpdates} Google updates`),
+        (e) => console.error("dues check failed", e),
+      ),
+    );
     if (!env.ROSTER_BACKUPS) {
       console.log("roster backup skipped: no ROSTER_BACKUPS bucket");
       return;
     }
     ctx.waitUntil(
-      runBackup(d1(env.DB), r2Backups(env.ROSTER_BACKUPS)).then(
+      runBackup(db, r2Backups(env.ROSTER_BACKUPS)).then(
         (r) => console.log(`roster backup ${r.date}: ${r.members} members, ${r.pending} waiting, ${r.deleted} old copies deleted`),
         (e) => console.error("roster backup failed", e),
       ),
