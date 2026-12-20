@@ -2,14 +2,14 @@ import { z } from "zod";
 import type { DB } from "./db.js";
 import { now } from "./db.js";
 import { addLibraryPicture, libraryUrl, type LibraryPicture } from "./display-uploads.js";
-import type { Slide } from "./feeds/display.js";
+import { MAX_WIDGET_ITEMS, WIDGET_SOURCES, type Slide, type WidgetData } from "./feeds/display.js";
 import { SLIDE_KINDS, type SlideKind } from "./settings.js";
 
 /**
  * Slide layouts for the Apple TV display, kept on the Slides tab's Edit tab. Each kind of slide has one layout that the
  * website's content fills, and each custom slide has its own. A layout is a set of parts placed on the slide as
- * percentages of its width and height: text (lines whose {placeholders} the slide's content fills), a picture, a QR code
- * or the group boxes. The server fills each slide's layout in (`resolveLayout`), and the TV and the dashboard draw the
+ * percentages of its width and height: text (lines whose {placeholders} the slide's content fills), a picture, a QR code,
+ * the group boxes, or a widget (a list that fills itself from the website, like this week's Tuesday groups). The server fills each slide's layout in (`resolveLayout`), and the TV and the dashboard draw the
  * result the same way, shrinking a part's text until it fits its box.
  */
 
@@ -34,9 +34,24 @@ const QrPart = z.object({
   pictureId: z.number().int().positive().optional(),
 });
 const GroupsPart = z.object({ id, type: z.literal("groups"), ...box });
+const WidgetPart = z.object({
+  id, type: z.literal("widget"), ...box,
+  source: z.enum(WIDGET_SOURCES),
+  /** Only what happens on this day, 0 for Sunday to 6 for Saturday. */
+  weekday: z.number().int().min(0).max(6).optional(),
+  /** Only titles with these words in them. */
+  match: z.string().max(60).optional(),
+  count: z.number().int().min(1).max(MAX_WIDGET_ITEMS),
+  pictures: z.boolean(),
+  /** cards: boxes in rows; list: one under another with the picture beside the words. */
+  look: z.enum(["cards", "list"]),
+  /** What it says when nothing matches; left empty, the widget shows nothing. */
+  empty: z.string().max(120).optional(),
+});
+export type WidgetSpec = z.infer<typeof WidgetPart>;
 export const LayoutSchema = z.object({
   background: z.object({ style: z.enum(["navy", "gradient", "picture"]), pictureId: z.number().int().positive().optional() }),
-  parts: z.array(z.discriminatedUnion("type", [TextPart, ImagePart, QrPart, GroupsPart])).max(30),
+  parts: z.array(z.discriminatedUnion("type", [TextPart, ImagePart, QrPart, GroupsPart, WidgetPart])).max(30),
 });
 export type Layout = z.infer<typeof LayoutSchema>;
 export type LayoutPart = Layout["parts"][number];
@@ -170,7 +185,25 @@ export type ResolvedPart =
   | { id: string; type: "text"; x: number; y: number; w: number; h: number; align: "left" | "center" | "right"; valign: "top" | "center" | "bottom"; lines: { text: string; size: number; color: "white" | "gold" | "navy"; italic?: boolean }[] }
   | { id: string; type: "image"; x: number; y: number; w: number; h: number; imageUrl: string | null; shield: boolean }
   | { id: string; type: "qr"; x: number; y: number; w: number; h: number; imageUrl: string | null; url: string | null }
-  | { id: string; type: "groups"; x: number; y: number; w: number; h: number };
+  | { id: string; type: "groups"; x: number; y: number; w: number; h: number }
+  | { id: string; type: "widget"; x: number; y: number; w: number; h: number; look: "cards" | "list"; items: WidgetEntry[]; empty: string | null };
+/** One line of a widget, as the TV shows it. */
+export interface WidgetEntry {
+  title: string;
+  detail: string;
+  place: string;
+  imageUrl: string | null;
+}
+
+/** What a widget lists with its settings: the day, the words in the title, how many, with or without pictures. */
+export function widgetEntries(spec: WidgetSpec, data: WidgetData): WidgetEntry[] {
+  const words = spec.match?.trim().toLowerCase();
+  return data[spec.source]
+    .filter((i) => spec.weekday === undefined || i.weekday === spec.weekday)
+    .filter((i) => !words || i.title.toLowerCase().includes(words))
+    .slice(0, spec.count)
+    .map((i) => ({ title: i.title, detail: spec.weekday === undefined ? i.when : i.time, place: i.place, imageUrl: spec.pictures ? i.imageUrl : null }));
+}
 export interface ResolvedLayout {
   background: { style: "navy" | "gradient" | "picture"; imageUrl: string | null };
   parts: ResolvedPart[];
@@ -183,6 +216,8 @@ export interface ResolveContext {
   /** The council meeting's picture on the website. */
   meetingLogoUrl: string | null;
   joinUrl: string | null;
+  /** What the widgets can list; without it, they list nothing. */
+  widgets?: WidgetData;
 }
 
 /** A layout with the slide's content filled in: what the TV and the preview draw. */
@@ -220,6 +255,12 @@ export function resolveLayout(layout: Layout, slide: Slide, ctx: ResolveContext)
       case "groups":
         if (slide.type === "weeklyGroups" || slide.type === "monthlyGroups") parts.push({ ...at, type: "groups" });
         break;
+      case "widget": {
+        const items = ctx.widgets ? widgetEntries(p, ctx.widgets) : [];
+        const empty = items.length ? null : p.empty?.trim() || null;
+        if (items.length || empty) parts.push({ ...at, type: "widget", look: p.look, items, empty });
+        break;
+      }
     }
   }
   const bg = layout.background;
@@ -367,4 +408,11 @@ export async function moveOldUploads(db: DB): Promise<void> {
     await addCustomSlide(db, p.title, pictureLayout(pid), isPlacement(p.after) ? p.after : "end", !!Number(p.shown));
   }
   await db.batch([["DELETE FROM display_uploads", []], ["DELETE FROM display_picture_slides", []]]);
+}
+
+/** The lists the shown slides' widgets use, so their pictures are looked up even with those slides turned off. */
+export function widgetSources(layouts: Layout[]): Set<keyof WidgetData> {
+  const out = new Set<keyof WidgetData>();
+  for (const l of layouts) for (const p of l.parts) if (p.type === "widget" && !p.hidden && p.pictures) out.add(p.source);
+  return out;
 }

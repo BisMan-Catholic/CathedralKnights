@@ -3,7 +3,7 @@ import { now } from "../db.js";
 import { decodeEntities } from "../util/html.js";
 import { zoneFormatter } from "../util/time.js";
 import type { CalendarEvent } from "./calendar.js";
-import type { NewsEntry } from "./news.js";
+import type { NewsEntry, NewsItem } from "./news.js";
 import type { ResolvedLayout } from "../display-layouts.js";
 import { SLIDE_KINDS, type SlideKind } from "../settings.js";
 
@@ -325,8 +325,10 @@ export const isCouncilMeeting = (e: CalendarEvent) => /council\s+meeting/i.test(
  * The website pages whose pictures the slides use, most wanted first: award posts without a picture in the feed,
  * the meeting, each weekly and monthly group (its logo) and the one-time events (their flyers).
  */
-export function picturePages(events: CalendarEvent[], awards: Award[], show: Partial<Record<SlideKind, boolean>>, now = new Date()): string[] {
+export function picturePages(events: CalendarEvent[], awards: Award[], show: Partial<Record<SlideKind, boolean>>, now = new Date(), widgets: ReadonlySet<WidgetSource> = new Set()): string[] {
   const on = (kind: SlideKind) => show[kind] !== false;
+  // A widget showing groups or events with pictures needs their pictures even with those slides turned off.
+  const wants = (kind: SlideKind, source: WidgetSource) => on(kind) || widgets.has(source);
   const upcoming = events.filter((e) => new Date(e.end) > now && e.source === "council");
   // Each repeating event once, by its next time.
   const firstOf = (keep: (e: CalendarEvent) => boolean) => {
@@ -336,9 +338,9 @@ export function picturePages(events: CalendarEvent[], awards: Award[], show: Par
   const pages = [
     ...awards.filter((a) => !a.textImageUrl && on(a.kind)).map((a) => a.link),
     ...(on("meeting") || on("join") ? upcoming.filter(isCouncilMeeting).slice(0, 1).map((e) => e.url ?? "") : []),
-    ...(on("weeklyGroups") ? firstOf((e) => e.repeat?.frequency === "weekly" && e.category !== "meeting") : []),
-    ...(on("monthlyGroups") ? firstOf((e) => e.repeat?.frequency === "monthly" && e.category !== "meeting") : []),
-    ...(on("event") ? upcoming.filter((e) => !e.recurring && e.category !== "meeting").slice(0, 6).map((e) => e.url ?? "") : []),
+    ...(wants("weeklyGroups", "weekly") ? firstOf((e) => e.repeat?.frequency === "weekly" && e.category !== "meeting") : []),
+    ...(wants("monthlyGroups", "monthly") ? firstOf((e) => e.repeat?.frequency === "monthly" && e.category !== "meeting") : []),
+    ...(wants("event", "events") ? upcoming.filter((e) => !e.recurring && e.category !== "meeting").slice(0, widgets.has("events") ? MAX_WIDGET_ITEMS : 6).map((e) => e.url ?? "") : []),
   ];
   return [...new Set(pages.filter(Boolean))];
 }
@@ -514,4 +516,68 @@ export function buildSlides(events: CalendarEvent[], awards: Award[], pictures: 
     });
   }
   return opts.customSlides?.length ? placeCustomSlides(slides, opts.customSlides) : slides;
+}
+
+// ---- Widgets: lists that fill themselves from the website, placed on any slide ----
+
+/** What a widget lists: the weekly groups, the monthly gatherings, the one-time events coming up, or the news. */
+export const WIDGET_SOURCES = ["weekly", "monthly", "events", "news"] as const;
+export type WidgetSource = (typeof WIDGET_SOURCES)[number];
+export const MAX_WIDGET_ITEMS = 12;
+
+/** One thing a widget can list, with what its settings choose by. */
+export interface WidgetItem {
+  title: string;
+  /** The day it happens, 0 for Sunday to 6 for Saturday, in the council's time zone; null for news. */
+  weekday: number | null;
+  /** When, in words: "Every Tuesday · 6:30 AM", "4th Sunday of the month · 7:30 PM", "Sunday, December 20 · 6:00 AM". */
+  when: string;
+  /** Just the time, for a widget that shows one day. */
+  time: string;
+  place: string;
+  imageUrl: string | null;
+}
+export type WidgetData = Record<WidgetSource, WidgetItem[]>;
+export const emptyWidgetData = (): WidgetData => ({ weekly: [], monthly: [], events: [], news: [] });
+
+const WEEKDAY_INDEX: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
+/** Everything the widgets can list right now, in the order they list it. */
+export function widgetData(events: CalendarEvent[], news: NewsItem[], pictures: Map<string, string | null>, opts: { timeZone: string; now?: Date }): WidgetData {
+  const today = opts.now ?? new Date();
+  const tz = opts.timeZone;
+  const fmt = (o: Intl.DateTimeFormatOptions) => zoneFormatter(tz, o);
+  const timeOf = (e: CalendarEvent) => (e.allDay ? "All day" : fmt({ hour: "numeric", minute: "2-digit" }).format(new Date(e.start)));
+  const weekday = (iso: string) => WEEKDAY_INDEX[fmt({ weekday: "short" }).format(new Date(iso))] ?? null;
+  const minutes = (iso: string) => {
+    const p = Object.fromEntries(fmt({ hourCycle: "h23", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+    return Number(p.hour) * 60 + Number(p.minute);
+  };
+  const picture = (e: CalendarEvent) => (e.url && pictures.get(e.url)) || null;
+  const upcoming = events.filter((e) => new Date(e.end) > today && e.source === "council" && e.category !== "meeting");
+  const firstOf = (keep: (e: CalendarEvent) => boolean, until?: Date) => {
+    const seen = new Map<string, CalendarEvent>();
+    for (const e of upcoming) if (keep(e) && (!until || new Date(e.start) < until) && !seen.has(e.uid)) seen.set(e.uid, e);
+    return [...seen.values()];
+  };
+  const item = (e: CalendarEvent, when: string): WidgetItem => {
+    const time = timeOf(e);
+    return { title: e.title, weekday: weekday(e.start), when: e.allDay ? when : `${when} · ${time}`, time, place: e.location, imageUrl: picture(e) };
+  };
+  const dayName = (iso: string) => fmt({ weekday: "long" }).format(new Date(iso));
+  // This week's groups from Monday, each at its next time, by time of day.
+  const weekly = firstOf((e) => e.repeat?.frequency === "weekly", new Date(today.getTime() + 7 * DAY * 1000))
+    .map((e) => ({ e, day: ((weekday(e.start) ?? 0) + 6) % 7, at: minutes(e.start) }))
+    .sort((a, b) => a.day - b.day || a.at - b.at)
+    .map(({ e }) => item(e, `Every ${dayName(e.start)}`));
+  const monthly = firstOf((e) => e.repeat?.frequency === "monthly").map((e) => item(e, e.repeat!.label));
+  const oneTime = upcoming
+    .filter((e) => !e.recurring)
+    .slice(0, MAX_WIDGET_ITEMS * 3)
+    .map((e) => item(e, fmt({ weekday: "long", month: "long", day: "numeric" }).format(new Date(e.start))));
+  const posts = news.slice(0, MAX_WIDGET_ITEMS).map((n): WidgetItem => {
+    const when = fmt({ month: "long", day: "numeric", year: "numeric" }).format(new Date(n.published));
+    return { title: n.title, weekday: null, when, time: when, place: "", imageUrl: n.imageUrl };
+  });
+  return { weekly, monthly, events: oneTime, news: posts };
 }

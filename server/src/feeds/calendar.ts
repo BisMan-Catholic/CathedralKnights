@@ -1,5 +1,5 @@
 import * as rruleNs from "rrule";
-import { htmlToText } from "../util/html.js";
+import { decodeEntities, htmlToText } from "../util/html.js";
 import { zonedToUtc, zoneFormatter } from "../util/time.js";
 
 // rrule ships CommonJS for Node and ESM for bundlers; take rrulestr from whichever shape we get.
@@ -332,6 +332,61 @@ export function websiteEventUrl(website: string) {
       .replace(/^-+|-+$/g, "");
     return slug ? `${base}/events/${slug}` : `${base}/events`;
   };
+}
+
+/** An event as the website's events page lists it: the page its title opens and its picture, full size. */
+export interface ListedEvent {
+  url: string;
+  imageUrl: string | null;
+}
+
+/** An event title as the events page and the calendar feed can both spell it, for matching the two. */
+export const eventTitleKey = (title: string) =>
+  decodeEntities(title).normalize("NFKC").replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
+
+/**
+ * The events on the website's events page (/events), by title: where each title's link goes and its picture. The
+ * calendar feed has neither, and an event's page can't be worked out from its title ("Men's Movie Night" opens
+ * /events/mens-movie-night-2, the men's groups open their tab on the Men page). The page shows a small copy of each
+ * picture under /pictures-calendar-thumb/; the full-size one is the same file under /pictures/. A repeating event's
+ * link to one day's page (/events/the-forge/20261221) becomes its page (/events/the-forge).
+ */
+export function listedEvents(html: string, website: string): Map<string, ListedEvent> {
+  const base = website.replace(/\/$/, "");
+  const absolute = (href: string) => {
+    try {
+      return new URL(decodeEntities(href), `${base}/`).toString();
+    } catch {
+      return null;
+    }
+  };
+  const thumbs = new Map<string, string>();
+  const titles: [string, string][] = [];
+  for (const m of html.matchAll(/<a\b[^>]*?\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+    const href = absolute(m[1]);
+    if (!href) continue;
+    const inner = m[2];
+    const img = inner.match(/<img\b[^>]*?\b(?:data-src|src)\s*=\s*["']([^"']*\/pictures-calendar-thumb\/[^"']+)["']/i);
+    if (img) {
+      if (!thumbs.has(href)) thumbs.set(href, decodeEntities(img[1]).replace("/pictures-calendar-thumb/", "/pictures/"));
+      continue;
+    }
+    const text = inner.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    if (text && !/^(read more|more info|see more|sign up|join meeting|volunteer)/i.test(text)) titles.push([text, href]);
+  }
+  const out = new Map<string, ListedEvent>();
+  for (const [text, href] of titles) {
+    const key = eventTitleKey(text);
+    if (out.has(key) || !thumbs.has(href) && !/\/events\/|#tabContent/i.test(href)) continue;
+    out.set(key, { url: href.replace(/(\/events\/[^/?#]+)\/\d{8}(?=$|[?#])/, "$1"), imageUrl: thumbs.get(href) ?? null });
+  }
+  return out;
+}
+
+/** Each event's page: the one the events page links its title to, else the address worked out from its title. */
+export function listedEventUrl(listed: Map<string, ListedEvent>, website: string) {
+  const guess = websiteEventUrl(website);
+  return (title: string) => listed.get(eventTitleKey(title))?.url ?? guess(title);
 }
 
 /** @deprecated Prefer websiteEventUrl so "View on website" opens the event, not the calendar index. */
