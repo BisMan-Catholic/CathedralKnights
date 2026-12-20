@@ -7,7 +7,7 @@ import {
 } from "../display-layouts.js";
 import { addLibraryPicture, deleteLibraryPicture, libraryUrl, listLibrary, MAX_LIBRARY_PICTURES, MAX_PICTURE_BYTES, pictureTitle, sniffImage } from "../display-uploads.js";
 import { loadDisplayParts } from "../feeds/display-feed.js";
-import type { Slide } from "../feeds/display.js";
+import { emptyWidgetData, type Slide } from "../feeds/display.js";
 import { displaySettings, MAX_SLIDE_SECONDS, MIN_SLIDE_SECONDS, saveDisplaySettings, SLIDE_KINDS, type SlideKind } from "../settings.js";
 import { esc } from "../util/html.js";
 import { type AdminEnv, officerPage } from "./admin-auth.js";
@@ -142,6 +142,7 @@ export function slidesRoutes(admin: Hono<AdminEnv>, db: DB, fetchText: (url: str
         days: slide.type === "weeklyGroups" ? slide.days : [],
         items: slide.type === "monthlyGroups" ? slide.items : [],
         meetingLogoUrl: parts?.meetingLogoUrl ?? null,
+        widgets: parts?.widgets ?? emptyWidgetData(),
         joinUrl: parts?.joinUrl ?? `${config.publicUrl}/join`,
         pictures: library.map((p) => ({ id: p.id, title: p.title, url: libraryUrl(config.publicUrl, p) })),
       };
@@ -152,7 +153,7 @@ export function slidesRoutes(admin: Hono<AdminEnv>, db: DB, fetchText: (url: str
         ${custom.length < MAX_CUSTOM_SLIDES ? `<form method="post" action="/admin/slides/custom" style="margin:0 0 14px"><button type="submit" class="btn secondary" style="margin:0">New custom slide</button></form>` : ""}
         <p class="muted">${kind
           ? `${esc(KINDS[kind].from)} ${current ? "Shown with what's on the website now." : "Nothing on the website for this slide right now, so it's shown with sample words."}${saved ? "" : " This is today's layout; nothing is saved for it yet."}`
-          : "A slide of your own: add text, pictures and QR codes."} Drag a part to move it and its gold corner to resize it. Text gets smaller to fit its part, on the TV too.</p>
+          : "A slide of your own: add text, pictures, QR codes and widgets."} Drag a part to move it and its gold corner to resize it. Text gets smaller to fit its part, on the TV too.</p>
         <div class="editor"><div><div id="editor-canvas"></div></div><div class="ed-panel" id="editor-panel"></div></div>
         <form method="post" action="/admin/slides/edit/${esc(editKey)}" id="editor-form">
           <input type="hidden" name="layout" id="layout-json" value="">

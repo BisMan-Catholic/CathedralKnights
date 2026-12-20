@@ -5,8 +5,8 @@ import type { DB } from "../src/db.js";
 import { openSqlite as openDb } from "../src/platform/node-sqlite.js";
 import { describeRepeat, eventTitleKey, expandCalendar, listedEvents, listedEventUrl } from "../src/feeds/calendar.js";
 import { parseNews, parseNewsEntries } from "../src/feeds/news.js";
-import { awardDisplayName, awardName, awardsFromEntry, buildSlides, latestAwards, pagePicture, pagePictures, picturePages, placeCustomSlides, saveAwards, type CustomSlide } from "../src/feeds/display.js";
-import { defaultLayout, fillLine, LayoutSchema, resolveLayout } from "../src/display-layouts.js";
+import { awardDisplayName, awardName, awardsFromEntry, buildSlides, latestAwards, pagePicture, pagePictures, picturePages, placeCustomSlides, saveAwards, widgetData, type CustomSlide } from "../src/feeds/display.js";
+import { addCustomSlide, defaultLayout, fillLine, LayoutSchema, resolveLayout, widgetSources, type Layout } from "../src/display-layouts.js";
 import { createApp } from "../src/app.js";
 import { initConfig } from "../src/config.js";
 
@@ -266,6 +266,64 @@ describe("display slides", () => {
     expect(LayoutSchema.safeParse({ background: { style: "navy" }, parts: [{ id: "x", type: "text", x: 0, y: 0, w: 0, h: 10, align: "left", valign: "top", lines: [] }] }).success).toBe(false);
   });
 
+  describe("widgets", () => {
+    const news = parseNews(fx("news-display.xml"), "https://example.test");
+    const data = widgetData(events, news, pictures, { timeZone: "America/Chicago", now: NOW });
+    const ctx = { council: "0000", pictureUrl: () => null, meetingLogoUrl: null, joinUrl: null, widgets: data };
+    const slide = { type: "custom" as const, id: "custom-1", title: "Wednesday groups" };
+    const widget = (settings: Record<string, unknown>) => {
+      const layout = LayoutSchema.parse({ background: { style: "navy" }, parts: [{ id: "w", type: "widget", x: 5, y: 20, w: 90, h: 70, source: "weekly", count: 6, pictures: true, look: "cards", ...settings }] });
+      return resolveLayout(layout, slide, ctx).parts[0];
+    };
+
+    it("lists this week's groups from Monday, each at its time", () => {
+      expect(data.weekly.map((i) => [i.title, i.when])).toEqual([
+        ["The Forge", "Every Monday · 7:00 PM"],
+        ["Reasonable Faith", "Every Wednesday · 6:00 PM"],
+        ["Dads in Prayer", "Every Wednesday · 8:30 PM"],
+        ["The Foxhole", "Every Saturday · 6:30 AM"],
+      ]);
+      expect(data.monthly.map((i) => i.title)).toEqual(["1st Wed. Votive Mass for St. Joseph", "Men's Movie Night"]);
+      expect(data.events.map((i) => [i.title, i.when])).toEqual([["4th Sunday of Advent Breakfast", "Sunday, December 20 · 6:00 AM"]]);
+      expect(data.news.length).toBeGreaterThan(0);
+      expect(data.news[0].weekday).toBeNull();
+    });
+
+    it("shows only the day it's set to, with just the time", () => {
+      expect(widget({ weekday: 3 })).toMatchObject({
+        type: "widget",
+        look: "cards",
+        empty: null,
+        items: [
+          { title: "Reasonable Faith", detail: "6:00 PM", place: "", imageUrl: null },
+          { title: "Dads in Prayer", detail: "8:30 PM", place: "", imageUrl: null },
+        ],
+      });
+      const monday = widget({ weekday: 1, look: "list" });
+      expect(monday).toMatchObject({ look: "list", items: [{ title: "The Forge", imageUrl: "https://files.example.test/pictures/2026/12/forge.jpeg" }] });
+      expect(widget({ weekday: 1, pictures: false })).toMatchObject({ items: [{ title: "The Forge", imageUrl: null }] });
+    });
+
+    it("picks by words in the title and how many, and says what it was told when nothing matches", () => {
+      expect(widget({ match: "FAITH" })).toMatchObject({ items: [{ title: "Reasonable Faith", detail: "Every Wednesday · 6:00 PM" }] });
+      expect(widget({ count: 2 }).type === "widget" && (widget({ count: 2 }) as { items: unknown[] }).items).toHaveLength(2);
+      expect(widget({ weekday: 2, empty: "No groups on Tuesday this week." })).toMatchObject({ items: [], empty: "No groups on Tuesday this week." });
+      // Without a line for nothing, the widget isn't drawn.
+      expect(widget({ weekday: 2 })).toBeUndefined();
+      expect(LayoutSchema.safeParse({ background: { style: "navy" }, parts: [{ id: "w", type: "widget", x: 0, y: 0, w: 10, h: 10, source: "weekly", count: 13, pictures: true, look: "cards" }] }).success).toBe(false);
+    });
+
+    it("looks up the pictures a widget needs even with that kind of slide turned off", () => {
+      const layout: Layout = { background: { style: "navy" }, parts: [{ id: "w", type: "widget", x: 0, y: 0, w: 10, h: 10, source: "weekly", count: 6, pictures: true, look: "list" }] };
+      const sources = widgetSources([layout]);
+      expect([...sources]).toEqual(["weekly"]);
+      const off = { weeklyGroups: false, monthlyGroups: false, event: false };
+      expect(picturePages(events, [], off, NOW)).not.toContain("https://example.test/events/the-forge");
+      expect(picturePages(events, [], off, NOW, sources)).toContain("https://example.test/events/the-forge");
+      expect(widgetSources([{ ...layout, parts: [{ ...layout.parts[0], pictures: false } as Layout["parts"][number]] }]).size).toBe(0);
+    });
+  });
+
   it("uses the full-size picture from the post's page, else the feed's", () => {
     const knight = slides.find((s) => s.type === "award" && s.kind === "knightOfMonth");
     expect(knight).toMatchObject({ heading: "Knight of the Month", period: "January 2027", displayName: "Knight Sample Person", imageUrl: "https://files.example.test/pictures/2026/12/sample.jpeg",
@@ -378,6 +436,22 @@ describe("GET /api/display", () => {
     expect(fetched).toContain(`${SITE}/events`);
     expect(fetched.filter((u) => /men#tabContent|\/events\/(the-forge|men-s-movie-night)/.test(u))).toEqual([]);
     expect(fetched).toContain(`${SITE}/events/reasonable-faith`);
+  });
+
+  it("fills a custom slide's widget with that day's groups and their logos", async () => {
+    eventsPage = eventsFixture();
+    await addCustomSlide(db, "Saturday men's group", {
+      background: { style: "gradient" },
+      parts: [{ id: "w", type: "widget", x: 6, y: 20, w: 88, h: 70, source: "weekly", weekday: 6, count: 4, pictures: true, look: "cards" }],
+    });
+    const app = createApp(db, { fetchText });
+    const body = await (await app.request("/api/display")).json();
+    const custom = body.slides.find((s: { type: string }) => s.type === "custom");
+    expect(custom.layout.parts).toEqual([
+      { id: "w", type: "widget", x: 6, y: 20, w: 88, h: 70, look: "cards", empty: null, items: [
+        { title: "The Foxhole", detail: "6:30 AM", place: "Basement Room #3", imageUrl: "https://files.example.test/29526/pictures/2026/12/The%20Foxhole.jpeg?t=1797355259000" },
+      ] },
+    ]);
   });
 
   it("links events to the pages the events page gives them in the app's events list", async () => {

@@ -16,6 +16,9 @@ export const SLIDE_STYLE = `<style>
 .tv-box{flex:0 1 26cqw;min-width:0;padding:calc(1.4cqw*var(--s));border-radius:1.6cqw;background:#0b2a55;border:.2cqw solid rgba(226,179,60,.55);box-shadow:0 0 1.6cqw rgba(226,179,60,.55);overflow-wrap:break-word}
 .tv-box p{margin:0 0 calc(.5cqw*var(--s))}.tv-week{gap:calc(1.2cqw*var(--s))}.tv-week .tv-box{flex:1 1 0;max-width:24cqw;padding:calc(1cqw*var(--s)) calc(.7cqw*var(--s))}.tv-item{margin-top:calc(.7cqw*var(--s))}
 .tv-group-logo{display:block;margin:0 auto calc(.4cqw*var(--s));max-width:100%;max-height:calc(9cqw*var(--s));object-fit:contain;border-radius:.6cqw}
+.tv-wcards{display:grid;gap:calc(2cqw*var(--s));justify-content:center;align-items:start;width:100%;text-align:center}.tv-wcards .tv-box{padding:calc(1.2cqw*var(--s))}
+.tv-wlist{display:flex;flex-direction:column;gap:calc(1.2cqw*var(--s));width:100%}.tv-wrow{display:flex;align-items:center;gap:calc(1.4cqw*var(--s))}.tv-wrow img{flex:0 0 auto;width:calc(10cqw*var(--s));max-height:calc(8cqw*var(--s));object-fit:contain;border-radius:.6cqw}
+.tv-wrow div{min-width:0;overflow-wrap:break-word}.tv-widget p{margin:0 0 calc(.3cqw*var(--s))}.tv-wempty{text-align:center;font-style:italic}
 .player .tv{display:none}.player .tv.on{display:block}.player-bar{display:flex;align-items:center;gap:10px;margin-top:10px}.player-bar button{margin:0;padding:8px 14px;font-size:15px}
 .subtabs{display:flex;gap:6px;margin:0 0 14px}.subtabs a{padding:7px 14px;border-radius:10px;border:1px solid var(--accent);color:var(--accent);text-decoration:none;font-weight:600;font-size:15px}.subtabs a[aria-current]{background:var(--accent);color:#fff}
 @media (prefers-color-scheme:dark){.subtabs a[aria-current]{color:#0e1117}}
@@ -66,6 +69,24 @@ export const RENDERER_SCRIPT = (shieldUrl: string) =>
     }
     return wrap;
   }
+  // A widget: its entries in boxes (cards) or one under another (list), or what it says when there are none.
+  function widget(p) {
+    const lines = (i) => [[i.title, 2.1, "tv-gold"], [i.detail, 1.8, "tv-white", true], [i.place, 1.4, "tv-white"]].filter((l) => l[0]).map((l) => {
+      const n = el("p", l[2], l[0]); n.style.fontSize = fs(l[1]); if (l[3]) n.style.fontStyle = "italic"; if (l[1] < 1.5) n.style.opacity = ".85"; return n;
+    });
+    if (!p.items.length) { const n = el("p", "tv-gold tv-wempty", p.empty || ""); n.style.fontSize = fs(2.4); const w = el("div"); w.append(n); return w; }
+    if (p.look === "list") {
+      const list = el("div", "tv-wlist");
+      p.items.forEach((i) => { const row = el("div", "tv-wrow"); if (i.imageUrl) row.append(picture(i.imageUrl)); const words = el("div"); words.append(...lines(i)); row.append(words); list.append(row); });
+      return list;
+    }
+    const n = p.items.length;
+    const cols = n <= 4 ? n : Math.min(6, Math.ceil(n / 2));
+    const grid = el("div", "tv-wcards");
+    grid.style.gridTemplateColumns = "repeat(" + cols + ", minmax(0, " + (cols <= 3 ? 26 : 20) + "cqw))";
+    p.items.forEach((i) => { const box = el("div", "tv-box"); if (i.imageUrl) box.append(picture(i.imageUrl, "tv-group-logo")); box.append(...lines(i)); grid.append(box); });
+    return grid;
+  }
   function partNode(p, slide) {
     const n = el("div", "tv-part tv-" + p.type);
     n.style.left = p.x + "%"; n.style.top = p.y + "%"; n.style.width = p.w + "%"; n.style.height = p.h + "%";
@@ -93,6 +114,8 @@ export const RENDERER_SCRIPT = (shieldUrl: string) =>
       n.append(box);
     } else if (p.type === "groups") {
       n.append(groups(slide));
+    } else if (p.type === "widget") {
+      n.append(widget(p));
     }
     return n;
   }
@@ -106,7 +129,7 @@ export const RENDERER_SCRIPT = (shieldUrl: string) =>
   }
   // Each part's text and boxes get smaller in small steps until they fit inside the part, as on the TV.
   function fit(tv) {
-    tv.querySelectorAll(".tv-text, .tv-groups").forEach((n) => {
+    tv.querySelectorAll(".tv-text, .tv-groups, .tv-widget").forEach((n) => {
       const inner = n.firstElementChild;
       if (!inner) return;
       let s = 1;
@@ -172,6 +195,16 @@ export const EDITOR_SCRIPT = String.raw`<script>(() => {
       return Object.assign(base, { imageUrl: url, shield: !url && (p.source === "shield" || (p.fallback || (p.source === "logo" ? "shield" : "none")) === "shield") });
     }
     if (p.type === "qr") { const img = p.source === "library" ? pictureUrl(p.pictureId) : null; return Object.assign(base, { imageUrl: img, url: img ? null : p.source === "link" ? (p.url || "") : data.joinUrl }); }
+    if (p.type === "widget") {
+      // The same choosing as the server's widgetEntries.
+      const words = (p.match || "").trim().toLowerCase();
+      const items = (data.widgets[p.source] || [])
+        .filter((i) => p.weekday === undefined || i.weekday === p.weekday)
+        .filter((i) => !words || i.title.toLowerCase().includes(words))
+        .slice(0, p.count)
+        .map((i) => ({ title: i.title, detail: p.weekday === undefined ? i.when : i.time, place: i.place, imageUrl: p.pictures ? i.imageUrl : null }));
+      return Object.assign(base, { look: p.look, items: items, empty: items.length ? null : ((p.empty || "").trim() || "(Nothing matches right now, so this widget won't show.)") });
+    }
     return base;
   }
   function render() {
@@ -230,7 +263,7 @@ export const EDITOR_SCRIPT = String.raw`<script>(() => {
     if (!p) {
       panel.append(el("p", "muted", "Click a part of the slide to change it, drag it to move it, or add a part."));
     } else {
-      panel.append(el("h3", "", { text: "Text", image: "Picture", qr: "QR code", groups: "Group boxes" }[p.type]));
+      panel.append(el("h3", "", { text: "Text", image: "Picture", qr: "QR code", groups: "Group boxes", widget: "Widget" }[p.type]));
       const boxes = el("div", "boxes");
       [["x", "Left %"], ["y", "Top %"], ["w", "Width %"], ["h", "Height %"]].forEach((b) => { const i = number(p[b[0]], 0.5, (v) => { p[b[0]] = v; }); i.dataset.box = b[0]; boxes.append(labeled(b[1], i)); });
       panel.append(boxes);
@@ -267,6 +300,24 @@ export const EDITOR_SCRIPT = String.raw`<script>(() => {
         panel.append(labeled("QR code", select([["join", "Opens the Tap to Join page"], ["link", "Opens another web address"], ["library", "A QR code picture from the Pictures tab"]], p.source, (v) => { p.source = v; if (v === "library" && !p.pictureId && data.pictures[0]) p.pictureId = data.pictures[0].id; })));
         if (p.source === "link") { const u = el("input"); u.type = "url"; u.placeholder = "https://"; u.value = p.url || ""; u.maxLength = 500; u.addEventListener("input", () => { p.url = u.value; render(); }); panel.append(labeled("Web address", u)); }
         if (p.source === "library") panel.append(labeled("Which picture", select(pictureOptions(), p.pictureId || "", (v) => { p.pictureId = Number(v) || undefined; })));
+      } else if (p.type === "widget") {
+        panel.append(labeled("Shows", select([["weekly", "Weekly groups"], ["monthly", "Monthly gatherings"], ["events", "Upcoming events"], ["news", "News"]], p.source, (v) => { p.source = v; if (v === "news") delete p.weekday; })));
+        if (p.source !== "news") {
+          const days = [["", "Any day"], [1, "Monday"], [2, "Tuesday"], [3, "Wednesday"], [4, "Thursday"], [5, "Friday"], [6, "Saturday"], [0, "Sunday"]];
+          panel.append(labeled("Day", select(days, p.weekday === undefined ? "" : p.weekday, (v) => { if (v === "") delete p.weekday; else p.weekday = Number(v); })));
+        }
+        const m = el("input"); m.value = p.match || ""; m.maxLength = 60; m.placeholder = "Any title";
+        m.addEventListener("input", () => { if (m.value.trim()) p.match = m.value; else delete p.match; render(); });
+        panel.append(labeled("Only titles with", m));
+        panel.append(labeled("How many, up to", number(p.count, 1, (v) => { p.count = Math.min(12, Math.max(1, Math.round(v))); })));
+        panel.append(labeled("Look", select([["cards", "Boxes side by side"], ["list", "A list"]], p.look, (v) => { p.look = v; })));
+        const pic = el("input"); pic.type = "checkbox"; pic.checked = !!p.pictures;
+        pic.addEventListener("change", () => { p.pictures = pic.checked; render(); });
+        const picLabel = el("label", "check"); picLabel.append(pic, document.createTextNode(" Show their pictures from the website")); panel.append(picLabel);
+        const e = el("input"); e.value = p.empty || ""; e.maxLength = 120; e.placeholder = "Leave empty to show nothing";
+        e.addEventListener("input", () => { if (e.value.trim()) p.empty = e.value; else delete p.empty; render(); });
+        panel.append(labeled("When nothing matches, say", e));
+        panel.append(el("p", "muted", "Fills itself from the website's calendar or news each time the slides refresh."));
       } else {
         panel.append(el("p", "muted", "The website's groups, laid out in boxes inside this part."));
       }
@@ -276,6 +327,7 @@ export const EDITOR_SCRIPT = String.raw`<script>(() => {
     panel.append(button("Text", () => addPart({ id: newId("text"), type: "text", x: 20, y: 40, w: 60, h: 20, align: "center", valign: "center", lines: [{ text: "New text", size: 3, color: "white" }] })));
     panel.append(button("Picture", () => addPart({ id: newId("picture"), type: "image", x: 35, y: 25, w: 30, h: 50, source: data.pictures.length ? "library" : "shield", pictureId: data.pictures.length ? data.pictures[0].id : undefined, fallback: "none" })));
     panel.append(button("QR code", () => addPart({ id: newId("qr"), type: "qr", x: 70, y: 25, w: 24, h: 50, source: "join" })));
+    panel.append(button("Widget", () => addPart({ id: newId("widget"), type: "widget", x: 6, y: 22, w: 88, h: 66, source: "weekly", count: 6, pictures: true, look: "cards" })));
   }
   document.addEventListener("keydown", (e) => {
     const p = layout.parts.find((x) => x.id === selected);
