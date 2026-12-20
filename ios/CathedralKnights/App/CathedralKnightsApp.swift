@@ -14,18 +14,22 @@ struct CathedralKnightsApp: App {
     var body: some Scene {
         let model = model
         WindowGroup {
-            RootView()
-                .environment(model)
-                .task {
-                    AppDelegate.model = model
-                    // Screenshot mode (UI tests): skip the permission prompt so it doesn't cover the screen.
-                    if !ProcessInfo.processInfo.arguments.contains("-screenshots") { await requestNotifications() }
-                    await model.refreshAll()
-                }
-                .onOpenURL { model.handleIncoming($0) }
-                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-                    if let url = activity.webpageURL { model.handleIncoming(url) }
-                }
+            if ProcessInfo.processInfo.arguments.contains("-imessage-screenshots") {
+                MessagesScreenshotView()
+            } else {
+                RootView()
+                    .environment(model)
+                    .task {
+                        AppDelegate.model = model
+                        // Screenshot mode (UI tests): skip the permission prompt so it doesn't cover the screen.
+                        if !ProcessInfo.processInfo.arguments.contains("-screenshots") { await requestNotifications() }
+                        await model.refreshAll()
+                    }
+                    .onOpenURL { model.handleIncoming($0) }
+                    .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                        if let url = activity.webpageURL { model.handleIncoming(url) }
+                    }
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { Self.scheduleBackgroundRefresh() }
