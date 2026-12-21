@@ -13,7 +13,7 @@ import { GoogleWalletError, googleSaveUrl, googleWalletConfigured } from "../pas
 import { ensurePassRow, passKindsFor, renderPass, verificationUrl, type PassKind } from "../passes/membership.js";
 import {
   canClaimDuesPaid, cardValidUntil, claimDuesPaid, createSession, currentDuesYear, deleteSession, displayName, duesCurrent, graceDays, memberForSession,
-  officerTitles, openDuesClaim, verifyMember, type Member,
+  officerTitles, assemblyOfficerTitles, openDuesClaim, verifyMember, type Member,
 } from "../roster.js";
 import { refreshCards } from "../cards.js";
 import { zoneFormatter } from "../util/time.js";
@@ -59,6 +59,8 @@ export function memberJson(m: Member, verifyUrl?: string) {
     officerTitle: officerTitles(m).join(", ") || null,
     /** Every office he holds, highest first. */
     officerTitles: officerTitles(m),
+    /** His Fourth Degree assembly offices, highest first, for the Assembly card only. Empty unless he's a Sir Knight. */
+    assemblyOfficerTitles: assemblyOfficerTitles(m),
     passes: passKindsFor(m),
     /** What the Android app's card shows as a QR code: the same check page as the QR code on the Wallet card. */
     verifyUrl: verifyUrl ?? null,

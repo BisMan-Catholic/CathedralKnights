@@ -151,7 +151,7 @@ export function rosterWhere(filters: RosterFilters): { sql: string; args: SqlArg
         ELSE '$0.00'
       END || ' ' ||
       CASE WHEN guest = 1 THEN 'Guest, Council ' || council_number ELSE '' END ||
-      ' ' || officer_title
+      ' ' || officer_title || ' ' || assembly_officer_title
     ), lower(?)) > 0`);
     args.push(filters.q);
   }

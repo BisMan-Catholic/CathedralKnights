@@ -8,7 +8,7 @@ import { createHash, createVerify, generateKeyPairSync, randomBytes } from "node
 import type { DB } from "../src/db.js";
 import { openSqlite as openDb } from "../src/platform/node-sqlite.js";
 import { setGraceDays } from "../src/roster.js";
-import { parseRoster, syncRoster, cardValidUntil, currentDuesYear, duesCurrent, getMember, memberToRow, officerTitles, withDuesRules } from "../src/roster.js";
+import { assemblyOfficerTitles, parseRoster, syncRoster, cardValidUntil, currentDuesYear, duesCurrent, getMember, memberToRow, officerTitles, withDuesRules } from "../src/roster.js";
 import { keepCardsPaidAhead } from "../src/cards.js";
 import { runBackup, type BackupStore } from "../src/backup.js";
 import { expandCalendar, mergeCalendars } from "../src/feeds/calendar.js";
@@ -1840,6 +1840,60 @@ describe("API + Wallet", () => {
       expect(members[0].officerTitle).toBe("Chancellor, Lecturer");
       const many = parseRoster('member_number,first_name,last_name,degree,dues_paid_through,officer,officer_title\n1234567,Sam,Example,3,2026,yes,"A, B, C, D, E, F, G"\n');
       expect(many.errors.join()).toContain("up to 6 offices");
+    });
+
+    it("gives a Sir Knight assembly offices, shown only on his Assembly card", async () => {
+      const { cookie } = await officer();
+      const peter = (await getMember(db, "1000002"))!; // 4th degree, Assembly card
+      const res = await app.request("/admin/roster/1000002", { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams([...Object.entries({ ...memberToRow(peter), officer: "yes", officer_title: "" }),
+          ["offices_form", "1"], ["office[]", "Trustee"],
+          ["assembly_offices_form", "1"], ["assembly_office[]", "Faithful Scribe"], ["assembly_office[]", "Faithful Navigator"], ["assembly_office_other", "faithful navigator"]]).toString() });
+      expect(res.status).toBe(303);
+      const held = (await getMember(db, "1000002"))!;
+      expect(held.assemblyOfficerTitle).toBe("Faithful Navigator, Faithful Scribe");
+      expect(assemblyOfficerTitles(held)).toEqual(["Faithful Navigator", "Faithful Scribe"]);
+
+      // The Assembly card has the assembly offices; the Council card has only the council's.
+      const council = buildPassJson(held, "council", { serial: "s", auth_token: "t" }) as Record<string, any>;
+      expect(council.generic.primaryFields[0].label).toBe("TRUSTEE");
+      expect(council.generic.backFields.find((f: { key: string }) => f.key === "office")).toEqual({ key: "office", label: "Council office", value: "Trustee" });
+      expect(JSON.stringify(council)).not.toContain("Faithful");
+      const assembly = buildPassJson(held, "assembly", { serial: "s2", auth_token: "t2" }) as Record<string, any>;
+      expect(assembly.generic.primaryFields[0].label).toBe("FAITHFUL NAVIGATOR"); // both don't fit above his name
+      expect(assembly.generic.backFields.find((f: { key: string }) => f.key === "office")).toEqual({ key: "office", label: "Assembly offices", value: "Faithful Navigator, Faithful Scribe" });
+      expect(JSON.stringify(assembly)).not.toContain("Trustee");
+      const googleAssembly = buildGoogleObject(held, "assembly", "s2") as Record<string, any>;
+      expect(googleAssembly.subheader.defaultValue.value).toMatch(/^Faithful Navigator/);
+      expect(JSON.stringify(buildGoogleObject(held, "council", "s"))).not.toContain("Faithful");
+
+      const { token } = await (await verify("1000002", "Example")).json();
+      const me = await (await app.request("/api/members/me", { headers: { authorization: `Bearer ${token}` } })).json();
+      expect(me.member).toMatchObject({ officerTitles: ["Trustee"], assemblyOfficerTitles: ["Faithful Navigator", "Faithful Scribe"] });
+
+      const page = await (await app.request("/admin/roster/1000002", { headers: { cookie } })).text();
+      expect(page).toMatch(/<fieldset id="assembly-office-field" class="offices">/);
+      expect(page).toContain('name="assembly_office[]" value="Faithful Navigator" checked>');
+      const roster = await (await app.request("/admin/roster", { headers: { cookie } })).text();
+      expect(roster).toContain('<span class="badge">Faithful Navigator</span>');
+
+      // A member who isn't 4th degree can't hold one: the box is hidden and the office isn't kept.
+      const third = await getMember(db, "1000001");
+      expect(third!.degree).toBeLessThan(4);
+      const thirdPage = await (await app.request("/admin/roster/1000001", { headers: { cookie } })).text();
+      expect(thirdPage).toMatch(/<fieldset id="assembly-office-field" class="offices" hidden>/);
+      await app.request("/admin/roster/1000001", { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams([...Object.entries(memberToRow(third!)), ["assembly_offices_form", "1"], ["assembly_office[]", "Faithful Captain"]]).toString() });
+      expect((await getMember(db, "1000001"))!.assemblyOfficerTitle).toBe("");
+      // Dropping below 4th degree takes them off.
+      await post("/admin/roster/1000002", cookie, { ...memberToRow(held), degree: "3", assembly_number: "" });
+      expect((await getMember(db, "1000002"))!.assemblyOfficerTitle).toBe("");
+
+      // An import can carry them too, for Sir Knights only.
+      const { members, errors } = parseRoster("member_number,first_name,last_name,degree,assembly_number,dues_paid_through,assembly_officer_title\n1234567,Sam,Example,4,1234,2026,faithful pilot; Faithful Captain\n7654321,Tom,Example,3,,2026,Faithful Friar\n");
+      expect(errors).toEqual([]);
+      expect(members[0].assemblyOfficerTitle).toBe("Faithful Captain, Faithful Pilot");
+      expect(members[1].assemblyOfficerTitle).toBe("");
     });
 
     it("downloads just the members shown, in the order shown", async () => {

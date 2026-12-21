@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { config } from "../config.js";
 import { type DB, now } from "../db.js";
-import { type Member, cardName, cardValidUntil, duesCurrent, getMember, officerTitles, openDuesClaim, paidValidUntil } from "../roster.js";
+import { type Member, assemblyOfficerTitles, cardName, cardValidUntil, duesCurrent, getMember, officerTitles, openDuesClaim, paidValidUntil } from "../roster.js";
 import { isoWithOffset } from "../util/time.js";
 import { PASS_ASSETS } from "./assets.generated.js";
 import { buildPkpass, type Signer } from "./pkpass.js";
@@ -117,11 +117,17 @@ export function verificationUrl(serial: string): string {
   return `${config.publicUrl}/v/${serial}`;
 }
 
-/** The Status line on the card (Apple and Google). A guest's card goes only by whether he's active. */
-/** The office shown above an officer's name: on the council card only, since the offices are the council's. */
+/**
+ * Each card's own offices: council offices on the Council card, Fourth Degree assembly offices on the Assembly card.
+ */
+export function cardOffices(m: Member, kind: PassKind): string[] {
+  return kind === "assembly" ? assemblyOfficerTitles(m) : officerTitles(m);
+}
+
+/** The office shown above his name: a council office on the Council card, an assembly office on the Assembly card. */
 export function officeOnCard(m: Member, kind: PassKind): string | undefined {
-  const titles = officerTitles(m);
-  if (kind !== "council" || !titles.length) return undefined;
+  const titles = cardOffices(m, kind);
+  if (!titles.length) return undefined;
   // Above his name there's room for a short line: every office when they fit, otherwise his highest.
   const all = titles.join(" · ");
   return all.length <= OFFICE_LINE_CHARACTERS ? all : titles[0];
@@ -130,11 +136,14 @@ export function officeOnCard(m: Member, kind: PassKind): string | undefined {
 /** How long the line of offices above his name can be before only his highest office shows there. */
 export const OFFICE_LINE_CHARACTERS = 28;
 
-/** The back of the card lists every office he holds. */
-export function officesOnBack(m: Member): { label: string; value: string } | undefined {
-  const titles = officerTitles(m);
-  return titles.length ? { label: titles.length > 1 ? "Council offices" : "Council office", value: titles.join(", ") } : undefined;
+/** The back of each card lists every office he holds there: council offices on the Council card, assembly offices on the Assembly card. */
+export function officesOnBack(m: Member, kind: PassKind): { label: string; value: string } | undefined {
+  const titles = cardOffices(m, kind);
+  const body = kind === "assembly" ? "Assembly" : "Council";
+  return titles.length ? { label: `${body} ${titles.length > 1 ? "offices" : "office"}`, value: titles.join(", ") } : undefined;
 }
+
+/** The Status line on the card (Apple and Google). A guest's card goes only by whether he's active. */
 
 export function cardStatus(m: Member, current: boolean): string {
   if (m.guest) return m.active ? "Active" : "Not active";
@@ -177,7 +186,8 @@ export function buildPassJson(m: Member, kind: PassKind, row: Pick<PassRow, "ser
     generic: {
       // Up top, beside the logo, so it shows whether or not the card has a QR code.
       headerFields: !m.guest && memberSinceYear(m) ? [{ key: "memberSince", label: "MEMBER SINCE", value: memberSinceYear(m), textAlignment: "PKTextAlignmentRight" }] : [],
-      // An officer's office takes the place of MEMBER above his name on the council card, like GRAND KNIGHT.
+      // An officer's office takes the place of MEMBER above his name, like GRAND KNIGHT on the Council card or
+      // FAITHFUL NAVIGATOR on the Assembly card.
       primaryFields: [{ key: "member", label: officeOnCard(m, kind)?.toUpperCase() ?? "MEMBER", value: cardName(m) }],
       secondaryFields: [
         { key: "memberNumber", label: "MEMBER NO", value: m.memberNumber },
@@ -208,7 +218,7 @@ export function buildPassJson(m: Member, kind: PassKind, row: Pick<PassRow, "ser
         ? [{ key: "verify", label: "Verify this card", value: verificationUrl(row.serial) }]
         : [
             { key: "status", label: "Status", value: cardStatus(m, current) },
-            ...(officesOnBack(m) ? [{ key: "office", ...officesOnBack(m)! }] : []),
+            ...(officesOnBack(m, kind) ? [{ key: "office", ...officesOnBack(m, kind)! }] : []),
             { key: "degree", label: "Degree", value: ["", "First", "Second", "Third", "Fourth"][m.degree] ?? String(m.degree) },
             ...rosterDetails(m),
             { key: "council", label: "Council", value: `${council.name} · Council ${m.councilNumber}\n${council.parish}\n${council.address}` },
