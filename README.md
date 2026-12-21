@@ -94,7 +94,8 @@ The Android app lives in [`android/`](android/), with its own [README](android/R
 | URL on the server | What it is |
 |---|---|
 | `/api/*` | JSON for the app (events, news, messages, member sign-in, passes, push registration) |
-| `/api/display` | The Apple TV display's slides, built from the website (see [Apple TV display](#apple-tv-display)) |
+| `/api/display` | The Apple TV display's slides, built from the website, for a paired TV (see [Apple TV display](#apple-tv-display)) |
+| `/api/display/pair/start`, `/api/display/pair/status` | An Apple TV asks for a pairing code, then whether an officer has paired it |
 | `/wallet/v1/*` | Apple Wallet web service, so cards update themselves |
 | `/wallet/google/*` | Emblems for Google Wallet cards, which Google fetches |
 | `/card` | Get the Wallet card from Safari, or Google Wallet on an Android phone (no app needed) |
@@ -121,7 +122,7 @@ made twice:
 - **Calling all Cathedral Men!:** the council meeting logo and a large QR code that the TV makes for `/join`, or one from the Slides tab's pictures.
 - **Custom slides:** slides officers make on the Slides tab, with their own text, pictures and QR codes, or a whole slide made somewhere else (like a flyer or a slide from Proclaim), each placed first, last or after a kind of slide.
 
-The dashboard's **Slides** tab has three tabs of its own:
+The dashboard's **Slides** tab has four tabs of its own:
 
 - **Edit:** a layout editor for each kind of slide and each custom slide. Officers drag and resize its parts (text,
   pictures, a QR code, the group boxes) and change their words, size, color and alignment. Words in braces, like
@@ -130,6 +131,15 @@ The dashboard's **Slides** tab has three tabs of its own:
 - **Preview:** the loop as the TV shows it.
 - **Pictures:** up to 40 pictures (PNG or JPEG, up to 1.4 MB each; whole slides look best at 1920 × 1080 pixels) that
   the editor picks from, each showing which slides use it.
+- **TVs:** pairs an Apple TV by the code it shows and a name for it, and lists the paired TVs, with who paired each
+  one and when it last asked for slides, to rename or unpair.
+
+A TV that isn't paired asks the server for a pairing request and shows a six-digit code worked out from the request's
+secret every 30 seconds, like an authenticator app. When an officer types the code on the TVs tab, the TV, which asks
+every few seconds, collects a token of its own (the server keeps only its hash) and sends it with every request for
+slides. A code runs out after 10 minutes; then the TV waits for a press of the remote's Select button before it asks
+for a new one. A code that matches more than one TV waiting to pair pairs neither. An unpaired TV hears so the next
+time it asks for slides, forgets the slides it kept, and shows a pairing code again.
 
 The server sends each slide's layout filled in with its content, and the TV and the preview draw it the same way:
 parts placed by percentages of the screen, each part's text made smaller until it fits. Every officer can see the
