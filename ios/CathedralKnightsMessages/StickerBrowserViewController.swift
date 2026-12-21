@@ -1,7 +1,7 @@
 import Messages
 import UIKit
 
-/// Cathedral Knights stickers: council emblems, ministry logos, and symbol badges.
+/// Cathedral Knights stickers: council emblems, event and ministry logos, and symbol badges.
 final class StickerBrowserViewController: MSStickerBrowserViewController {
     private lazy var stickers: [MSSticker] = Self.buildStickers()
 
@@ -34,6 +34,16 @@ final class StickerBrowserViewController: MSStickerBrowserViewController {
         ImageItem(assetName: "EmblemCouncil", description: "Knights of Columbus council emblem"),
         ImageItem(assetName: "EmblemAssembly", description: "Fourth Degree assembly emblem"),
         ImageItem(assetName: "McGivneyGuild", description: "Father McGivney Guild"),
+        ImageItem(assetName: "KeepChristInChristmas", description: "Keep Christ in Christmas"),
+        ImageItem(assetName: "BedDrive", description: "Bed Drive"),
+        ImageItem(assetName: "BloodDrive", description: "Blood Drive"),
+        ImageItem(assetName: "CoatsForKids", description: "Coats for Kids"),
+        ImageItem(assetName: "COR", description: "COR faith formation"),
+        ImageItem(assetName: "EucharisticAdoration", description: "Eucharistic Adoration"),
+        ImageItem(assetName: "KnightsRunning", description: "Knights Running"),
+        ImageItem(assetName: "ParishMinistryFair", description: "Parish Ministry Fair"),
+        ImageItem(assetName: "SpiritFestival", description: "Spirit Festival"),
+        ImageItem(assetName: "Vocations", description: "Vocations"),
     ]
 
     private static var bundledItems: [BundledItem] {
