@@ -10,20 +10,19 @@ final class WatchScreenshotTests: XCTestCase {
 
     @MainActor
     func testWatchScreenshots() {
-        capture(page: "events", name: "01-Events", waitForRows: true)
-        capture(page: "messages", name: "02-Messages", waitForRows: true)
-        capture(page: "card", name: "03-Card", waitForRows: false)
+        capture(page: "events", name: "01-Events", wait: 10)
+        capture(page: "messages", name: "02-Messages", wait: 10)
+        capture(page: "card", name: "03-Card", wait: 5)
     }
 
     @MainActor
-    private func capture(page: String, name: String, waitForRows: Bool) {
+    private func capture(page: String, name: String, wait: UInt32) {
         let app = XCUIApplication()
         app.launchArguments = ["-screenshots", "-page", page]
         app.launch()
-        _ = app.descendants(matching: .any).matching(identifier: "\(page)-page").firstMatch.waitForExistence(timeout: 15)
-        // Events and messages are rows that open their details, once the server has answered.
-        if waitForRows { _ = app.buttons.firstMatch.waitForExistence(timeout: 15) }
-        sleep(2) // let the page settle
+        // Wait directly instead of querying the accessibility tree: watchOS simulators on CI
+        // can fail with kAXErrorServerNotFound when taking element snapshots.
+        sleep(wait)
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
