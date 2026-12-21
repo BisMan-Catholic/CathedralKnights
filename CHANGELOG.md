@@ -4,7 +4,7 @@ All notable changes to Cathedral Knights (iPhone, iPad, Mac and Android) are doc
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
-## [1.5.0] - Unreleased
+## [1.5.0] - 2026-12-20
 
 ### Added
 - Cathedral Knights for Apple Watch (watchOS 10 or later), included with the iPhone app: the next events (tap one for when and where), the newest officers' messages, and your card's name, member number, degree and dues, sent from your iPhone once you've signed in there
@@ -73,7 +73,7 @@ follow [Semantic Versioning](https://semver.org/).
 - The tall extra-large widget size on iOS 27, for Next Event and Council at a Glance
 - Lock Screen widgets: days until the next council meeting, and the next event
 
-## [1.0.0] - Unreleased
+## [1.0.0] - 2026-12-13
 
 First release.
 
