@@ -124,7 +124,7 @@ export function slidesRoutes(admin: Hono<AdminEnv>, db: DB, fetchText: (url: str
       const feed = parts?.feed ?? null;
       const shown = feed ? pages(feed.slides).filter((s) => s.layout) : [];
       const off = SLIDE_KINDS.filter((k) => !settings.show[k]).map((k) => KINDS[k].label);
-      body = `<div class="card"><h2>Preview</h2>
+      body = `<div class="card span"><h2>Preview</h2>
         <p class="muted">What the Apple TV display shows now, ${shown.length} ${shown.length === 1 ? "page" : "pages"} at ${settings.slideSeconds} seconds each.${off.length ? ` Turned off: ${esc(off.join(", "))}.` : ""} The TV picks up changes, on the website or here, within about 15 minutes.</p>
         ${!feed
           ? `<p class="bad">Couldn't read the council website just now, so there's nothing to preview. The TV keeps showing its last slides.</p>`
@@ -179,7 +179,7 @@ export function slidesRoutes(admin: Hono<AdminEnv>, db: DB, fetchText: (url: str
       };
       const link = (k: string, label: string, off: boolean) => `<a href="/admin/slides?view=edit&amp;slide=${esc(k)}"${k === editKey ? ' aria-current="page"' : ""}${off ? ' class="off" title="Turned off"' : ""}>${esc(label)}</a>`;
       const saved = kind ? !!parts?.layouts[kind] : true;
-      body = `<div class="card"><h2>Edit a slide</h2>
+      body = `<div class="card span"><h2>Edit a slide</h2>
         <div class="slide-list">${SLIDE_KINDS.map((k) => link(k, KINDS[k].label, !settings.show[k])).join("")}${custom.map((s) => link(`custom-${s.id}`, s.title, !s.shown)).join("")}</div>
         ${custom.length < MAX_CUSTOM_SLIDES ? `<form method="post" action="/admin/slides/custom" style="margin:0 0 14px"><button type="submit" class="btn secondary" style="margin:0">New custom slide</button></form>` : ""}
         <p class="muted">${kind
