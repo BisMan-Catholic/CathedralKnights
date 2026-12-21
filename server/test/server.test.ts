@@ -1275,6 +1275,33 @@ describe("API + Wallet", () => {
       expect((await getMember(db, "1000002"))!.duesPaidThrough).toBeLessThan(2028);
     });
 
+    it("puts back, once, the paid-through years the nightly check moved ahead for recurring dues", async () => {
+      const moved = (n: string, at: number) => db.run(
+        "INSERT INTO roster_changes (at, officer, officer_name, action, member_number, name, changes) VALUES (?, 'dues-rules', 'Paid ahead automatically', 'dues', ?, 'x', ?)",
+        at, n, JSON.stringify([{ field: "dues_paid_through", before: "2026", after: "2027" }]));
+      await db.run("UPDATE members SET recurring_dues = 1, dues_paid_through = 2027 WHERE member_number IN ('1000001', '1000002')");
+      const t = Math.floor(Date.now() / 1000);
+      await moved("1000001", t + 1);
+      await moved("1000002", t + 1);
+      // An officer recorded 1000002's 2027 dues after that, so his stays.
+      await db.run("INSERT INTO roster_changes (at, officer, officer_name, action, member_number, name, changes) VALUES (?, 'sam', 'Sam', 'dues', '1000002', 'x', ?)",
+        t + 2, JSON.stringify([{ field: "dues_paid_through", before: "2027", after: "2027" }]));
+      await db.run("INSERT INTO passes (serial, member_number, kind, auth_token, updated_at) VALUES ('j1', '1000001', 'council', 't', 1)");
+
+      const r = await keepCardsPaidAhead(db, noPush);
+      expect(r.changed).toEqual(["1000001"]);
+      expect(await getMember(db, "1000001")).toMatchObject({ recurringDues: true, duesPaidThrough: 2026 });
+      expect((await getMember(db, "1000002"))!.duesPaidThrough).toBe(2027);
+      expect((await db.get<{ updated_at: number }>("SELECT updated_at FROM passes WHERE serial = 'j1'"))!.updated_at).toBeGreaterThan(1);
+      // His card is still good through 2027.
+      expect(cardValidUntil((await getMember(db, "1000001"))!).toISOString()).toBe(cardValidUntil({ duesPaidThrough: 2027 }).toISOString());
+
+      // Only once: a year moved ahead by hand later isn't put back.
+      await db.run("UPDATE members SET dues_paid_through = 2027 WHERE member_number = '1000001'");
+      expect((await keepCardsPaidAhead(db, noPush)).updated).toBe(0);
+      expect((await getMember(db, "1000001"))!.duesPaidThrough).toBe(2027);
+    });
+
     it("lets an admin choose which tabs an officer can open", async () => {
       const { cookie: admin } = await officer();
       const sam = await secondOfficer(admin);

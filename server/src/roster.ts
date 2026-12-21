@@ -611,9 +611,46 @@ export async function saveMembers(db: DB, members: Member[], opts: SaveOptions):
  */
 export async function applyDuesRules(db: DB, at = new Date()): Promise<SyncResult> {
   const current = await listMembers(db);
-  const due = current.filter((m) => withDuesRules(m, at) !== m);
-  if (!due.length) return { added: 0, updated: 0, removed: 0, changed: [] };
-  return saveMembers(db, due, { by: DUES_RULES_USER, action: "dues", current });
+  const putBackDone = await recurringPutBackDone(db);
+  const putBack = putBackDone ? [] : await recurringPaidAheadToPutBack(db, current);
+  const byNumber = new Map(putBack.map((m) => [m.memberNumber, m]));
+  const due = current.map((m) => byNumber.get(m.memberNumber) ?? m).filter((m) => byNumber.has(m.memberNumber) || withDuesRules(m, at) !== m);
+  const done: Statement[] = putBackDone ? [] : [PUT_BACK_DONE];
+  if (!due.length) {
+    if (done.length) await db.batch(done);
+    return { added: 0, updated: 0, removed: 0, changed: [] };
+  }
+  return saveMembers(db, due, { by: DUES_RULES_USER, action: "dues", current, also: done });
+}
+
+/**
+ * Once: puts back the paid-through years that the nightly check moved a year ahead for members on recurring dues, from
+ * when it did that (Dec 2026). Only a year it moved and nobody has changed since goes back, and only for a member
+ * still on recurring dues who isn't Honorary Life. His card is then good a year past the year put back.
+ */
+const PUT_BACK_KEY = "recurring_paid_ahead_put_back";
+const PUT_BACK_DONE: Statement = [`INSERT OR IGNORE INTO roster_settings (key, value) VALUES ('${PUT_BACK_KEY}', 'yes')`, []];
+
+async function recurringPutBackDone(db: DB): Promise<boolean> {
+  return !!(await db.get(`SELECT 1 AS yes FROM roster_settings WHERE key = '${PUT_BACK_KEY}'`));
+}
+
+async function recurringPaidAheadToPutBack(db: DB, current: Member[]): Promise<Member[]> {
+  // The last paid-through change for each member, oldest first so the last one read wins.
+  const rows = await db.all<{ member_number: string; officer: string; changes: string }>(
+    `SELECT member_number, officer, changes FROM roster_changes WHERE changes LIKE '%"dues_paid_through"%' ORDER BY at, id`);
+  const last = new Map<string, { officer: string; before: string; after: string }>();
+  for (const r of rows) {
+    const f = (JSON.parse(r.changes) as FieldChange[]).find((c) => c.field === "dues_paid_through");
+    if (f) last.set(r.member_number, { officer: r.officer, before: f.before, after: f.after });
+  }
+  return current.flatMap((m) => {
+    const l = last.get(m.memberNumber);
+    if (!l || l.officer !== DUES_RULES_USER.username || !m.recurringDues || m.memberClass === "L") return [];
+    const before = Number(l.before);
+    return String(m.duesPaidThrough) === l.after && Number.isInteger(before) && before > 0 && before < m.duesPaidThrough
+      ? [{ ...m, duesPaidThrough: before }] : [];
+  });
 }
 
 /**
