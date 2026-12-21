@@ -13,6 +13,9 @@ import { esc } from "../util/html.js";
 import { type AdminEnv, officerPage } from "./admin-auth.js";
 import { assetUrl } from "./icons.js";
 import { qrSvg } from "../util/qr.js";
+import { zoneFormatter } from "../util/time.js";
+import { listDevices, MAX_TV_NAME, pairByCode, renameDevice, unpairDevice } from "../display-devices.js";
+import { sharedLimiter } from "../rate-limits.js";
 import { EDITOR_SCRIPT, PLAYER_SCRIPT, RENDERER_SCRIPT, SLIDE_STYLE } from "./slides-client.js";
 
 /** What each kind of slide is called on the Slides tab, and where its content comes from. */
@@ -72,21 +75,49 @@ function sampleSlide(kind: SlideKind): Slide {
 /** JSON for a script tag: nothing in it can close the tag. */
 const scriptJson = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c");
 
-type View = "edit" | "preview" | "pictures";
+type View = "edit" | "preview" | "pictures" | "tvs";
+
+const when = (s: number) => zoneFormatter(config.council.timeZone, { dateStyle: "medium", timeStyle: "short" }).format(new Date(s * 1000));
 
 /** The Slides tab: what the Apple TV display shows. Every officer can see it; officers who aren't read only change it. */
 export function slidesRoutes(admin: Hono<AdminEnv>, db: DB, fetchText: (url: string) => Promise<string>) {
   admin.get("/slides", async (c) => {
     const o = c.get("officer");
     const q = c.req.query("view");
-    const view: View = q === "edit" || q === "pictures" ? q : "preview";
+    const view: View = q === "edit" || q === "pictures" || q === "tvs" ? q : "preview";
+    const ok = c.req.query("ok");
+    const error = c.req.query("error");
+    const subtab = (v: View, label: string) => `<a href="/admin/slides${v === "preview" ? "" : `?view=${v}`}"${v === view ? ' aria-current="page"' : ""}>${label}</a>`;
+    const page = (body: string) => c.html(
+      officerPage(
+        o,
+        "slides",
+        "Slides",
+        `${SLIDE_STYLE}<nav class="subtabs">${subtab("edit", "Edit")}${subtab("preview", "Preview")}${subtab("pictures", "Pictures")}${subtab("tvs", "TVs")}</nav>${ok ? `<div class="card ok">${esc(ok)}</div>` : ""}${error ? `<div class="card"><p class="bad">${esc(error)}</p></div>` : ""}${body}`,
+      ),
+    );
+
+    if (view === "tvs") {
+      const tvs = await listDevices(db);
+      const rows = tvs.map((d) => `<tr><td><strong>${esc(d.name)}</strong><br><span class="muted">Paired ${esc(when(d.pairedAt))}${d.pairedBy ? ` by ${esc(d.pairedBy)}` : ""} · ${d.lastSeenAt ? `last asked for slides ${esc(when(d.lastSeenAt))}` : "hasn't asked for slides yet"}</span>
+          <form method="post" action="/admin/slides/tvs/${d.id}/rename" class="tv-rename"><label for="tv-name-${d.id}" class="sr-only">Name</label><input id="tv-name-${d.id}" name="name" maxlength="${MAX_TV_NAME}" required value="${esc(d.name)}"><button type="submit" class="btn secondary">Rename</button></form></td>
+        <td class="actions"><form method="post" action="/admin/slides/tvs/${d.id}/unpair"><button type="submit" class="btn secondary danger" onclick="return confirm(${esc(JSON.stringify(`Unpair ${d.name}? It stops showing slides and shows a pairing code instead.`))})">Unpair</button></form></td></tr>`).join("");
+      return page(`<style>.tv-rename{display:flex;gap:8px;align-items:center;margin-top:8px}.tv-rename input{max-width:18em;margin:0}.tv-rename button{margin:0}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}</style>
+        <div class="card"><h2>Pair a TV</h2>
+        <p class="muted">Open Cathedral Knights on the Apple TV. It shows a six-digit code that changes every 30 seconds. Type the code it shows now and a name for the TV. The TV starts the slides within a few seconds and stays paired until you unpair it.</p>
+        <form method="post" action="/admin/slides/tvs/pair">
+          <div class="row"><div><label for="code">Code on the TV</label><input id="code" name="code" inputmode="numeric" autocomplete="off" pattern="[0-9 ]{6,7}" maxlength="7" required placeholder="123 456" style="max-width:10em"></div>
+          <div><label for="name">Name for the TV</label><input id="name" name="name" maxlength="${MAX_TV_NAME}" required placeholder="Parish hall TV"></div></div>
+          <button type="submit">Pair</button>
+        </form></div>
+        <div class="card"><h2>Paired TVs</h2>
+        ${tvs.length ? `<table>${rows}</table><p class="muted">An unpaired TV stops showing slides the next time it asks for them, within about 15 minutes, and shows a pairing code instead.</p>` : "<p>No TVs are paired yet.</p>"}</div>`);
+    }
+
     const settings = await displaySettings(db);
     const parts = await loadDisplayParts(db, fetchText).catch(() => null);
     const library = parts?.library ?? (await listLibrary(db));
     const custom = parts?.custom ?? (await listCustomSlides(db));
-    const ok = c.req.query("ok");
-    const error = c.req.query("error");
-    const subtab = (v: View, label: string) => `<a href="/admin/slides${v === "preview" ? "" : `?view=${v}`}"${v === view ? ' aria-current="page"' : ""}>${label}</a>`;
     let body = "";
 
     if (view === "preview") {
@@ -179,14 +210,7 @@ export function slidesRoutes(admin: Hono<AdminEnv>, db: DB, fetchText: (url: str
       </div>`;
     }
 
-    return c.html(
-      officerPage(
-        o,
-        "slides",
-        "Slides",
-        `${SLIDE_STYLE}<nav class="subtabs">${subtab("edit", "Edit")}${subtab("preview", "Preview")}${subtab("pictures", "Pictures")}</nav>${ok ? `<div class="card ok">${esc(ok)}</div>` : ""}${error ? `<div class="card"><p class="bad">${esc(error)}</p></div>` : ""}${body}`,
-      ),
-    );
+    return page(body);
   });
 
   // The QR codes the preview and editor show where the TV makes its own: only for a web address, as the TV does.
@@ -284,6 +308,36 @@ export function slidesRoutes(admin: Hono<AdminEnv>, db: DB, fetchText: (url: str
     if (!added.length) return fail(`Nothing was uploaded: ${skipped.join(", ")}.`);
     const note = `Added ${added.join(", ")}${asSlide ? " as slides" : ""}.${skipped.length ? ` Skipped ${skipped.join(", ")}.` : ""}`;
     return c.redirect(back("pictures", `ok=${encodeURIComponent(note)}`));
+  });
+
+  // Pairing and unpairing Apple TVs. Tries are limited per officer, so a code can't be guessed from a stolen sign-in.
+  const pairLimit = sharedLimiter(db, "display-pair-code", 20, 15 * 60);
+  admin.post("/slides/tvs/pair", async (c) => {
+    const o = c.get("officer");
+    const f = await c.req.parseBody();
+    const fail = (why: string) => c.redirect(back("tvs", `error=${encodeURIComponent(why)}`));
+    if (!(await pairLimit(o.username))) return fail("That's a lot of codes in a few minutes. Wait 15 minutes and try again.");
+    const name = String(f.name ?? "").trim().slice(0, MAX_TV_NAME);
+    if (!name) return fail("Give the TV a name, like Parish hall TV.");
+    const result = await pairByCode(db, String(f.code ?? ""), name, o.name);
+    if (result === "ambiguous") return fail("That code matches more than one TV waiting to pair. Wait for the TV to show its next code and type that one.");
+    if (result === "no_match") return fail("That code doesn't match a TV waiting to pair. Check the code on the TV (it changes every 30 seconds) and try again. If the TV says its code has run out, press the remote's Select button for a new one.");
+    return c.redirect(back("tvs", `ok=${encodeURIComponent(`Paired ${name}. It starts the slides within a few seconds and then shows in the list below.`)}`));
+  });
+
+  admin.post("/slides/tvs/:id/rename", async (c) => {
+    const id = Number(c.req.param("id"));
+    const f = await c.req.parseBody();
+    const name = String(f.name ?? "");
+    if (!Number.isInteger(id) || !(await renameDevice(db, id, name))) return c.redirect(back("tvs", `error=${encodeURIComponent("Give the TV a name.")}`));
+    return c.redirect(back("tvs", `ok=${encodeURIComponent(`Renamed the TV ${name.trim().slice(0, MAX_TV_NAME)}.`)}`));
+  });
+
+  admin.post("/slides/tvs/:id/unpair", async (c) => {
+    const id = Number(c.req.param("id"));
+    const name = Number.isInteger(id) ? await unpairDevice(db, id) : undefined;
+    if (!name) return c.redirect(back("tvs"));
+    return c.redirect(back("tvs", `ok=${encodeURIComponent(`Unpaired ${name}. It stops showing slides within about 15 minutes and shows a pairing code instead.`)}`));
   });
 
   admin.post("/slides/pictures/:id/delete", async (c) => {

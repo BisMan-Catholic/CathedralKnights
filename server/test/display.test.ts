@@ -9,6 +9,7 @@ import { awardDisplayName, awardName, awardsFromEntry, buildSlides, latestAwards
 import { addCustomSlide, defaultLayout, fillLine, LayoutSchema, resolveLayout, widgetSources, type Layout } from "../src/display-layouts.js";
 import { createApp } from "../src/app.js";
 import { initConfig } from "../src/config.js";
+import { tvHeaders } from "./tv.js";
 
 const fx = (n: string) => readFileSync(join(__dirname, "fixtures", n), "utf8");
 const NOW = new Date("2026-12-19T03:00:00Z"); // Friday evening, Dec 18, in Bismarck
@@ -408,7 +409,7 @@ describe("GET /api/display", () => {
 
   it("serves the loop and keeps the winners when the news feed is down", async () => {
     const app = createApp(db, { fetchText });
-    const res = await app.request("/api/display");
+    const res = await app.request("/api/display", { headers: await tvHeaders(app, db) });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body).toMatchObject({ timeZone: "America/Chicago", slideSeconds: 12, refreshSeconds: 900 });
@@ -419,14 +420,14 @@ describe("GET /api/display", () => {
     expect(fetched).not.toContain("https://example.test/news/november-2026-family-of-the-month-announced");
 
     newsDown = true;
-    const again = await (await app.request("/api/display")).json();
+    const again = await (await app.request("/api/display", { headers: await tvHeaders(app, db) })).json();
     expect(again.slides.filter((s: { type: string }) => s.type === "award")).toHaveLength(3);
   });
 
   it("takes event pictures from the website's events page instead of reading each event's page", async () => {
     eventsPage = eventsFixture();
     const app = createApp(db, { fetchText });
-    const body = await (await app.request("/api/display")).json();
+    const body = await (await app.request("/api/display", { headers: await tvHeaders(app, db) })).json();
     type Item = { title: string; imageUrl: string | null };
     const monthly: Item[] = body.slides.find((s: { type: string }) => s.type === "monthlyGroups").items;
     expect(monthly.find((i) => i.title === "Men's Movie Night")?.imageUrl).toBe("https://files.example.test/29526/pictures/2026/12/Mens%20Movie%20Night-1.jpeg?t=1797356156000");
@@ -445,7 +446,7 @@ describe("GET /api/display", () => {
       parts: [{ id: "w", type: "widget", x: 6, y: 20, w: 88, h: 70, source: "weekly", weekday: 6, count: 4, pictures: true, look: "cards" }],
     });
     const app = createApp(db, { fetchText });
-    const body = await (await app.request("/api/display")).json();
+    const body = await (await app.request("/api/display", { headers: await tvHeaders(app, db) })).json();
     const custom = body.slides.find((s: { type: string }) => s.type === "custom");
     expect(custom.layout.parts).toEqual([
       { id: "w", type: "widget", x: 6, y: 20, w: 88, h: 70, look: "cards", empty: null, items: [
