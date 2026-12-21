@@ -103,8 +103,15 @@ struct APIClient: Sendable {
     func news() async throws -> [NewsItem] { try await get("api/news", as: NewsResponse.self).items }
     func messages() async throws -> [CouncilMessage] { try await get("api/messages", as: MessagesResponse.self).messages }
 
+    /// allowPastDue: a member who's behind on dues is signed in too, and the app holds his card back.
     func verify(memberNumber: String, lastName: String) async throws -> VerifyResponse {
-        try await post("api/members/verify", ["memberNumber": memberNumber, "lastName": lastName])
+        struct Body: Encodable { let memberNumber: String; let lastName: String; let allowPastDue = true }
+        return try await post("api/members/verify", Body(memberNumber: memberNumber, lastName: lastName))
+    }
+
+    /// "I just paid my dues": the card is good for the council's grace period while the payment is recorded.
+    func claimDuesPaid() async throws -> MeResponse {
+        try await post("api/members/dues-paid", [String: String]())
     }
 
     func me() async throws -> MeResponse { try await get("api/members/me") }

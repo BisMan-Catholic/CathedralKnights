@@ -61,14 +61,14 @@ fun DuesScreen(state: AppState, model: AppModel) {
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 val member = state.member
-                if (member != null && state.signedIn) SignedIn(member, state) else SignedOut(state, model)
+                if (member != null && state.signedIn) SignedIn(member, state, model) else SignedOut(state, model)
             }
         }
     }
 }
 
 @Composable
-private fun SignedIn(member: MemberProfile, state: AppState) {
+private fun SignedIn(member: MemberProfile, state: AppState, model: AppModel) {
     val context = LocalContext.current
     val payUrl = state.config?.links?.dues
     // Older servers don't send managePayments; fall back to the same page on the council website.
@@ -84,7 +84,7 @@ private fun SignedIn(member: MemberProfile, state: AppState) {
         Spacer(Modifier.width(12.dp))
         Column {
             Text("Paid through December 31, ${member.duesPaidThrough}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(if (member.duesCurrent) "In good standing" else "Dues not current", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(when { member.paymentBeingRecorded -> "Payment being recorded"; member.duesCurrent -> "In good standing"; else -> "Dues not current" }, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 
@@ -102,7 +102,15 @@ private fun SignedIn(member: MemberProfile, state: AppState) {
                     Note("After the first payment, recurring dues come out on January 1 each year. Manage opens the council website, where you sign in to change or cancel your payment.")
                 }
             }
-            if (!member.duesCurrent) Unpaid(member, state, payUrl)
+            if (!member.duesCurrent) Unpaid(member, state, payUrl, model)
+        }
+        member.paymentBeingRecorded -> Section("Your payment") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val claim = member.duesClaim!!
+                Text("You told us you paid on ${longDate(claim.claimedAt)}. Your card works until ${longDate(claim.validUntil)} while the Financial Secretary records your payment.")
+                member.owedBalance?.let { Text("Balance due: ${dollars(it)}", fontWeight = FontWeight.SemiBold) }
+                Note("Once your payment is recorded, your card updates itself. If it isn't recorded by then, your card goes on hold again.")
+            }
         }
         member.duesCurrent -> Section("Pay your dues") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -111,20 +119,22 @@ private fun SignedIn(member: MemberProfile, state: AppState) {
                 Note(FOOTER)
             }
         }
-        else -> Unpaid(member, state, payUrl)
+        else -> Unpaid(member, state, payUrl, model)
     }
 }
 
 private const val FOOTER = "The Financial Secretary records each payment, and your card updates itself."
 
 @Composable
-private fun Unpaid(member: MemberProfile, state: AppState, payUrl: String?) {
+private fun Unpaid(member: MemberProfile, state: AppState, payUrl: String?, model: AppModel) {
     val context = LocalContext.current
     Section("Pay your dues") {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(state.duesMessage ?: "Our records show your dues paid through ${member.duesPaidThrough}.")
+            member.owedBalance?.let { Text("Balance due: ${dollars(it)}", fontWeight = FontWeight.SemiBold) }
             payUrl?.let { Button(onClick = { context.openInApp(it) }) { Text("Pay Dues Online") } }
-            Note(FOOTER)
+            ClaimDuesPaidButton(member, model)
+            Note("Your membership card is on hold until your dues are paid. $FOOTER")
         }
     }
 }

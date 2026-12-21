@@ -84,14 +84,29 @@ struct MemberCardWidgetView: View {
     var body: some View {
         Group {
             if let member = entry.snapshot.member {
-                if family == .systemMedium { medium(member) } else { small(member) }
+                // A member who's behind gets no card until he pays or taps "I just paid my dues" in the app.
+                if !member.duesCurrent { onHold(member) }
+                else if family == .systemMedium { medium(member) } else { small(member) }
             } else {
                 signedOut
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .widgetURL((entry.snapshot.member == nil ? AppLink.card : AppLink.wallet).url)
-        .councilBackground(family, entry.snapshot.member == nil ? Theme.navy : Theme.councilCard)
+        .widgetURL((showsCard ? AppLink.wallet : AppLink.card).url)
+        .councilBackground(family, showsCard ? Theme.councilCard : Theme.navy)
+    }
+
+    private var showsCard: Bool { entry.snapshot.member?.duesCurrent == true }
+
+    private func onHold(_ member: WidgetMember) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Image(systemName: "creditcard.trianglebadge.exclamationmark").font(.title2).foregroundStyle(Theme.gold)
+            Spacer(minLength: 0)
+            Text("Card on hold").font(.headline).foregroundStyle(.white)
+            Text("Dues paid through \(String(member.duesPaidThrough)). Tap to pay, or to say you just paid.")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.8))
+        }
     }
 
     private func small(_ member: WidgetMember) -> some View {

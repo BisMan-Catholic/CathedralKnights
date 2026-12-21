@@ -43,7 +43,36 @@ class ApiClientTest {
         assertEquals("https://x/dues", e.duesUrl)
         assertEquals("Our records show your dues paid through 2025.", e.message)
         val body = server.takeRequest().body?.utf8()
-        assertEquals("""{"memberNumber":"1234567","lastName":"Smith"}""", body)
+        assertEquals("""{"memberNumber":"1234567","lastName":"Smith","allowPastDue":true}""", body)
+    }
+
+    @Test
+    fun signsInMemberWhoIsBehindAndClaimsDuesPaid() = runTest {
+        val member = """"memberNumber":"1000003","name":"Paul M OTesting","firstName":"Paul","lastName":"OTesting","degree":1,
+            "councilNumber":"6540","duesPaidThrough":2025,"passes":["council"],"duesBalance":42.5,"graceDays":31"""
+        server.enqueue(MockResponse.Builder().body(
+            """{"token":"t","member":{$member,"validUntil":"2026-12-31T05:59:59.000Z","duesCurrent":false,"duesClaim":null,"canClaimDuesPaid":true},
+            "duesMessage":"Our records show your dues paid through 2025."}"""
+        ).build())
+        val signedIn = client().verify("1000003", "OTesting")
+        assertTrue(signedIn.member.cardOnHold)
+        assertTrue(signedIn.member.canSayDuesPaid)
+        assertEquals(42.5, signedIn.member.owedBalance)
+        assertEquals("Our records show your dues paid through 2025.", signedIn.duesMessage)
+        server.takeRequest()
+
+        server.enqueue(MockResponse.Builder().body(
+            """{"member":{$member,"validUntil":"2027-01-12T05:59:59.000Z","duesCurrent":true,
+            "duesClaim":{"claimedAt":"2026-12-11T18:00:00.000Z","validUntil":"2027-01-12T05:59:59.000Z"},"canClaimDuesPaid":false},"duesMessage":null}"""
+        ).build())
+        val claimed = client("t").claimDuesPaid()
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/api/members/dues-paid", req.url.encodedPath)
+        assertEquals("Bearer t", req.headers["Authorization"])
+        assertTrue(claimed.member.paymentBeingRecorded)
+        assertEquals(false, claimed.member.cardOnHold)
+        assertEquals(false, claimed.member.canSayDuesPaid)
     }
 
     @Test

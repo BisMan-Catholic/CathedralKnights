@@ -187,8 +187,16 @@ final class AppModel {
     func signIn(memberNumber: String, lastName: String) async throws {
         let res = try await APIClient().verify(memberNumber: memberNumber.filter(\.isNumber), lastName: lastName)
         store(token: res.token, member: res.member)
-        duesMessage = nil
+        duesMessage = res.duesMessage
         await PushRegistration.shared.sendTokenIfNeeded(api: api)
+    }
+
+    /// "I just paid my dues": his card is good for the grace period while the Financial Secretary records the payment.
+    func claimDuesPaid() async throws {
+        let res = try await api.claimDuesPaid()
+        store(token: token, member: res.member)
+        duesMessage = res.duesMessage
+        await refreshWalletCards(force: true)
     }
 
     func refreshMember() async {

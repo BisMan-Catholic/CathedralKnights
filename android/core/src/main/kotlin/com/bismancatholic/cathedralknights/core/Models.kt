@@ -212,8 +212,22 @@ data class MemberProfile(
     val officer: Boolean? = null,
     /** His offices, like "Grand Knight, Trustee". Missing from older servers and for members who aren't officers. */
     val officerTitle: String? = null,
+    /** His dues and assessments balance in dollars, when he owes one. Missing from older servers. */
+    val duesBalance: Double? = null,
+    /** His tap of "I just paid my dues", while the payment isn't recorded yet. Missing from older servers. */
+    val duesClaim: DuesClaim? = null,
+    /** Behind on dues and can tap "I just paid my dues" (once for each year he owes). Missing from older servers. */
+    val canClaimDuesPaid: Boolean? = null,
+    /** The council's grace period in days: how long the card from "I just paid my dues" lasts. Missing from older servers. */
+    val graceDays: Int? = null,
 ) {
     val paysRecurringDues: Boolean get() = recurringDues ?: false
+    /** Behind on dues: the app holds his card back until he pays or taps "I just paid my dues". */
+    val cardOnHold: Boolean get() = !duesCurrent
+    val canSayDuesPaid: Boolean get() = canClaimDuesPaid ?: false
+    /** His card is good only for the grace period after "I just paid my dues", while the payment is recorded. */
+    val paymentBeingRecorded: Boolean get() = duesCurrent && duesClaim != null
+    val owedBalance: Double? get() = duesBalance?.takeIf { it > 0 }
     val isOfficer: Boolean get() = officer ?: false
     val isFourthDegree: Boolean get() = degree == 4 && assemblyNumber != null
     val degreeTitle: String get() = listOf("", "First", "Second", "Third", "Fourth").getOrElse(degree) { "" }
@@ -222,8 +236,16 @@ data class MemberProfile(
     val nextRecurringPayment: Int? get() = if (paysRecurringDues && duesCurrent) duesPaidThrough + 1 else null
 }
 
+/** "I just paid my dues": when he tapped it and when the card it gave him runs out. */
 @Serializable
-data class VerifyResponse(val token: String, val member: MemberProfile)
+data class DuesClaim(
+    @Serializable(with = InstantSerializer::class) val claimedAt: Instant,
+    @Serializable(with = InstantSerializer::class) val validUntil: Instant,
+)
+
+/** duesMessage: why his card is held, when he's behind on dues. */
+@Serializable
+data class VerifyResponse(val token: String, val member: MemberProfile, val duesMessage: String? = null)
 
 @Serializable
 data class MeResponse(val member: MemberProfile, val duesMessage: String? = null)

@@ -305,8 +305,15 @@ class AppModel(private val context: Context) {
     suspend fun signIn(memberNumber: String, lastName: String) {
         val res = ApiClient(BuildConfig.API_BASE_URL).verify(memberNumber.filter(Char::isDigit), lastName.trim())
         store(res.token, res.member)
-        _state.update { it.copy(duesMessage = null) }
+        _state.update { it.copy(duesMessage = res.duesMessage) }
         registerPush()
+    }
+
+    /** "I just paid my dues": the card is good for the grace period while the payment is recorded. Throws [ApiException]. */
+    suspend fun claimDuesPaid() {
+        val res = api.claimDuesPaid()
+        store(token, res.member)
+        _state.update { it.copy(duesMessage = res.duesMessage) }
     }
 
     suspend fun refreshMember() {

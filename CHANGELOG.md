@@ -13,6 +13,10 @@ follow [Semantic Versioning](https://semver.org/).
 - Cathedral Knights for Apple TV (tvOS 17 or later), included with the iPhone app: a digital display for the parish hall that loops the council's slides. It shows the next council meeting, Knight and Family of the Month and of the Year with the news post's words and photo, every weekly men's group on one slide under its day, the monthly gatherings, upcoming events, each with its logo or picture from the website, a QR code to join beside the council meeting logo, and custom slides officers make. Officers can arrange each slide's text, pictures and QR code, add widgets that list one day's groups, the monthly gatherings, upcoming events or news with their pictures, and every slide fits on the screen, with smaller type when it holds a lot
 - The slides come from what officers already post on [cathedralknights.church](https://cathedralknights.church): calendar events, and news posts titled like "January 2027 Knight of the Month announced" or "2026 Knight of the Year announced", with the post's photo
 - On the Apple TV, each slide stays up for about 12 seconds and new slides arrive every 15 minutes. The last slides stay up if the internet drops, the screen doesn't go to sleep, left and right on the remote move between slides, and Play/Pause holds one
+- *I just paid my dues*: if your dues are behind, you can still sign in, and your card is on hold until they're paid. The Card and Dues tabs show what you owe, with *Pay Dues Online*, and if you've just paid, *I just paid my dues* gives you a working card for the council's grace period while the Financial Secretary records your payment, once for each year of dues
+
+### Changed
+- While your dues are behind, the in-app card, the *Membership Card* widget and the card on Apple Watch and Android show that your card is on hold instead of your card
 
 ## [1.4.0] - 2026-12-19
 
