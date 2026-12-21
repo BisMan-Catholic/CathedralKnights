@@ -217,6 +217,7 @@ export async function removeOfficer(db: DB, username: string): Promise<void> {
     ["DELETE FROM officer_two_factor WHERE username = ?", [username]],
     ["DELETE FROM officer_passkeys WHERE username = ?", [username]],
     ["DELETE FROM officer_settings WHERE username = ?", [username]],
+    ["DELETE FROM officer_layouts WHERE username = ?", [username]],
     ["DELETE FROM officers WHERE username = ?", [username]],
   ]);
 }

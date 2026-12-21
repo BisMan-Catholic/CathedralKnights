@@ -121,6 +121,13 @@ CREATE TABLE IF NOT EXISTS officer_settings (
   main_method  TEXT NOT NULL DEFAULT 'code'
 );
 
+-- Each officer's own arrangement of the Overview's report cards (order, widths, hidden), as JSON. No row: the default.
+CREATE TABLE IF NOT EXISTS officer_layouts (
+  username    TEXT PRIMARY KEY,
+  overview    TEXT NOT NULL DEFAULT '',
+  updated_at  INTEGER NOT NULL
+);
+
 -- One row per issued Wallet pass. kind = 'council' (every member) or 'assembly' (4th degree).
 CREATE TABLE IF NOT EXISTS passes (
   serial         TEXT PRIMARY KEY,

@@ -13,7 +13,11 @@ import { type AdminEnv, mountOfficerAuth, officerPage } from "./admin-auth.js";
 import { rosterRoutes } from "./admin-roster.js";
 import { settingsRoutes } from "./admin-settings.js";
 import { slidesRoutes } from "./admin-slides.js";
+import { ARRANGE_BAR, ARRANGE_SCRIPT, arrangeCards, loadLayout, overviewLayoutRoutes } from "./overview-layout.js";
 import { zoneFormatter } from "../util/time.js";
+
+/** How many members the Overview's Who owes dues list shows before its Show all button. */
+const OWES_SHOWN = 15;
 
 export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | undefined, backups: BackupStore | undefined, fetchText: (url: string) => Promise<string>) {
   const admin = new Hono<AdminEnv>();
@@ -49,6 +53,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | 
 
   admin.get("/", async (c) => {
     const a = await dashboardStats(db);
+    const layout = await loadLayout(db, c.get("officer").username);
     const stat = (n: number | string, label: string) => `<div><strong>${esc(n)}</strong><div class="muted">${esc(label)}</div></div>`;
     const usd = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     return c.html(
@@ -57,7 +62,9 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | 
         "overview",
         "Overview",
         `${flash(c)}
-        <div class="card"><h2>Roster</h2><div class="stats">
+        ${ARRANGE_BAR}
+        ${arrangeCards(layout, {
+          roster: `<h2>Roster</h2><div class="stats">
           ${stat(a.members, "active members")}
           ${stat(a.paid, `paid for ${a.year}`)}
           ${a.inGrace ? stat(a.inGrace, "in the dues grace period") : ""}
@@ -68,9 +75,8 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | 
           ${stat(a.clergy, "clergy")}
           ${a.guests ? stat(a.guests, a.guests === 1 ? "guest from another council" : "guests from other councils") : ""}
         </div>
-        <p class="muted">${a.lastSync ? `Last changed ${esc(when(a.lastSync))}. ` : ""}Officers add members and record dues on the Roster tab, and cards update right away. <a href="/admin/roster">See the roster</a></p></div>
-
-        <div class="card"><h2>Dues</h2><div class="stats">
+        <p class="muted">${a.lastSync ? `Last changed ${esc(when(a.lastSync))}. ` : ""}Officers add members and record dues on the Roster tab, and cards update right away. <a href="/admin/roster">See the roster</a></p>`,
+          dues: `<h2>Dues</h2><div class="stats">
           ${stat(usd(a.owed), "owed in balances")}
           ${stat(a.owing, a.owing === 1 ? "member owes a balance" : "members owe a balance")}
           ${stat(usd(a.credit), "in credit")}
@@ -79,24 +85,25 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | 
           ${bars([...a.duesStatus, ...(a.inGrace ? [["In the grace period", a.inGrace] as [string, number]] : []), ...(a.saidPaid ? [["Says he just paid", a.saidPaid] as [string, number]] : []), ["Recurring dues", a.recurring]], a.members)}
           ${a.duesByMonth.length ? `<h3>Dues recorded by month</h3>${bars(a.duesByMonth)}
           <h3>Balances paid down by month</h3>${bars(a.paidDownByMonth, undefined, usd)}
-          <p class="muted">From the roster's change history, which starts ${esc(zoneFormatter(config.council.timeZone, { dateStyle: "medium" }).format(new Date(a.trendSince * 1000)))}. Balance drops count dashboard edits and imports.</p>` : ""}
-          <p class="muted"><a href="/admin/roster">See who owes on the Roster tab</a>, where the Balance filter shows them and Download what's shown saves the list.</p></div>
-
-        <div class="card"><h2>Coming up: membership milestones</h2>
+          <p class="muted">From the roster's change history, which starts ${esc(zoneFormatter(config.council.timeZone, { dateStyle: "medium" }).format(new Date(a.trendSince * 1000)))}. Balance drops count dashboard edits and imports.</p>` : ""}`,
+          milestones: `<h2>Coming up: membership milestones</h2>
           ${a.milestones.length ? `<table><tr><th>Member</th><th>Milestone</th><th>First Degree</th></tr>${a.milestones
             .map((x) => `<tr><td><a href="/admin/roster/${esc(x.number)}">${esc(x.name)}</a></td><td>${x.years} years in ${x.year}</td><td>${esc(longDate(x.date))}</td></tr>`)
             .join("")}</table>` : '<p class="muted">Nobody reaches 25, 50 or 75 years this year or next.</p>'}
-          <p class="muted">Counted from each member's First Degree date, for this year and next.</p></div>
-
-        <div class="card"><h2>Roster details</h2>
+          <p class="muted">Counted from each member's First Degree date, for this year and next.</p>`,
+          details: `<h2>Roster details</h2>
           <h3>Degree</h3>${bars(a.byDegree)}
           <h3>Member type</h3>${bars(a.byType)}
           <h3>Member class</h3>${bars(a.byClass)}
           <h3>Years of service in the council</h3>${bars(a.byService)}
           <h3>Members by First Degree year</h3>${bars(a.byDecade)}
-        </div>
-
-        <div class="card"><h2>App and Wallet</h2><div class="stats">
+        `,
+          owes: `<h2>Who owes dues</h2>
+          ${a.owes.length ? `<table><tr><th>Member</th><th>Balance</th><th>Paid through</th></tr>${a.owes
+            .map((x, i) => `<tr${i >= OWES_SHOWN ? " hidden" : ""}><td><a href="/admin/roster/${esc(x.number)}">${esc(x.name)}</a></td><td>${esc(usd(x.balance))}</td><td>${x.paidThrough || ""}</td></tr>`)
+            .join("")}</table>${a.owes.length > OWES_SHOWN ? `<button type="button" class="btn secondary" onclick="this.closest('.card').querySelectorAll('tr[hidden]').forEach((r)=>{r.hidden=false});this.remove()">Show all ${a.owes.length}</button>` : ""}` : '<p class="muted">Nobody owes a balance.</p>'}
+          <p class="muted">Highest balance first. <a href="/admin/roster?balance=owes">See them on the Roster tab</a>, where Download what's shown saves the list.</p>`,
+          app: `<h2>App and Wallet</h2><div class="stats">
           ${stat(a.withCard, "members with a card")}
           ${stat(a.cards, "cards issued")}
           ${stat(a.appleOnPhones, "Apple cards on phones")}
@@ -107,7 +114,9 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | 
           ${stat(a.messages, "council messages")}
         </div>
         <h3>Share of active members</h3>${bars(a.adoption.map(([l, n]) => [`${l} (${a.members ? Math.round((n / a.members) * 100) : 0}%)`, n] as [string, number]), a.members)}
-        <p class="muted">Counts only. The server doesn't track visits or who opens what.</p></div>`,
+        <p class="muted">Counts only. The server doesn't track visits or who opens what.</p>`,
+        })}
+        ${ARRANGE_SCRIPT}`,
       ),
     );
   });
@@ -115,6 +124,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | 
   rosterRoutes(admin, db, apns, googleFetch, backups);
   settingsRoutes(admin, db, apns, googleFetch);
   slidesRoutes(admin, db, fetchText);
+  overviewLayoutRoutes(admin, db);
 
   admin.get("/messages", async (c) => {
     const msgs = await db.all("SELECT * FROM messages ORDER BY created_at DESC LIMIT 20");

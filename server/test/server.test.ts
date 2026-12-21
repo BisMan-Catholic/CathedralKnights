@@ -1308,6 +1308,41 @@ describe("API + Wallet", () => {
       expect((await app.request("/admin/slides", { headers: { cookie: sam } })).status).toBe(403);
     });
 
+    it("lets each officer arrange their own Overview: order, widths and hidden cards, with Reset", async () => {
+      const { cookie: admin } = await officer();
+      const sam = await secondOfficer(admin);
+      const reports = async (cookie: string) =>
+        [...(await (await app.request("/admin", { headers: { cookie } })).text()).matchAll(/<div class="card report" data-report="(\w+)" data-width="(\d)"( hidden)?>/g)]
+          .map((m) => `${m[1]}${m[2] === "1" ? "" : `:${m[2]}`}${m[3] ? " hidden" : ""}`);
+      const save = (cookie: string, body: unknown) =>
+        app.request("/admin/account/overview-layout", { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
+
+      expect(await reports(sam)).toEqual(["roster", "dues", "milestones", "details", "owes", "app"]);
+      expect(await (await app.request("/admin", { headers: { cookie: sam } })).text()).toContain('data-arrange="start"');
+
+      // Unknown cards and widths are dropped; a card the saved order leaves out goes at the end.
+      const saved = await save(sam, { order: ["owes", "dues", "nope", "roster"], widths: { owes: 2, app: 3, roster: 9, nope: 2 }, hidden: ["milestones", "nope"] });
+      expect(saved.status).toBe(200);
+      expect(await reports(sam)).toEqual(["owes:2", "dues", "roster", "milestones hidden", "details", "app:3"]);
+      expect(await reports(admin)).toEqual(["roster", "dues", "milestones", "details", "owes", "app"]);
+
+      // A read-only officer arranges their own view too.
+      await post("/admin/officers/sam/permissions", admin, { readonly: "1" });
+      expect((await save(sam, { order: ["app"], widths: {}, hidden: [] })).status).toBe(200);
+      expect((await reports(sam))[0]).toBe("app");
+      expect((await save(sam, "not a layout")).status).toBe(200);
+      expect((await app.request("/admin/account/overview-layout", { method: "POST", headers: { cookie: sam, "content-type": "application/json" }, body: "{" })).status).toBe(400);
+
+      expect((await save(sam, { reset: true })).status).toBe(200);
+      expect(await reports(sam)).toEqual(["roster", "dues", "milestones", "details", "owes", "app"]);
+      expect(await db.get("SELECT COUNT(*) AS n FROM officer_layouts WHERE username = 'sam'")).toEqual({ n: 0 });
+
+      // Removing an officer removes their arrangement.
+      await save(sam, { order: ["app"] });
+      expect((await post("/admin/officers/sam/delete", admin)).status).toBe(303);
+      expect(await db.get("SELECT COUNT(*) AS n FROM officer_layouts WHERE username = 'sam'")).toEqual({ n: 0 });
+    });
+
     it("lets an admin make an officer read only: they see everything but can change nothing", async () => {
       const { cookie: admin } = await officer();
       const sam = await secondOfficer(admin);
@@ -1593,6 +1628,28 @@ describe("API + Wallet", () => {
       expect(overview).toContain("25 years in 2026");
       expect(overview).toContain("May 2, 2001");
       expect(overview).toContain("50 years in 2027");
+    });
+
+    it("lists who owes dues on the Overview, highest balance first, with the rest behind Show all", async () => {
+      const { cookie } = await officer();
+      await db.run("UPDATE members SET dues_assessment_balance = 12.5 WHERE member_number = '1000001'");
+      await db.run("UPDATE members SET dues_assessment_balance = 80 WHERE member_number = '1000002'");
+      await db.run("UPDATE members SET dues_assessment_balance = -5 WHERE member_number = '1000003'");
+      const overview = await (await app.request("/admin", { headers: { cookie } })).text();
+      const list = overview.slice(overview.indexOf("<h2>Who owes dues</h2>"));
+      expect(list).toMatch(/1000002[^]*\$80\.00[^]*1000001[^]*\$12\.50/);
+      expect(list.slice(0, list.indexOf("</div>"))).not.toContain("1000003");
+      expect(list).not.toContain("Show all");
+      expect(list).toContain('href="/admin/roster?balance=owes"');
+
+      for (let i = 0; i < 16; i++) {
+        await db.run("INSERT INTO members (member_number, first_name, last_name, council_number, degree, dues_paid_through, active, dues_assessment_balance, updated_at) VALUES (?, 'Test', ?, '6540', 1, 2025, 1, ?, 1)",
+          `90000${String(i).padStart(2, "0")}`, `Owes${i}`, i + 1);
+      }
+      const longer = await (await app.request("/admin", { headers: { cookie } })).text();
+      const rows = longer.slice(longer.indexOf("<h2>Who owes dues</h2>")).split("</table>")[0];
+      expect(rows.match(/<tr hidden>/g)?.length).toBe(3);
+      expect(longer).toContain("Show all 18");
     });
 
     it("carries Knights of other councils as guests: a plain card that never runs out, left out of counts, dues and notifications", async () => {

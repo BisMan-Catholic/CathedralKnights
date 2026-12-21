@@ -122,15 +122,25 @@ export function officerPage(o: Officer, tab: Tab, title: string, body: string): 
 /**
  * Packs the cards of a grid tab like bricks, so a short card doesn't leave a gap under it: each card spans as many
  * 1px rows as it is tall. Without JavaScript the tab keeps the plain grid. Runs in the browser, not the Worker.
+ * window.ckPack() fits every card again, after Arrange moves one or changes its width.
  */
 const MASONRY_SCRIPT = `<script>(() => {
   const main = document.querySelector("main.grid");
   if (!main || !window.ResizeObserver) return;
   const gap = parseFloat(getComputedStyle(main).columnGap) || 16;
   main.classList.add("masonry");
-  const fit = (el) => { el.style.gridRowEnd = "span " + Math.ceil(el.getBoundingClientRect().height + gap); };
+  // A card with data-width (the Overview's Arrange) spans that many columns, or every column there is if fewer.
+  const cols = () => getComputedStyle(main).gridTemplateColumns.split(" ").filter(Boolean).length || 1;
+  const fit = (el) => {
+    const w = Number(el.dataset.width) || 1;
+    if (el.dataset.width) el.style.gridColumn = w > 1 ? "span " + Math.min(w, cols()) : "";
+    el.style.gridRowEnd = "span " + Math.ceil(el.getBoundingClientRect().height + gap);
+  };
   const watch = new ResizeObserver((entries) => entries.forEach((e) => fit(e.target)));
   for (const el of main.children) { fit(el); watch.observe(el); }
+  window.ckPack = () => { for (const el of main.children) fit(el); };
+  let shown = cols();
+  new ResizeObserver(() => { if (cols() !== shown) { shown = cols(); window.ckPack(); } }).observe(main);
 })();</script>`;
 
 const READ_ONLY_NOTE = `<div class="card read-only-note"><p>Your account is read only: you can see everything, but you can't make changes. Ask an admin if you need to.</p></div>`;

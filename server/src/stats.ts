@@ -198,8 +198,15 @@ export async function dashboardStats(db: DB, at = new Date()) {
       .map((ahead) => ({ number: m.memberNumber, name: cardName(m), years: years + ahead, year: year + ahead, date: m.firstDegreeDate })))
     .sort((a, b) => a.year - b.year || a.date.slice(5).localeCompare(b.date.slice(5)) || a.name.localeCompare(b.name));
 
+  // Everyone with a balance, highest first, for the Overview's Who owes dues list.
+  const owes = members
+    .filter((m) => (m.duesAssessmentBalance ?? 0) > 0)
+    .map((m) => ({ number: m.memberNumber, name: cardName(m), balance: m.duesAssessmentBalance ?? 0, paidThrough: m.duesPaidThrough }))
+    .sort((a, b) => b.balance - a.balance || a.name.localeCompare(b.name));
+
   return {
     year,
+    owes,
     guests: everyone.length - members.length,
     duesStatus,
     duesByMonth,
