@@ -91,7 +91,8 @@ struct APIClient: Sendable {
         do { return try Self.decoder.decode(T.self, from: data) } catch { throw APIError.decoding }
     }
 
-    private func post<T: Decodable, B: Encodable>(_ path: String, _ body: B, as: T.Type = T.self) async throws -> T {
+    /// A POST of JSON that decodes JSON. Not private, like get, for the Apple TV display's pairing.
+    func post<T: Decodable, B: Encodable>(_ path: String, _ body: B, as: T.Type = T.self) async throws -> T {
         let data = try await send(request(path, method: "POST", body: try Self.encoder.encode(body)))
         do { return try Self.decoder.decode(T.self, from: data) } catch { throw APIError.decoding }
     }

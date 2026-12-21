@@ -22,7 +22,7 @@ Cathedral Knights is the app of Knights of Columbus Council 6540, for its member
 
 **Officers tab.** Members the roster marks as council officers see an Officers tab, which opens the officers' dashboard on the council's server. Signing in there needs the officer's own dashboard account, with its password and passkey or code; signing in to the app doesn't open it. Like a browser, the app keeps the dashboard's sign-in on the device until the dashboard signs the officer out after being left idle. A file downloaded there, such as the roster, is saved only where the officer chooses, or in the Downloads folder on a Mac.
 
-**On Apple TV.** The Apple TV app shows the council's public slides (the next meeting, award winners, groups and events from the council's website), which it gets from the council's server without sending anything about you, and keeps the last ones on the Apple TV for when the internet is down. There's no sign-in.
+**On Apple TV.** The Apple TV app shows the council's public slides (the next meeting, award winners, groups and events from the council's website), which it gets from the council's server without sending anything about you, and keeps the last ones on the Apple TV for when the internet is down. There's no sign-in: a council officer pairs each Apple TV once by typing the code it shows, and the Apple TV keeps its pairing in its keychain until an officer unpairs it.
 
 **On a Mac.** The Mac app works the same way and stores the same things, with your session code in the Mac's keychain. Add to Calendar asks to add events to your calendar; the app can't read your calendar. Apple Wallet cards are added from the iPhone.
 
