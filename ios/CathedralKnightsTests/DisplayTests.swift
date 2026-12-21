@@ -70,4 +70,22 @@ final class DisplayTests: XCTestCase {
         XCTAssertEqual(again.slides, r.slides)
         XCTAssertEqual(again.council, r.council)
     }
+
+    /// The pairing code matches RFC 6238's SHA-1 test values (last six digits), so it matches the server's.
+    func testWorksOutThePairingCodeLikeAnAuthenticatorApp() {
+        let secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ" // "12345678901234567890"
+        XCTAssertEqual(PairingCode.code(secret: secret, at: Date(timeIntervalSince1970: 59)), "287082")
+        XCTAssertEqual(PairingCode.code(secret: secret, at: Date(timeIntervalSince1970: 1_111_111_109)), "081804")
+        XCTAssertEqual(PairingCode.code(secret: secret, at: Date(timeIntervalSince1970: 2_000_000_000)), "279037")
+        XCTAssertNil(PairingCode.code(secret: "not base32!", at: Date()))
+        XCTAssertEqual(PairingCode.spaced("081804"), "081 804")
+        XCTAssertEqual(PairingCode.secondsLeft(at: Date(timeIntervalSince1970: 60)), 30)
+        XCTAssertEqual(PairingCode.secondsLeft(at: Date(timeIntervalSince1970: 89.5)), 1)
+    }
+
+    func testReadsThePairedTVsName() throws {
+        let named = try APIClient.decoder.decode(DisplayResponse.self, from: Data(json.replacingOccurrences(of: "\"slideSeconds\":12,", with: "\"slideSeconds\":12,\"tvName\":\"Parish hall TV\",").utf8))
+        XCTAssertEqual(named.tvName, "Parish hall TV")
+        XCTAssertNil(try response().tvName)
+    }
 }

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The Apple TV display's loop (`/api/display`): slides the server builds from the council website's calendar
@@ -9,16 +10,19 @@ struct DisplayResponse: Codable, Sendable {
     let slideSeconds: Double
     let refreshSeconds: Double
     let slides: [DisplaySlide]
+    /// The name an officer gave this Apple TV when pairing it on the Slides tab.
+    let tvName: String?
 
-    private enum CodingKeys: String, CodingKey { case generatedAt, timeZone, council, slideSeconds, refreshSeconds, slides }
+    private enum CodingKeys: String, CodingKey { case generatedAt, timeZone, council, slideSeconds, refreshSeconds, slides, tvName }
 
-    init(generatedAt: Date, timeZone: String, council: DisplayCouncil, slideSeconds: Double, refreshSeconds: Double, slides: [DisplaySlide]) {
+    init(generatedAt: Date, timeZone: String, council: DisplayCouncil, slideSeconds: Double, refreshSeconds: Double, slides: [DisplaySlide], tvName: String? = nil) {
         self.generatedAt = generatedAt
         self.timeZone = timeZone
         self.council = council
         self.slideSeconds = slideSeconds
         self.refreshSeconds = refreshSeconds
         self.slides = slides
+        self.tvName = tvName
     }
 
     init(from decoder: Decoder) throws {
@@ -30,12 +34,83 @@ struct DisplayResponse: Codable, Sendable {
         refreshSeconds = try c.decodeIfPresent(Double.self, forKey: .refreshSeconds) ?? 900
         // A slide type this build doesn't know (added to the server later) is skipped, not a failure.
         slides = try c.decode([LossySlide].self, forKey: .slides).compactMap(\.slide)
+        tvName = try c.decodeIfPresent(String.self, forKey: .tvName)
     }
 }
 
 extension APIClient {
-    /// The Apple TV display's slides.
+    /// The Apple TV display's slides, for a paired TV (the client's token is the TV's own).
     func display() async throws -> DisplayResponse { try await get("api/display") }
+
+    /// Asks for a pairing request: the TV shows a code worked out from its secret until an officer types it on the
+    /// dashboard's Slides tab, under TVs.
+    func startPairing() async throws -> DisplayPairing { try await post("api/display/pair/start", [String: String]()) }
+
+    /// Whether an officer has typed the TV's code yet. Once paired, the answer carries the TV's token, once.
+    func pairingStatus(request: String) async throws -> DisplayPairingStatus {
+        try await post("api/display/pair/status", ["request": request])
+    }
+}
+
+/// A pairing request (`/api/display/pair/start`).
+struct DisplayPairing: Decodable, Sendable {
+    /// Sent back to ask whether the TV has been paired. Kept only in memory.
+    let request: String
+    /// Base32 seed for the codes (RFC 6238: SHA-1, six digits, 30 seconds).
+    let secret: String
+    /// When the request runs out, in seconds since 1970 by the server's clock.
+    let expiresAt: Double
+    /// The server's clock when it answered, so the codes match even if the TV's clock is off.
+    let serverTime: Double
+}
+
+/// The answer to `/api/display/pair/status`: "waiting", "expired" or "paired" (with the token and the TV's name).
+struct DisplayPairingStatus: Decodable, Sendable {
+    let status: String
+    let token: String?
+    let name: String?
+}
+
+/// The six-digit code a TV shows to be paired, which changes every 30 seconds, as an authenticator app's does (RFC 6238
+/// with SHA-1). The server works out the same code from the same secret.
+enum PairingCode {
+    static let step: TimeInterval = 30
+
+    static func code(secret: String, at date: Date) -> String? {
+        guard let key = base32Decode(secret), !key.isEmpty else { return nil }
+        let counter = UInt64(max(0, floor(date.timeIntervalSince1970 / step)))
+        let message = withUnsafeBytes(of: counter.bigEndian) { Data($0) }
+        let mac = Array(HMAC<Insecure.SHA1>.authenticationCode(for: message, using: SymmetricKey(data: key)))
+        let offset = Int(mac[mac.count - 1] & 0x0f)
+        let number = (UInt32(mac[offset] & 0x7f) << 24) | (UInt32(mac[offset + 1]) << 16) | (UInt32(mac[offset + 2]) << 8) | UInt32(mac[offset + 3])
+        return String(format: "%06u", number % 1_000_000)
+    }
+
+    /// Seconds until the code changes.
+    static func secondsLeft(at date: Date) -> Int {
+        let t = date.timeIntervalSince1970
+        return max(1, Int(ceil(step - t.truncatingRemainder(dividingBy: step))))
+    }
+
+    /// "123 456", easier to read across a room.
+    static func spaced(_ code: String) -> String { "\(code.prefix(3)) \(code.suffix(3))" }
+
+    static func base32Decode(_ string: String) -> Data? {
+        let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
+        var bits = 0
+        var value: UInt32 = 0
+        var out = Data()
+        for ch in string.uppercased() where ch != "=" && !ch.isWhitespace {
+            guard let index = alphabet.firstIndex(of: ch) else { return nil }
+            value = (value << 5) | UInt32(index)
+            bits += 5
+            if bits >= 8 {
+                out.append(UInt8((value >> UInt32(bits - 8)) & 0xff))
+                bits -= 8
+            }
+        }
+        return out
+    }
 }
 
 struct DisplayCouncil: Codable, Hashable, Sendable {
