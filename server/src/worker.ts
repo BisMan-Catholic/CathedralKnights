@@ -53,8 +53,8 @@ export default {
   },
 
   /**
-   * The nightly cron (wrangler.toml [triggers]): keeps Honorary Life and recurring-dues members paid through next
-   * year (refreshing their cards when the year turns), and saves a copy of the roster and the waiting list.
+   * The nightly cron (wrangler.toml [triggers]): keeps Honorary Life members paid through next year (refreshing
+   * their cards when the year turns), and saves a copy of the roster and the waiting list.
    */
   scheduled(_event: unknown, env: Env, ctx: ExecutionContext) {
     initConfig(env);

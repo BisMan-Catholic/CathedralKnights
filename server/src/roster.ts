@@ -306,19 +306,31 @@ export function openDuesClaim(m: Pick<Member, "duesPaidThrough" | "duesClaim">):
   return m.duesClaim && m.duesClaim.paidThrough === m.duesPaidThrough ? m.duesClaim : null;
 }
 
-/** The card's end: Dec 31 of the paid-through year plus the grace period, or the end of his open dues claim if later. */
-export function cardValidUntil(m: Pick<Member, "duesPaidThrough" | "duesClaim">): Date {
+/** What the card's end depends on. Recurring dues is optional for callers that work out a plain paid-through year. */
+type CardDues = Pick<Member, "duesPaidThrough"> & Partial<Pick<Member, "recurringDues">>;
+
+/**
+ * The card's end: Dec 31 of the paid-through year plus the grace period (a year later for recurring dues), or the end
+ * of his open dues claim if later.
+ */
+export function cardValidUntil(m: CardDues & Pick<Member, "duesClaim">): Date {
   const paid = paidValidUntil(m);
   const claim = openDuesClaim(m);
   return claim && claim.until * 1000 > paid.getTime() ? new Date(claim.until * 1000) : paid;
 }
 
-/** When the dues he's paid run out: Dec 31 of the paid-through year plus the grace period, in the council's time zone. */
-export function paidValidUntil(m: Pick<Member, "duesPaidThrough">): Date {
-  const key = `${config.council.timeZone}|${graceDays()}|${m.duesPaidThrough}`;
+/**
+ * When the dues he's paid run out: Dec 31 of the paid-through year plus the grace period, in the council's time zone.
+ * A member on recurring dues pays on the council website every Jan 1, but the billing office's upload can come weeks
+ * later, so his card runs a year past his paid-through year: paid through 2026, his card is good through 2027. His
+ * paid-through year itself stays what was recorded, and his next payment is Jan 1 of the year after it.
+ */
+export function paidValidUntil(m: CardDues): Date {
+  const year = m.duesPaidThrough + (m.recurringDues ? 1 : 0);
+  const key = `${config.council.timeZone}|${graceDays()}|${year}`;
   let ms = validUntilCache.get(key);
   if (ms === undefined) {
-    const endOfYear = zonedToUtc(m.duesPaidThrough + 1, 1, 1, 0, 0, 0, config.council.timeZone);
+    const endOfYear = zonedToUtc(year + 1, 1, 1, 0, 0, 0, config.council.timeZone);
     ms = endOfYear.getTime() + graceDays() * 86_400_000 - 1000;
     validUntilCache.set(key, ms);
   }
@@ -326,7 +338,7 @@ export function paidValidUntil(m: Pick<Member, "duesPaidThrough">): Date {
 }
 
 /** Dues are paid for the year. A guest pays his own council, not this one, so he's current while he's active. */
-export function duesCurrent(m: Pick<Member, "active" | "guest" | "duesPaidThrough" | "duesClaim">, at = new Date()): boolean {
+export function duesCurrent(m: CardDues & Pick<Member, "active" | "guest" | "duesClaim">, at = new Date()): boolean {
   return m.active && (m.guest || at.getTime() <= cardValidUntil(m).getTime());
 }
 
@@ -335,21 +347,20 @@ export function currentDuesYear(at = new Date()): number {
 }
 
 /**
- * Honorary Life members owe no dues, and members on recurring dues pay on the council website every Jan 1, so both
- * are kept paid through next year: their Wallet cards never run out while the year's billing is recorded. An Honorary
- * Life member's balance is kept at $0. Guests and inactive members are left as they are.
+ * Honorary Life members owe no dues, so they're kept paid through next year with a $0 balance: their Wallet cards never
+ * run out while the year's billing is recorded. (Recurring dues is handled by the card's end date instead, see
+ * paidValidUntil, so his recorded paid-through year stays as it is.) Guests and inactive members are left as they are.
  */
-export function keptPaidAhead(m: Pick<Member, "active" | "guest" | "memberClass" | "recurringDues">): boolean {
-  return m.active && !m.guest && (m.memberClass === "L" || m.recurringDues);
+export function keptPaidAhead(m: Pick<Member, "active" | "guest" | "memberClass">): boolean {
+  return m.active && !m.guest && m.memberClass === "L";
 }
 
-/** The member with those rules applied: what saveMembers stores, and what the nightly check fixes. */
+/** The member with that rule applied: what saveMembers stores, and what the nightly check fixes. */
 export function withDuesRules(m: Member, at = new Date()): Member {
   if (!keptPaidAhead(m)) return m;
   const ahead = currentDuesYear(at) + 1;
   const paid = m.duesPaidThrough < ahead ? ahead : m.duesPaidThrough;
-  const balance = m.memberClass === "L" ? 0 : m.duesAssessmentBalance;
-  return paid === m.duesPaidThrough && balance === m.duesAssessmentBalance ? m : { ...m, duesPaidThrough: paid, duesAssessmentBalance: balance };
+  return paid === m.duesPaidThrough && m.duesAssessmentBalance === 0 ? m : { ...m, duesPaidThrough: paid, duesAssessmentBalance: 0 };
 }
 
 export function displayName(m: Pick<Member, "firstName" | "middleInitial" | "lastName" | "suffix">): string {
@@ -418,10 +429,9 @@ export interface SyncResult {
 const cardKey = (m: Member) =>
   JSON.stringify([m.firstName, m.middleInitial, m.lastName, m.suffix, m.degree, m.councilNumber, m.assemblyNumber, m.duesPaidThrough, m.active,
     m.clergyTitle, m.memberType, m.memberClass, m.firstDegreeDate, m.fourthDegreeDate,
-    m.yearsOfServiceCouncil, m.yearsOfServiceAssembly, m.duesAssessmentBalance, m.guest, m.officer, m.officerTitle]);
-
-/** Everything stored for a member. Recurring dues isn't on the card, so it changes no Wallet pass. */
-const rowKey = (m: Member) => JSON.stringify([cardKey(m), m.recurringDues]);
+    m.yearsOfServiceCouncil, m.yearsOfServiceAssembly, m.duesAssessmentBalance, m.guest, m.officer, m.officerTitle,
+    // Recurring dues isn't shown on the card, but it moves the card's expiration date a year out (see paidValidUntil).
+    m.recurringDues]);
 
 const UPSERT = `
   INSERT INTO members (member_number, first_name, middle_initial, last_name, suffix, degree,
@@ -524,7 +534,7 @@ export interface ChangedBy {
 
 export const SYNC_USER: ChangedBy = { username: "sync", name: "Sync roster" };
 
-/** The nightly check that keeps Honorary Life and recurring-dues members paid through next year (see withDuesRules). */
+/** The nightly check that keeps Honorary Life members paid through next year (see withDuesRules). */
 export const DUES_RULES_USER: ChangedBy = { username: "dues-rules", name: "Paid ahead automatically" };
 
 export const historyStatement = (by: ChangedBy, action: string, memberNumber: string, name: string, changes: unknown, ts = now()): Statement => [
@@ -569,8 +579,8 @@ export async function saveMembers(db: DB, members: Member[], opts: SaveOptions):
     else if (cardKey(prev) !== cardKey(m)) {
       result.updated++;
       result.changed.push(m.memberNumber);
-    } else if (rowKey(prev) !== rowKey(m)) result.updated++;
-    if (!prev || rowKey(prev) !== rowKey(m)) {
+    }
+    if (!prev || cardKey(prev) !== cardKey(m)) {
       stmts.push([UPSERT, upsertArgs(m, ts)]);
       stmts.push(historyStatement(opts.by, prev ? opts.action : opts.action === "sync" ? "sync" : opts.action === "edit" ? "add" : opts.action, m.memberNumber, displayName(m), memberChanges(prev, m), ts));
     }
@@ -595,8 +605,8 @@ export async function saveMembers(db: DB, members: Member[], opts: SaveOptions):
 }
 
 /**
- * Moves Honorary Life and recurring-dues members to next year's paid-through (and Honorary Life balances to $0) once
- * a new year starts, or when an older change left one behind. Runs nightly; a night with nothing to change only reads.
+ * Moves Honorary Life members to next year's paid-through (and their balances to $0) once a new year starts, or when
+ * an older change left one behind. Runs nightly; a night with nothing to change only reads.
  * Returns the members whose cards changed, for refreshCards.
  */
 export async function applyDuesRules(db: DB, at = new Date()): Promise<SyncResult> {

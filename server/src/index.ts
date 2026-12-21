@@ -30,7 +30,7 @@ async function backupIfDue() {
   const r = await runBackup(db, backups);
   console.log(`roster backup ${r.date}: ${r.members} members, ${r.pending} waiting`);
 }
-// Hourly dues check: keeps Honorary Life and recurring-dues members paid through next year (see applyDuesRules).
+// Hourly dues check: keeps Honorary Life members paid through next year (see applyDuesRules).
 async function duesCheck() {
   const r = await keepCardsPaidAhead(db, nodeApns);
   if (r.updated) console.log(`dues check: ${r.updated} members moved to next year, ${r.walletPushes} Wallet pushes, ${r.googleWalletUpdates} Google updates`);

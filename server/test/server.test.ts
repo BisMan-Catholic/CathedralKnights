@@ -109,7 +109,7 @@ describe("roster", () => {
     expect((await getMember(db, "1000002"))?.active).toBe(false);
   });
 
-  it("reads recurring dues, which keeps him paid through next year", async () => {
+  it("reads recurring dues, which keeps his paid-through year and runs his card a year past it", async () => {
     const csv = "member_number,first_name,last_name,degree,dues_paid_through,recurring_dues\n1000011,A,One,3,2026,yes\n1000012,B,Two,3,2026,\n1000013,C,Three,3,2026,No\n";
     const { members, errors } = parseRoster(csv);
     expect(errors).toEqual([]);
@@ -119,13 +119,17 @@ describe("roster", () => {
 
     const db = openDb(":memory:");
     await syncRoster(db, members);
-    expect((await getMember(db, "1000011"))?.recurringDues).toBe(true);
-    expect((await getMember(db, "1000011"))?.duesPaidThrough).toBe(currentDuesYear() + 1);
-    // Turning it on moves his paid-through, and so his card's expiration date.
+    const one = (await getMember(db, "1000011"))!;
+    expect(one).toMatchObject({ recurringDues: true, duesPaidThrough: 2026 });
+    // Paid through 2026 on recurring dues: his card is good through 2027, while his Jan 1 payment is recorded.
+    expect(cardValidUntil(one).toISOString()).toBe(cardValidUntil({ duesPaidThrough: 2027 }).toISOString());
+    expect(duesCurrent(one, new Date("2027-06-01T12:00:00Z"))).toBe(true);
+    expect(duesCurrent(one, new Date("2028-06-01T12:00:00Z"))).toBe(false);
+    // Turning it on changes no paid-through year, but his card's expiration date moves out a year.
     const r = await syncRoster(db, members.map((m) => (m.memberNumber === "1000012" ? { ...m, recurringDues: true } : m)));
     expect(r.updated).toBe(1);
     expect(r.changed).toEqual(["1000012"]);
-    expect(await getMember(db, "1000012")).toMatchObject({ recurringDues: true, duesPaidThrough: currentDuesYear() + 1 });
+    expect(await getMember(db, "1000012")).toMatchObject({ recurringDues: true, duesPaidThrough: 2026 });
   });
 
   it("adds the recurring_dues column to an existing Node database", async () => {
@@ -1233,7 +1237,7 @@ describe("API + Wallet", () => {
       expect(await (await app.request("/admin/roster?class=Regular", { headers: { cookie } })).text()).toContain('href="/admin/roster/1000001"');
     });
 
-    it("keeps Honorary Life and recurring-dues members paid through next year, and moves them on when the year turns", async () => {
+    it("keeps Honorary Life members paid through next year, and moves them on when the year turns", async () => {
       const { cookie } = await officer();
       await db.run("INSERT INTO passes (serial, member_number, kind, auth_token, updated_at) VALUES ('pj', '1000003', 'council', 't', 1)");
       // Set to Honorary Life: balance $0 and paid through next year, whatever was typed. No flag to check him.
@@ -1246,22 +1250,25 @@ describe("API + Wallet", () => {
       // His card runs to the end of next year.
       expect(cardValidUntil((await getMember(db, "1000003"))!).toISOString()).toBe(cardValidUntil({ duesPaidThrough: 2027 }).toISOString());
 
-      // Recurring dues: paid through next year too. The balance stays as it is.
+      // Recurring dues: the paid-through year he's given stays, and so does the balance.
       const john = (await getMember(db, "1000001"))!; // paid through 2026
       expect((await post("/admin/roster/1000001", cookie, { ...memberToRow(john), recurring_dues: "yes", dues_assessment_balance: "10.00" })).status).toBe(303);
-      expect(await getMember(db, "1000001")).toMatchObject({ recurringDues: true, duesPaidThrough: 2027, duesAssessmentBalance: 10 });
+      expect(await getMember(db, "1000001")).toMatchObject({ recurringDues: true, duesPaidThrough: 2026, duesAssessmentBalance: 10 });
 
       // Nothing to do until the year turns.
       expect((await keepCardsPaidAhead(db, noPush)).updated).toBe(0);
 
-      // Jan 1: both move to 2028, the change is in the history, their cards are refreshed, and it isn't counted as dues paid.
+      // Jan 1: Honorary Life moves to 2028, the change is in the history, his card is refreshed. Recurring stays at
+      // 2026 until the payment is recorded, with his card still good and him not listed as behind.
       vi.setSystemTime(new Date("2027-01-01T12:00:00Z"));
       const r = await keepCardsPaidAhead(db, noPush);
-      expect(r.changed.sort()).toEqual(["1000001", "1000003"]);
+      expect(r.changed).toEqual(["1000003"]);
       expect((await getMember(db, "1000003"))!.duesPaidThrough).toBe(2028);
-      expect((await getMember(db, "1000001"))!.duesPaidThrough).toBe(2028);
       expect((await history("1000003")).at(-1)).toMatchObject({ officer: "dues-rules", action: "dues" });
       expect((await db.get<{ updated_at: number }>("SELECT updated_at FROM passes WHERE serial = 'pj'"))!.updated_at).toBeGreaterThan(1);
+      expect((await getMember(db, "1000001"))!.duesPaidThrough).toBe(2026);
+      expect(duesCurrent((await getMember(db, "1000001"))!)).toBe(true);
+      expect(await (await app.request("/admin/roster?group=behind", { headers: { cookie } })).text()).not.toContain('href="/admin/roster/1000001"');
       expect((await keepCardsPaidAhead(db, noPush)).updated).toBe(0);
 
       // A member on neither is left alone.

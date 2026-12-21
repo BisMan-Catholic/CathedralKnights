@@ -154,8 +154,8 @@ export async function dashboardStats(db: DB, at = new Date()) {
   ];
 
   // Dues recorded and balances paid down per month, from the roster's change history (dashboard edits and imports).
-  // Only changes that touch dues or a balance are read and parsed. The nightly move of Honorary Life and recurring
-  // members to next year isn't money coming in, so it's left out.
+  // Only changes that touch dues or a balance are read and parsed. The nightly move of Honorary Life members to
+  // next year isn't money coming in, so it's left out.
   const changes = await db.all<{ at: number; changes: string }>(
     `SELECT at, changes FROM roster_changes WHERE at >= ? AND action <> 'sync' AND officer <> '${DUES_RULES_USER.username}'
        AND (changes LIKE '%"dues_paid_through"%' OR changes LIKE '%"dues_assessment_balance"%') ORDER BY at`,

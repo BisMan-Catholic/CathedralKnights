@@ -116,7 +116,8 @@ export function rosterWhere(filters: RosterFilters): { sql: string; args: SqlArg
       conditions.push("active = 1 AND guest = 0 AND officer = 1");
       break;
     case "behind":
-      conditions.push("active = 1 AND guest = 0 AND dues_paid_through <= ?");
+      // A member on recurring dues has a card good a year past his paid-through year (see paidValidUntil).
+      conditions.push("active = 1 AND guest = 0 AND dues_paid_through + recurring_dues <= ?");
       args.push(duesBehindThrough());
       break;
     case "owes":

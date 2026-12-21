@@ -96,7 +96,7 @@ function memberForm(row: Partial<RosterRow>, opts: { action: string; isNew: bool
       <div>${input("dues_assessment_balance", 'inputmode="decimal" placeholder="0.00"')}</div></div>
     <div class="row"><div><label for="member_type">Member type</label>${select("member_type", row.member_type ?? "", [["", "None"], ["A", "Associate (A)"], ["I", "Insurance (I)"], ["D", "Associate (D)"]])}</div>
       <div><label for="member_class">Member class</label>${select("member_class", row.member_class ?? "", [["", "None"], ["R", "Regular (R)"], ["H", "Honorary (H)"], ["L", "Honorary Life (L)"]])}</div></div>
-    <p class="muted" style="margin-top:4px">Saving keeps an Honorary Life member, or one on recurring dues, paid through next year, and an Honorary Life balance at $0, so his card doesn't run out while the year's billing is recorded.</p>
+    <p class="muted" style="margin-top:4px">Saving keeps an Honorary Life member paid through next year with a $0 balance. A member on recurring dues keeps the paid-through year recorded here, and his card stays good a year past it, so it doesn't run out while the Jan 1 payment is recorded.</p>
     <div class="row"><div><label for="first_degree_date">First Degree</label><input id="first_degree_date" name="first_degree_date" type="date" value="${esc(isoFromUs(row.first_degree_date ?? ""))}"></div>
       <div><label for="fourth_degree_date">Fourth Degree</label><input id="fourth_degree_date" name="fourth_degree_date" type="date" value="${esc(isoFromUs(row.fourth_degree_date ?? ""))}"></div></div>
     <div class="row"><div>${input("years_of_service_council", 'inputmode="numeric"')}</div><div>${input("years_of_service_assembly", 'inputmode="numeric"')}</div></div>
