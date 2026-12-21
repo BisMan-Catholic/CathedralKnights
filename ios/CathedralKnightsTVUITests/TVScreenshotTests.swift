@@ -11,8 +11,15 @@ final class TVScreenshotTests: XCTestCase {
     }
 
     @MainActor
-    func testTVScreenshots() {
+    func testTVScreenshots() throws {
+        // The display shows slides only on a paired TV, so the run passes a paired TV's token from the dashboard's
+        // Slides tab (TEST_RUNNER_DISPLAY_TOKEN when running xcodebuild). Without one there are only pairing codes.
+        let token = ProcessInfo.processInfo.environment["DISPLAY_TOKEN"] ?? ""
+        guard !token.isEmpty else {
+            throw XCTSkip("No paired TV token (DISPLAY_TOKEN), so the display would only show a pairing code.")
+        }
         let app = XCUIApplication()
+        app.launchEnvironment["CK_DISPLAY_TOKEN"] = token
         app.launch()
 
         // Wait until StartView is gone (it shows the title while loading, or an error/empty message).
