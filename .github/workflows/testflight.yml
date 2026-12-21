@@ -9,10 +9,10 @@ on:
         description: Marketing version (blank = the one in ios/project.yml)
         required: false
       only:
-        description: Which apps
+        description: Which apps (iOS includes the Apple Watch)
         type: choice
         default: all
-        options: [all, iOS, macOS]
+        options: [all, iOS, macOS, tvOS]
 
 permissions:
   contents: read
@@ -28,6 +28,9 @@ jobs:
       targets: |
         CathedralKnights iOS
         CathedralKnightsMac macOS optional
+        CathedralKnightsTV tvOS optional
+      # The Apple Watch app ships inside the iPhone app; stop the upload if it's missing.
+      embedded-watch-app: true
     secrets: inherit
 
   screenshots:
