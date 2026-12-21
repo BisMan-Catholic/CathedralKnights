@@ -279,6 +279,7 @@ fun CardFace(member: MemberProfile, kind: PassKind, supremeKnight: String) {
     val assembly = kind == PassKind.ASSEMBLY
     val description = buildString {
         append(if (assembly) "Assembly card. " else "Council card. ")
+        if (assembly && !member.assemblyOfficerTitles.isNullOrEmpty()) append("${member.assemblyOfficerTitles!!.joinToString(", ")}. ")
         append("${member.name}, member number ${member.memberNumber}, ")
         append(if (assembly) "Assembly ${member.assemblyNumber.orEmpty()}, " else "Council ${member.councilNumber}, ")
         append("dues paid to December 31, ${member.duesPaidThrough}.")
@@ -295,7 +296,7 @@ fun CardFace(member: MemberProfile, kind: PassKind, supremeKnight: String) {
     ) {
         Text("Knights of Columbus", color = Color.Black, fontWeight = FontWeight.SemiBold)
         Row(verticalAlignment = Alignment.Top) {
-            Field("MEMBER", member.name, big = true, modifier = Modifier.weight(1f))
+            Field(member.cardLabel(kind), member.name, big = true, modifier = Modifier.weight(1f))
             Image(
                 painterResource(if (assembly) R.drawable.emblem_assembly else R.drawable.emblem_council),
                 contentDescription = null,

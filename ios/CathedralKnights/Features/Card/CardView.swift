@@ -261,7 +261,7 @@ struct MemberCardFace: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Knights of Columbus").font(.headline)
             HStack(alignment: .top) {
-                field("MEMBER", member.name, big: true)
+                field(member.cardLabel(for: kind), member.name, big: true)
                 Spacer()
                 Image(kind == .assembly ? "EmblemAssembly" : "EmblemCouncil")
                     .resizable()
