@@ -288,6 +288,28 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   count       INTEGER NOT NULL,
   expires_at  INTEGER NOT NULL
 );
+
+-- Apple TV display pairing: a TV waiting to be paired, which shows a code that changes every 30 seconds (from secret).
+-- Deleted once the TV collects its token, or after 10 minutes. Hashes are SHA-256.
+CREATE TABLE IF NOT EXISTS display_pairings (
+  request_hash  TEXT PRIMARY KEY,
+  secret        TEXT NOT NULL,
+  created_at    INTEGER NOT NULL,
+  expires_at    INTEGER NOT NULL,
+  device_name   TEXT,               -- set when an officer pairs it, until the TV collects its token
+  paired_by     TEXT,
+  paired_at     INTEGER
+);
+
+-- Paired Apple TVs: each shows the slides until an officer unpairs it.
+CREATE TABLE IF NOT EXISTS display_devices (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  name          TEXT NOT NULL,
+  token_hash    TEXT NOT NULL UNIQUE,
+  paired_by     TEXT NOT NULL,
+  paired_at     INTEGER NOT NULL,
+  last_seen_at  INTEGER NOT NULL DEFAULT 0
+);
 `;
 
 /** Columns added after the first release: [table, column, definition]. Mirrors migrations/0002+. */

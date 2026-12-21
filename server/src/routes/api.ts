@@ -7,6 +7,7 @@ import { expandCalendar, listedEvents, listedEventUrl, mergeCalendars, parishEve
 import { parseNews } from "../feeds/news.js";
 import { eventsPageUrl, loadDisplay } from "../feeds/display-feed.js";
 import { getLibraryPicture } from "../display-uploads.js";
+import { deviceForToken, pairingStatus, startPairing } from "../display-devices.js";
 import type { FetchFn } from "../util/google-auth.js";
 import { GoogleWalletError, googleSaveUrl, googleWalletConfigured } from "../passes/google.js";
 import { ensurePassRow, passKindsFor, renderPass, verificationUrl, type PassKind } from "../passes/membership.js";
@@ -166,13 +167,34 @@ export function apiRoutes({ db, apns, fetchText, googleFetch }: Deps) {
     }
   });
 
-  // The Apple TV display's loop, built from the council's calendar and news posts on the website with the Slides tab's
-  // settings. Changes on the website or the Slides tab reach the TV at its next refresh.
+  // Pairing an Apple TV (src/display-devices.ts): the TV asks for a request and shows a code that changes every 30
+  // seconds, an officer types it on the Slides tab's TVs page, and the TV, asking every few seconds, collects its token.
+  const pairStartLimit = sharedLimiter(db, "display-pair", 20, 15 * 60);
+  api.post("/display/pair/start", async (c) => {
+    if (!(await pairStartLimit(clientIp((n) => c.req.header(n))))) return c.json({ error: "rate_limited" }, 429);
+    const started = await startPairing(db);
+    if (!started) return c.json({ error: "busy", message: "Too many TVs are waiting to pair right now. Try again in a few minutes." }, 503);
+    c.header("cache-control", "no-store");
+    return c.json({ ...started, step: 30, digits: 6, serverTime: now() });
+  });
+
+  api.post("/display/pair/status", async (c) => {
+    const body = z.object({ request: z.string().min(20).max(100) }).safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "bad_request" }, 400);
+    c.header("cache-control", "no-store");
+    return c.json(await pairingStatus(db, body.data.request));
+  });
+
+  // The Apple TV display's loop, for a paired TV, built from the council's calendar and news posts on the website with
+  // the Slides tab's settings. Changes on the website or the Slides tab reach the TV at its next refresh. A TV that has
+  // been unpaired hears not_paired and shows a pairing code again.
   api.get("/display", async (c) => {
+    const device = await deviceForToken(db, c.req.header("authorization")?.replace(/^Bearer\s+/i, ""));
+    if (!device) return c.json({ error: "not_paired" }, 401);
     const feed = await loadDisplay(db, fetchText);
     if (!feed) return c.json({ error: "display_unavailable" }, 502);
-    c.header("cache-control", "public, max-age=300");
-    return c.json(feed);
+    c.header("cache-control", "private, no-store");
+    return c.json({ ...feed, tvName: device.name });
   });
 
   // Pictures in the Slides tab's library, which the display's slides show. The address carries the upload time, so it can be kept long.
