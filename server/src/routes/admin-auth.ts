@@ -75,7 +75,7 @@ const TAB_LABELS: Record<LimitedTab, string> = { overview: "Overview", roster: "
 /** Which tab that permissions can take away a dashboard address belongs to. */
 export function tabOfPath(path: string): LimitedTab | null {
   const p = path.replace(/^\/admin/, "") || "/";
-  if (p === "/" || p === "/join.csv" || p.startsWith("/join/")) return "overview";
+  if (p === "/") return "overview";
   if (p.startsWith("/roster") || p === "/pending.csv") return "roster";
   if (p.startsWith("/messages")) return "messages";
   if (p.startsWith("/slides")) return "slides";

@@ -135,12 +135,6 @@ export async function dashboardStats(db: DB, at = new Date()) {
     return i;
   };
   const since = starts[0];
-  const joins = await db.all<{ created_at: number }>(
-    "SELECT created_at FROM join_requests WHERE created_at >= ?",
-    since,
-  );
-  const byMonth = tally(joins.map((j) => monthIndex(j.created_at)).filter((i) => i >= 0).map((i) => months[i]), months);
-  const joinsByMonth: Counts = joins.length ? months.map((k) => [k, byMonth.find(([l]) => l === k)?.[1] ?? 0]) : [];
 
   // Dues behind, by how many years of dues are owed.
   const behindBy = members.filter((m) => !duesCurrent(m, at)).map((m) => year - m.duesPaidThrough);
@@ -230,7 +224,6 @@ export async function dashboardStats(db: DB, at = new Date()) {
     androids: await count(db, "SELECT COUNT(*) AS n FROM app_devices WHERE platform = 'android'"),
     signedIn: await count(db, "SELECT COUNT(DISTINCT member_number) AS n FROM sessions"),
     messages: await count(db, "SELECT COUNT(*) AS n FROM messages"),
-    joinsByMonth,
   };
 }
 

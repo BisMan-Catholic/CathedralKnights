@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import { config } from "../config.js";
 import { type DB, now } from "../db.js";
-import { joinRequestsCsv } from "../join.js";
 import { appPushConfigured, pushToApp, type ApnsTransport } from "../push/apns.js";
 import type { BackupStore } from "../backup.js";
 import { refreshCards } from "../cards.js";
@@ -50,7 +49,6 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | 
 
   admin.get("/", async (c) => {
     const a = await dashboardStats(db);
-    const joins = await db.all("SELECT * FROM join_requests ORDER BY created_at DESC LIMIT 50");
     const stat = (n: number | string, label: string) => `<div><strong>${esc(n)}</strong><div class="muted">${esc(label)}</div></div>`;
     const usd = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     return c.html(
@@ -108,18 +106,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | 
           ${stat(a.messages, "council messages")}
         </div>
         <h3>Share of active members</h3>${bars(a.adoption.map(([l, n]) => [`${l} (${a.members ? Math.round((n / a.members) * 100) : 0}%)`, n] as [string, number]), a.members)}
-        <p class="muted">Counts only. The server doesn't track visits or who opens what.</p></div>
-
-        <div class="card span"><h2>Tap to Join requests</h2>
-        ${a.joinsByMonth.length ? `<h3>Last 12 months</h3>${bars(a.joinsByMonth)}` : ""}
-        <p><a class="btn secondary" href="/admin/join.csv">Download CSV</a></p><table>
-        <tr><th>When</th><th>Name</th><th>Contact</th><th>Status</th></tr>${joins
-          .map((j) => `<tr><td>${esc(when(j.created_at))}<br><span class="muted">${esc(j.source)}</span></td>
-          <td>${esc(j.first_name)} ${esc(j.last_name)}${Number(j.transferring) ? " <em>(transfer)</em>" : ""}<br><span class="muted">${esc(j.parish)}</span></td>
-          <td><a href="mailto:${esc(j.email)}">${esc(j.email)}</a><br><a href="tel:${esc(j.phone)}">${esc(j.phone)}</a></td>
-          <td><form method="post" action="/admin/join/${j.id}"><select name="status" onchange="this.form.submit()">${["new", "contacted", "joined", "not interested"]
-            .map((s) => `<option ${s === j.status ? "selected" : ""}>${s}</option>`).join("")}</select></form></td></tr>`)
-          .join("") || "<tr><td colspan=4>None yet.</td></tr>"}</table></div>`,
+        <p class="muted">Counts only. The server doesn't track visits or who opens what.</p></div>`,
       ),
     );
   });
@@ -183,19 +170,6 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | 
     await db.run("DELETE FROM messages WHERE id = ?", Number(c.req.param("id")));
     return c.redirect("/admin/messages?ok=Message+deleted");
   });
-
-  admin.post("/join/:id", async (c) => {
-    const f = await c.req.parseBody();
-    const status = String(f.status);
-    if (["new", "contacted", "joined", "not interested"].includes(status)) {
-      await db.run("UPDATE join_requests SET status = ? WHERE id = ?", status, Number(c.req.param("id")));
-    }
-    return c.redirect("/admin");
-  });
-
-  admin.get("/join.csv", async (c) =>
-    c.body(await joinRequestsCsv(db), 200, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="join-requests.csv"' }),
-  );
 
   return admin;
 }

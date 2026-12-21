@@ -93,7 +93,7 @@ The Android app lives in [`android/`](android/), with its own [README](android/R
 
 | URL on the server | What it is |
 |---|---|
-| `/api/*` | JSON for the app (events, news, messages, member sign-in, passes, join, push registration) |
+| `/api/*` | JSON for the app (events, news, messages, member sign-in, passes, push registration) |
 | `/api/display` | The Apple TV display's slides, built from the website (see [Apple TV display](#apple-tv-display)) |
 | `/wallet/v1/*` | Apple Wallet web service, so cards update themselves |
 | `/wallet/google/*` | Emblems for Google Wallet cards, which Google fetches |
@@ -335,8 +335,7 @@ Minimum iOS 17, so older phones in the council still work.
    `…/join?src=qr` for the narthex, the parish ministry fair and the breakfast tables. Officers can also pull
    up the QR code in the app's **Join** tab and show it to the man in front of them.
 3. The App Clip and the app's **Join** tab open the registration forms on the council's website, so requests
-   arrive there. The server's `/api/join` endpoint still records requests in **/admin** (with CSV export) and posts
-   them to `JOIN_WEBHOOK_URL` if it's set, but the app doesn't use it.
+   arrive there. The server doesn't take or keep join requests.
 
 #### 6. On the website
 

@@ -159,25 +159,7 @@ CREATE TABLE IF NOT EXISTS messages (
   pushed      INTEGER NOT NULL DEFAULT 0
 );
 
--- Tap to Join submissions from prospects.
-CREATE TABLE IF NOT EXISTS join_requests (
-  id              INTEGER PRIMARY KEY AUTOINCREMENT,
-  first_name      TEXT NOT NULL,
-  middle_initial  TEXT NOT NULL DEFAULT '',
-  last_name       TEXT NOT NULL,
-  email           TEXT NOT NULL,
-  phone           TEXT NOT NULL,
-  parish          TEXT NOT NULL DEFAULT '',
-  transferring    INTEGER NOT NULL DEFAULT 0,
-  comments        TEXT NOT NULL DEFAULT '',
-  source          TEXT NOT NULL DEFAULT 'app',
-  status          TEXT NOT NULL DEFAULT 'new',
-  created_at      INTEGER NOT NULL
-);
 -- One row per member per change: who made it, when, and each field's old and new value (JSON).
-CREATE INDEX IF NOT EXISTS join_requests_created_at
-  ON join_requests (created_at);
-
 CREATE TABLE IF NOT EXISTS roster_changes (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
   at             INTEGER NOT NULL,
