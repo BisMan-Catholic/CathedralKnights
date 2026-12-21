@@ -50,6 +50,19 @@ start_emulator() {
         android_cli emulator start --headless "$profile"
     fi
     adb wait-for-device
+    # A freshly booted emulator is still busy for a while after it reports it has started, and
+    # "System UI isn't responding" can cover the app. Wait for the boot to finish, hide such
+    # dialogs, and give System UI time to settle before the test opens the app.
+    for _ in $(seq 1 60); do
+        [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == "1" ]] && break
+        sleep 2
+    done
+    adb shell settings put global hide_error_dialogs 1
+    sleep 30
+    adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null || true
+    # It can also sit on its lock screen, which hides the app from the test.
+    adb shell input keyevent KEYCODE_WAKEUP
+    adb shell wm dismiss-keyguard
     adb shell settings put system screen_off_timeout 1800000
     adb shell settings put global window_animation_scale 0
     adb shell settings put global transition_animation_scale 0
@@ -72,13 +85,35 @@ run_capture_test() {
     adb shell pm clear "$APPLICATION_ID"
     if ! output="$(adb shell am instrument -w "$APPLICATION_ID.test/androidx.test.runner.AndroidJUnitRunner" 2>&1)"; then
         printf '%s\n' "$output" >&2
+        save_failure_details
         return 1
     fi
     printf '%s\n' "$output"
     if [[ "$output" != *"OK (1 test)"* || "$output" == *"FAILURES!!!"* ]]; then
         echo "Screenshot instrumentation test did not report success." >&2
+        save_failure_details
         return 1
     fi
+}
+
+# What the emulator showed and logged when the test failed, kept with the run's assets so the cause can be seen.
+save_failure_details() {
+    local debug_dir="$OUTPUT_DIR/failure"
+    mkdir -p "$debug_dir"
+    adb exec-out screencap -p > "$debug_dir/screen.png" || true
+    adb logcat -d > "$debug_dir/logcat.txt" || true
+    adb shell dumpsys activity activities > "$debug_dir/activities.txt" || true
+    echo "Saved the emulator's screen and log to $debug_dir." >&2
+    # A short summary in the run's own log, readable without downloading the files.
+    echo "Window in front:" >&2
+    adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" >&2 || true
+    echo "Lock screen:" >&2
+    adb shell dumpsys window | grep -E "isKeyguardShowing|mDreamingLockscreen|mShowingLockscreen" >&2 || true
+    echo "App crashes:" >&2
+    grep -E "FATAL EXCEPTION|AndroidRuntime" "$debug_dir/logcat.txt" | head -40 >&2 || true
+    echo "Text on screen:" >&2
+    adb shell uiautomator dump /sdcard/window.xml > /dev/null 2>&1 &&
+        adb exec-out cat /sdcard/window.xml | grep -o 'text="[^"]*"' | grep -v 'text=""' | head -40 >&2 || true
 }
 
 pull_screenshot_set() {
@@ -94,7 +129,7 @@ stop_emulator() {
 }
 
 prepare_output
-(cd "$ROOT" && ./gradlew ":$MODULE:assembleDebugAndroidTest" -PckVersionCode="$VERSION_CODE" --console=plain)
+(cd "$ROOT" && ./gradlew ":$MODULE:assembleDebug" ":$MODULE:assembleDebugAndroidTest" -PckVersionCode="$VERSION_CODE" --console=plain)
 
 start_emulator medium_phone
 adb shell wm size 1080x1920
