@@ -27,7 +27,8 @@ class PlayStoreScreenshotsTest {
         val model = (context.applicationContext as CathedralKnightsApplication).model
         assertTrue(
             "Synthetic home screen did not appear.",
-            device.wait(Until.hasObject(By.text("Vivat Jesus, Brother!")), 10_000),
+            // The emulator has only just booted, so the first launch can be slow.
+            device.wait(Until.hasObject(By.text("Vivat Jesus, Brother!")), 30_000),
         )
         assertTrue(
             "Synthetic screenshot event was not loaded.",
