@@ -5,9 +5,8 @@ import { GoogleWalletError, googleSaveUrl, googleWalletConfigured } from "../pas
 import type { FetchFn } from "../util/google-auth.js";
 import { getPassRow, passKindsFor } from "../passes/membership.js";
 import { cardValidUntil, displayName, duesCurrent, getMember, verifyMember } from "../roster.js";
-import { rateLimiter } from "../util/cache.js";
 import { esc, page } from "../util/html.js";
-import { clientIp, duesMessage, passesForMember } from "./api.js";
+import { clientIp, duesMessage, memberNumberLimit, memberSignInLimit, passesForMember } from "./api.js";
 
 const header = (title: string) =>
   `<header><small>Knights of Columbus · Council ${esc(config.council.number)}</small><h1>${esc(title)}</h1></header>`;
@@ -26,7 +25,8 @@ const clipBanner = () => {
  */
 export function webRoutes(db: DB, googleFetch?: FetchFn) {
   const web = new Hono();
-  const limit = rateLimiter(10, 15 * 60);
+  const limit = memberSignInLimit(db);
+  const numberLimit = memberNumberLimit(db);
 
   web.get("/", (c) => c.redirect(config.council.website));
 
@@ -157,11 +157,12 @@ export function webRoutes(db: DB, googleFetch?: FetchFn) {
   web.get("/card", (c) => c.html(cardForm()));
 
   web.post("/card", async (c) => {
-    if (!limit(clientIp((n) => c.req.header(n)))) return c.html(cardForm("Too many tries. Please wait 15 minutes."), 429);
+    if (!(await limit(clientIp((n) => c.req.header(n))))) return c.html(cardForm("Too many tries. Please wait 15 minutes."), 429);
     // Android phones get Google Wallet cards; everything else gets the Apple Wallet file.
     const android = /android/i.test(c.req.header("user-agent") ?? "");
     if (!(android ? googleWalletConfigured() : walletConfigured())) return c.html(cardForm("Wallet cards aren't set up yet. Please check back soon."), 503);
     const form = await c.req.parseBody();
+    if (!(await numberLimit(String(form.memberNumber ?? "")))) return c.html(cardForm("Too many tries. Please wait 15 minutes."), 429);
     const out = await verifyMember(db, String(form.memberNumber ?? ""), String(form.lastName ?? ""));
     if (!out.ok) {
       const msg =

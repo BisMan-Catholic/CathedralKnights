@@ -3,7 +3,7 @@ import { sha256 } from "./officers.js";
 
 /**
  * A limit on tries that every running copy of the server shares, kept in the database: on Cloudflare each copy has its
- * own memory, so a limit kept in memory (rateLimiter in util/cache.ts) lets someone try again on another copy. Counts
+ * own memory, so a limit kept in memory lets someone try again on another copy. Counts
  * tries per key (an IP address or a user name) in fixed windows; the key is stored only as a hash, and a window's row
  * is deleted once it ends.
  */

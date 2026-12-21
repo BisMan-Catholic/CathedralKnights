@@ -3,6 +3,7 @@ import { config } from "../config.js";
 import { type DB, now } from "../db.js";
 import { PASS_ASSETS } from "../passes/assets.generated.js";
 import { getPassRow, renderPass } from "../passes/membership.js";
+import { safeEq } from "../officers.js";
 
 /**
  * Apple Wallet web service (https://developer.apple.com/documentation/walletpasses/adding-a-web-service-to-update-passes).
@@ -13,7 +14,7 @@ export function walletRoutes(db: DB) {
 
   const authorized = async (header: string | undefined, serial: string) => {
     const row = await getPassRow(db, serial);
-    return row && header === `ApplePass ${row.auth_token}` ? row : undefined;
+    return row && safeEq(header ?? "", `ApplePass ${row.auth_token}`) ? row : undefined;
   };
   const rightType = (t: string) => t === config.wallet.passTypeIdentifier;
 
@@ -77,7 +78,9 @@ export function walletRoutes(db: DB) {
 
   w.post("/v1/log", async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as { logs?: string[] };
-    for (const l of body.logs ?? []) console.warn("[wallet]", l);
+    // Anyone can post here, so only a few short lines reach the log.
+    const logs = Array.isArray(body.logs) ? body.logs.slice(0, 5) : [];
+    for (const l of logs) console.warn("[wallet]", String(l).slice(0, 300));
     return c.body(null, 200);
   });
 

@@ -16,19 +16,3 @@ export function cachedFetch(ttlSeconds: number) {
     }
   };
 }
-
-/** Fixed-window limiter keyed by IP, used on member sign-in and join to stop guessing/spam. */
-export function rateLimiter(limit: number, windowSeconds: number) {
-  const hits = new Map<string, { start: number; count: number }>();
-  return (key: string): boolean => {
-    const t = Date.now();
-    const h = hits.get(key);
-    if (!h || t - h.start > windowSeconds * 1000) {
-      hits.set(key, { start: t, count: 1 });
-      if (hits.size > 10_000) hits.clear();
-      return true;
-    }
-    h.count++;
-    return h.count <= limit;
-  };
-}

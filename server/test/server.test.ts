@@ -346,6 +346,31 @@ describe("API + Wallet", () => {
     expect((await db.get<{ n: number }>("SELECT count(*) AS n FROM rate_limits WHERE expires_at <= ?", Math.floor(Date.now() / 1000)))!.n).toBe(0);
   });
 
+  it("limits member sign-in tries per address and per member number across every copy of the server", async () => {
+    const copies = [app, createApp(db, { fetchText }), createApp(db, { fetchText })];
+    const guess = (a: typeof app, ip: string, memberNumber = "1000001", lastName = "Wrong") =>
+      a.request("/api/members/verify", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip }, body: JSON.stringify({ memberNumber, lastName }) });
+    // One address: the app and the web card form count together.
+    for (let i = 0; i < 5; i++) expect((await guess(copies[i % 3], "198.51.100.1", `20000${i}0`)).status).toBe(404);
+    const form = (ip: string) => copies[1].request("/card", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "cf-connecting-ip": ip }, body: "memberNumber=2000990&lastName=Wrong" });
+    for (let i = 0; i < 5; i++) expect((await form("198.51.100.1")).status).not.toBe(429);
+    expect((await guess(copies[2], "198.51.100.1", "2000999")).status).toBe(429);
+    // One member number from many addresses stops too, and his own sign-in waits for the window to end.
+    for (let i = 0; i < 10; i++) expect((await guess(copies[i % 3], `198.51.100.${10 + i}`)).status).toBe(404);
+    expect((await guess(app, "198.51.100.50", "1000001", "Sample")).status).toBe(429);
+    vi.setSystemTime(Date.now() + 15 * 60_000);
+    expect((await guess(app, "198.51.100.50", "1000001", "Sample")).status).toBe(200);
+  });
+
+  it("keeps join request CSV cells from running as spreadsheet formulas", async () => {
+    const join = await app.request("/api/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ firstName: "=HYPERLINK(\"http://x\")", lastName: "@Pect", email: "p@example.test", phone: "+1 555-0100" }) });
+    expect(join.status).toBe(201);
+    const csv = await (await app.request("/admin/join.csv", { headers: { cookie: (await officer()).cookie } })).text();
+    expect(csv).toContain(`"'=HYPERLINK(""http://x"")"`);
+    expect(csv).toContain(`"'@Pect"`);
+    expect(csv).toContain(`"'+1 555-0100"`);
+  });
+
   it("rejects roster sync without the token", async () => {
     expect((await app.request("/admin/roster/sync", { method: "POST", body: "x" })).status).toBe(401);
   });
