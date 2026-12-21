@@ -83,7 +83,7 @@ targets:
         INFOPLIST_FILE: CathedralKnightsWidgets/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-  # iMessage stickers: council and assembly emblems, McGivney Guild, and the app icon.
+  # iMessage stickers: council and assembly emblems, McGivney Guild, event and ministry logos, and the app icon.
   CathedralKnightsMessages:
     type: app-extension.messages
     platform: iOS
