@@ -129,7 +129,6 @@ function build() {
     },
 
     /** Optional JSON webhook called when a prospect submits Tap to Join (e.g. Zapier, Make, n8n, HA). */
-    joinWebhookUrl: optional("JOIN_WEBHOOK_URL"),
 
     links: {
       dues: env("LINK_DUES", "https://cathedralknights.church/dues"),

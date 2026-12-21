@@ -362,15 +362,6 @@ describe("API + Wallet", () => {
     expect((await guess(app, "198.51.100.50", "1000001", "Sample")).status).toBe(200);
   });
 
-  it("keeps join request CSV cells from running as spreadsheet formulas", async () => {
-    const join = await app.request("/api/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ firstName: "=HYPERLINK(\"http://x\")", lastName: "@Pect", email: "p@example.test", phone: "+1 555-0100" }) });
-    expect(join.status).toBe(201);
-    const csv = await (await app.request("/admin/join.csv", { headers: { cookie: (await officer()).cookie } })).text();
-    expect(csv).toContain(`"'=HYPERLINK(""http://x"")"`);
-    expect(csv).toContain(`"'@Pect"`);
-    expect(csv).toContain(`"'+1 555-0100"`);
-  });
-
   it("rejects roster sync without the token", async () => {
     expect((await app.request("/admin/roster/sync", { method: "POST", body: "x" })).status).toBe(401);
   });
@@ -501,15 +492,12 @@ describe("API + Wallet", () => {
     expect(down.events.some((e) => e.title === "Knights Breakfast")).toBe(true);
   });
 
-  it("serves events, news, join and the verification page", async () => {
+  it("serves events, news and the verification page", async () => {
     const ev = await (await app.request("/api/events?days=60")).json();
     expect(ev.events.some((e: { meetingUrl: string | null }) => e.meetingUrl)).toBe(true);
     expect((await (await app.request("/api/news")).json()).items).toHaveLength(1);
-    const join = await app.request("/api/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ firstName: "Pros", lastName: "Pect", email: "p@example.test", phone: "555-0100", source: "appclip" }) });
-    expect(join.status).toBe(201);
-    expect((await app.request("/api/join", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(400);
-    const csv = await (await app.request("/admin/join.csv", { headers: { cookie: (await officer()).cookie } })).text();
-    expect(csv).toContain("Pect");
+    // Tap to Join goes to the website's forms: the server takes no join requests.
+    expect((await app.request("/api/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ firstName: "Pros", lastName: "Pect", email: "p@example.test", phone: "555-0100" }) })).status).toBe(404);
 
     const { token } = await (await verify("1000001", "Sample")).json();
     const pk = unzipSync(new Uint8Array(await (await app.request("/api/members/passes/council", { headers: { authorization: `Bearer ${token}` } })).arrayBuffer()));
@@ -596,7 +584,6 @@ describe("API + Wallet", () => {
     await db.run("UPDATE members SET dues_assessment_balance = 42.5, member_type = 'I', first_degree_date = '1998-05-02', years_of_service_council = 12 WHERE member_number = '1000001'");
     await db.run("UPDATE members SET dues_assessment_balance = -10, clergy_status = 'Father', member_class = 'H' WHERE member_number = '1000002'");
     await db.run("INSERT INTO app_devices (token, member_number, updated_at, platform) VALUES ('a', NULL, 1, 'android'), ('b', '1000001', 1, 'ios')");
-    await db.run("INSERT INTO join_requests (first_name, last_name, email, phone, created_at) VALUES ('Prospect', 'Person', 'p@example.test', '555-0100', ?)", Math.floor(DEC_2026.getTime() / 1000) - 86400);
 
     const overview = await (await app.request("/admin", { headers: { cookie } })).text();
     expect(overview).toContain('aria-current="page">Overview');
@@ -610,7 +597,6 @@ describe("API + Wallet", () => {
     expect(overview).toMatch(/<td>Insurance<\/td><td><div class="fill"[^>]*><\/div><\/td><td>1<\/td>/);
     expect(overview).toMatch(/<td>1990s<\/td>/);
     expect(overview).toMatch(/<td>10 to 19 years<\/td>/);
-    expect(overview).toMatch(/<td>Dec 2026<\/td><td><div class="fill"[^>]*><\/div><\/td><td>1<\/td>/);
     expect(overview).toContain("Android phones with notifications");
     expect(overview).not.toContain('name="title"');
 
@@ -633,7 +619,7 @@ describe("API + Wallet", () => {
     // Every tab uses the whole width of the screen; the other tabs set their cards side by side in a grid.
     expect(roster).toContain('<main class="wide full">');
     expect(overview).toContain('<main class="wide full grid">');
-    expect(overview).toContain('<div class="card span"><h2>Tap to Join requests</h2>');
+    expect(overview).not.toContain("Tap to Join requests");
     expect(roster).toContain("@media (max-width:700px)");
 
     const messages = await (await app.request("/admin/messages", { headers: { cookie } })).text();

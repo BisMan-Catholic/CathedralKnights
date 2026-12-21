@@ -7,7 +7,6 @@ import { expandCalendar, listedEvents, listedEventUrl, mergeCalendars, parishEve
 import { parseNews } from "../feeds/news.js";
 import { eventsPageUrl, loadDisplay } from "../feeds/display-feed.js";
 import { getLibraryPicture } from "../display-uploads.js";
-import { JoinSchema, recordJoin } from "../join.js";
 import type { FetchFn } from "../util/google-auth.js";
 import { GoogleWalletError, googleSaveUrl, googleWalletConfigured } from "../passes/google.js";
 import { ensurePassRow, passKindsFor, renderPass, verificationUrl, type PassKind } from "../passes/membership.js";
@@ -93,7 +92,6 @@ export function apiRoutes({ db, fetchText, googleFetch }: Deps) {
   // Kept in the database, so every copy of the server counts the same tries (memory is per copy on Cloudflare).
   const signInLimit = memberSignInLimit(db);
   const numberLimit = memberNumberLimit(db);
-  const joinLimit = sharedLimiter(db, "join", 5, 60 * 60);
 
   api.get("/config", (c) =>
     c.json({
@@ -255,16 +253,6 @@ export function apiRoutes({ db, fetchText, googleFetch }: Deps) {
       d.platform === "ios" ? d.token.toLowerCase() : d.token, m?.memberNumber ?? null,
       d.platform === "ios" ? d.environment : "production", d.platform, now());
     return c.body(null, 204);
-  });
-
-  // ---- Tap to Join ----
-
-  api.post("/join", async (c) => {
-    if (!(await joinLimit(clientIp((n) => c.req.header(n))))) return c.json({ error: "rate_limited" }, 429);
-    const parsed = JoinSchema.safeParse(await c.req.json().catch(() => ({})));
-    if (!parsed.success) return c.json({ error: "invalid", issues: parsed.error.issues.map((i) => i.path.join(".")) }, 400);
-    const id = await recordJoin(db, parsed.data);
-    return c.json({ id, message: `Thanks, ${parsed.data.firstName}! A Brother Knight from Council ${config.council.number} will reach out soon.` }, 201);
   });
 
   return api;
