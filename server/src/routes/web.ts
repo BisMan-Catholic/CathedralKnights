@@ -3,8 +3,8 @@ import { config, walletConfigured } from "../config.js";
 import type { DB } from "../db.js";
 import { GoogleWalletError, googleSaveUrl, googleWalletConfigured } from "../passes/google.js";
 import type { FetchFn } from "../util/google-auth.js";
-import { getPassRow, passKindsFor } from "../passes/membership.js";
-import { cardValidUntil, displayName, duesCurrent, getMember, verifyMember } from "../roster.js";
+import { duesBeingRecorded, getPassRow, passKindsFor } from "../passes/membership.js";
+import { cardValidUntil, displayName, duesCurrent, getMember, graceDays, verifyMember } from "../roster.js";
 import { esc, page } from "../util/html.js";
 import { clientIp, duesMessage, memberNumberLimit, memberSignInLimit, passesForMember } from "./api.js";
 
@@ -167,7 +167,7 @@ export function webRoutes(db: DB, googleFetch?: FetchFn) {
     if (!out.ok) {
       const msg =
         out.reason === "dues_unpaid" && out.member
-          ? `${esc(duesMessage(out.member))} <a href="${esc(config.links.dues)}">Pay dues online</a>.`
+          ? `${esc(duesMessage(out.member))} <a href="${esc(config.links.dues)}">Pay dues online</a>.${graceDays() > 0 ? " Just paid? Sign in to the Cathedral Knights app and tap I just paid my dues to use your card while your payment is recorded." : ""}`
           : "We couldn't match that member number and last name to the Council roster.";
       return c.html(cardForm(msg), out.reason === "dues_unpaid" ? 402 : 404);
     }
@@ -201,7 +201,7 @@ export function webRoutes(db: DB, googleFetch?: FetchFn) {
         `${header("Membership check")}<main><div class="card">
         <h2 class="${good ? "ok" : "bad"}">${m.guest ? (good ? "✓ Active" : "✗ Not active") : good ? "✓ In good standing" : "✗ Not current"}</h2>
         <p><strong>${esc(displayName(m))}</strong><br>${row.kind === "assembly" ? `Assembly ${esc(m.assemblyNumber)} · 4th Degree` : `Council ${esc(m.councilNumber)}`}</p>
-        ${m.guest ? "" : `<p class="muted">${good ? `Dues paid to ${esc(until)}.` : m.active ? "Dues are not recorded for the current year." : "No longer on the Council roster."}</p>`}
+        ${m.guest ? "" : `<p class="muted">${good && duesBeingRecorded(m) ? `Dues payment being recorded. Card good until ${esc(until)}.` : good ? `Dues paid to ${esc(until)}.` : m.active ? "Dues are not recorded for the current year." : "No longer on the Council roster."}</p>`}
         </div></main>`,
         '<meta name="robots" content="noindex">',
       ),

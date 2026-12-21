@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { config } from "./config.js";
 import { type DB, now } from "./db.js";
-import { yearIn, zonedToUtc } from "./util/time.js";
+import { yearIn, zonedToUtc, zoneFormatter } from "./util/time.js";
 
 export interface Member {
   memberNumber: string;
@@ -46,6 +46,21 @@ export interface Member {
    * commas. Required for an officer, blank otherwise. officerTitles() gives them as a list.
    */
   officerTitle: string;
+  /**
+   * The last time he tapped "I just paid my dues" in the app (columns dues_claimed_at, dues_claim_until and
+   * dues_claim_paid_through), or null. Not a roster column: it isn't imported, exported or kept in backups.
+   */
+  duesClaim?: DuesClaim | null;
+}
+
+/** "I just paid my dues": his card is good for the grace period while the payment is recorded. */
+export interface DuesClaim {
+  /** When he tapped it, in seconds. */
+  claimedAt: number;
+  /** When the card it gave him runs out, in seconds. */
+  until: number;
+  /** His paid-through year when he tapped it. Once dues are recorded and that changes, the claim no longer counts. */
+  paidThrough: number;
 }
 
 export const ROSTER_COLUMNS = [
@@ -286,7 +301,20 @@ export function graceDays(): number {
   return graceDaysSetting ?? config.dues.graceDays;
 }
 
-export function cardValidUntil(m: Pick<Member, "duesPaidThrough">): Date {
+/** His "I just paid my dues" claim, while his dues still aren't recorded. Null once they are, or if he never tapped it. */
+export function openDuesClaim(m: Pick<Member, "duesPaidThrough" | "duesClaim">): DuesClaim | null {
+  return m.duesClaim && m.duesClaim.paidThrough === m.duesPaidThrough ? m.duesClaim : null;
+}
+
+/** The card's end: Dec 31 of the paid-through year plus the grace period, or the end of his open dues claim if later. */
+export function cardValidUntil(m: Pick<Member, "duesPaidThrough" | "duesClaim">): Date {
+  const paid = paidValidUntil(m);
+  const claim = openDuesClaim(m);
+  return claim && claim.until * 1000 > paid.getTime() ? new Date(claim.until * 1000) : paid;
+}
+
+/** When the dues he's paid run out: Dec 31 of the paid-through year plus the grace period, in the council's time zone. */
+export function paidValidUntil(m: Pick<Member, "duesPaidThrough">): Date {
   const key = `${config.council.timeZone}|${graceDays()}|${m.duesPaidThrough}`;
   let ms = validUntilCache.get(key);
   if (ms === undefined) {
@@ -298,7 +326,7 @@ export function cardValidUntil(m: Pick<Member, "duesPaidThrough">): Date {
 }
 
 /** Dues are paid for the year. A guest pays his own council, not this one, so he's current while he's active. */
-export function duesCurrent(m: Pick<Member, "active" | "guest" | "duesPaidThrough">, at = new Date()): boolean {
+export function duesCurrent(m: Pick<Member, "active" | "guest" | "duesPaidThrough" | "duesClaim">, at = new Date()): boolean {
   return m.active && (m.guest || at.getTime() <= cardValidUntil(m).getTime());
 }
 
@@ -359,7 +387,15 @@ export function memberFromDbRow(r: Record<string, unknown>): Member {
     guest: Number(r.guest ?? 0) === 1,
     officer: Number(r.officer ?? 0) === 1,
     officerTitle: String(r.officer_title ?? ""),
+    // Left off when he never tapped it, so a member from the roster file and one read back are the same.
+    ...(duesClaimFromRow(r) ? { duesClaim: duesClaimFromRow(r) } : {}),
   };
+}
+
+export function duesClaimFromRow(r: Record<string, unknown>): DuesClaim | null {
+  return r.dues_claimed_at == null || r.dues_claim_until == null || r.dues_claim_paid_through == null
+    ? null
+    : { claimedAt: Number(r.dues_claimed_at), until: Number(r.dues_claim_until), paidThrough: Number(r.dues_claim_paid_through) };
 }
 
 export async function getMember(db: DB, memberNumber: string): Promise<Member | undefined> {
@@ -600,6 +636,45 @@ export async function verifyMember(db: DB, memberNumber: string, lastName: strin
   if (!m.active) return { ok: false, reason: "inactive" };
   if (!duesCurrent(m)) return { ok: false, reason: "dues_unpaid", member: m };
   return { ok: true, member: m };
+}
+
+// ---------- "I just paid my dues" ----------
+
+/** Who the history names for a tap of "I just paid my dues": the member himself, in the app. */
+export const memberInApp = (m: Member): ChangedBy => ({ username: "app", name: displayName(m) });
+
+/**
+ * A member who's behind can tap "I just paid my dues" in the app once for each year he owes, when the dashboard sets a
+ * grace period. Guests pay their own council, so they never need it.
+ */
+export function canClaimDuesPaid(m: Member, at = new Date()): boolean {
+  return m.active && !m.guest && graceDays() > 0 && !openDuesClaim(m) && !duesCurrent(m, at);
+}
+
+/** The end of the day, in the council's time zone, that the grace period after a tap at `at` runs to. */
+export function duesClaimEnd(at = new Date()): Date {
+  const parts = Object.fromEntries(
+    zoneFormatter(config.council.timeZone, { year: "numeric", month: "numeric", day: "numeric" }).formatToParts(at).map((p) => [p.type, p.value]),
+  );
+  return new Date(zonedToUtc(Number(parts.year), Number(parts.month), Number(parts.day) + graceDays() + 1, 0, 0, 0, config.council.timeZone).getTime() - 1000);
+}
+
+/**
+ * Records his tap of "I just paid my dues": his card is good until the end of the grace period, and the passes he has
+ * are marked changed so Wallet picks up the new date. The roster history shows officers who tapped it and when.
+ * Returns him with the claim, or undefined when he can't claim (see canClaimDuesPaid).
+ */
+export async function claimDuesPaid(db: DB, m: Member, at = new Date()): Promise<Member | undefined> {
+  if (!canClaimDuesPaid(m, at)) return undefined;
+  const ts = Math.floor(at.getTime() / 1000);
+  const claim: DuesClaim = { claimedAt: ts, until: Math.floor(duesClaimEnd(at).getTime() / 1000), paidThrough: m.duesPaidThrough };
+  await db.batch([
+    ["UPDATE members SET dues_claimed_at = ?, dues_claim_until = ?, dues_claim_paid_through = ? WHERE member_number = ?",
+      [claim.claimedAt, claim.until, claim.paidThrough, m.memberNumber]],
+    ["UPDATE passes SET updated_at = ? WHERE member_number = ?", [ts, m.memberNumber]],
+    historyStatement(memberInApp(m), "dues claim", m.memberNumber, displayName(m), [], ts),
+  ]);
+  return { ...m, duesClaim: claim };
 }
 
 export async function createSession(db: DB, memberNumber: string): Promise<string> {

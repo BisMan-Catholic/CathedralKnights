@@ -5,7 +5,7 @@
 import { config } from "./config.js";
 import type { DB } from "./db.js";
 import { memberClassName, memberTypeName } from "./passes/membership.js";
-import { cardName, currentDuesYear, DUES_RULES_USER, duesCurrent, type Member } from "./roster.js";
+import { cardName, currentDuesYear, DUES_RULES_USER, duesClaimFromRow, duesCurrent, openDuesClaim, paidValidUntil, type Member } from "./roster.js";
 import { esc } from "./util/html.js";
 import { zonedToUtc, zoneFormatter } from "./util/time.js";
 
@@ -15,7 +15,7 @@ type DashboardMember = Pick<Member,
   | "memberNumber" | "firstName" | "middleInitial" | "lastName" | "suffix"
   | "degree" | "duesPaidThrough" | "active" | "recurringDues"
   | "clergyTitle" | "memberType" | "memberClass" | "firstDegreeDate"
-  | "yearsOfServiceCouncil" | "duesAssessmentBalance" | "guest"
+  | "yearsOfServiceCouncil" | "duesAssessmentBalance" | "guest" | "duesClaim"
 >;
 
 type DashboardMemberRow = {
@@ -35,6 +35,9 @@ type DashboardMemberRow = {
   yearsOfServiceCouncil: string | number | null;
   duesAssessmentBalance: string | number | null;
   guest: string | number | null;
+  dues_claimed_at: string | number | null;
+  dues_claim_until: string | number | null;
+  dues_claim_paid_through: string | number | null;
 };
 
 /** Counts each label, keeping the order given by `order` (labels not in it come after, in first-seen order). */
@@ -76,7 +79,10 @@ export async function dashboardStats(db: DB, at = new Date()) {
       first_degree_date AS firstDegreeDate,
       years_of_service_council AS yearsOfServiceCouncil,
       dues_assessment_balance AS duesAssessmentBalance,
-      guest
+      guest,
+      dues_claimed_at,
+      dues_claim_until,
+      dues_claim_paid_through
     FROM members
     WHERE active = 1
     ORDER BY last_name, first_name
@@ -99,6 +105,7 @@ export async function dashboardStats(db: DB, at = new Date()) {
     yearsOfServiceCouncil: r.yearsOfServiceCouncil == null ? null : Number(r.yearsOfServiceCouncil),
     duesAssessmentBalance: r.duesAssessmentBalance == null ? null : Number(r.duesAssessmentBalance),
     guest: Number(r.guest ?? 0) === 1,
+    duesClaim: duesClaimFromRow(r),
   }));
 
   // Guests are Knights of other councils: they have cards, but aren't counted as members here.
@@ -106,8 +113,10 @@ export async function dashboardStats(db: DB, at = new Date()) {
   const year = currentDuesYear(at);
   const current = members.filter((m) => duesCurrent(m, at));
   const paid = current.filter((m) => m.duesPaidThrough >= year).length;
+  // Behind, with the card good for the grace period because he tapped "I just paid my dues" in the app.
+  const saidPaid = current.filter((m) => openDuesClaim(m) && at.getTime() > paidValidUntil(m).getTime()).length;
   // Paid through last year, with the card still good in the dues grace period (Settings tab): not counted as behind.
-  const inGrace = current.length - paid;
+  const inGrace = current.length - paid - saidPaid;
   const balances = members.map((m) => m.duesAssessmentBalance ?? 0);
   const decades = members
     .map((m) => (/^\d{4}/.test(m.firstDegreeDate) ? `${Math.floor(Number(m.firstDegreeDate.slice(0, 4)) / 10) * 10}s` : NOT_LISTED))
@@ -201,6 +210,7 @@ export async function dashboardStats(db: DB, at = new Date()) {
     members: members.length,
     paid,
     inGrace,
+    saidPaid,
     behind: members.length - current.length,
     fourth: members.filter((m) => m.degree === 4).length,
     recurring: members.filter((m) => m.recurringDues).length,

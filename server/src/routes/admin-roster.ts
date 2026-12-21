@@ -16,7 +16,7 @@ import { addPending, getPending, listPending, pendingCsv, pendingFromForm, pendi
 import type { ApnsTransport } from "../push/apns.js";
 import type { FetchFn } from "../push/fcm.js";
 import {
-  cardName, currentDuesYear, displayName, duesCurrent, getMember, listMembers, MAX_OFFICES, memberFromRow, memberToRow, OFFICES,
+  cardName, currentDuesYear, displayName, duesCurrent, getMember, openDuesClaim, listMembers, MAX_OFFICES, memberFromRow, memberToRow, OFFICES,
   officerTitles, rosterCsv, saveMembers, splitOffices, type ChangedBy, type Member, type RosterColumn, type RosterRow,
 } from "../roster.js";
 import { planImport, readImportFile, type ImportFile, type ImportPlan } from "../roster-import.js";
@@ -38,6 +38,7 @@ const ACTIONS: Record<string, string> = {
   add: "Added", edit: "Edited", dues: "Recorded dues", inactive: "Marked inactive", active: "Reactivated", import: "Imported",
   restore: "Restored from a backup", sync: "Sync roster", "pending add": "Added to the waiting list", "pending edit": "Edited on the waiting list",
   "pending remove": "Removed from the waiting list",
+  "dues claim": "Tapped I just paid my dues in the app",
 };
 
 /** The columns an officer can change on a member's page. The member number and status aren't among them. */
@@ -46,6 +47,11 @@ const EDITABLE: RosterColumn[] = [
   "recurring_dues", "dues_assessment_balance", "member_type", "member_class", "first_degree_date", "fourth_degree_date",
   "years_of_service_council", "years_of_service_assembly", "guest", "officer", "officer_title",
 ];
+
+/** He tapped "I just paid my dues" in the app and his dues still aren't recorded. */
+const saidPaid = (m: Member) => !m.guest && m.active && !!openDuesClaim(m);
+
+const longDay = (sec: number) => zoneFormatter(config.council.timeZone, { dateStyle: "long" }).format(new Date(sec * 1000));
 
 const IMPORT_SECONDS = 60 * 60;
 const MAX_FILE_BYTES = 2_000_000;
@@ -368,7 +374,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
 
       return `<tr data-tags="${tags}">
         <td>${esc(m.memberNumber)}</td>
-        <td><a href="/admin/roster/${esc(m.memberNumber)}"><strong>${esc(cardName(m))}</strong></a>${m.guest ? ` <span class="badge">Guest, Council ${esc(m.councilNumber)}</span>` : ""}${officerTitles(m).map((t) => ` <span class="badge">${esc(t)}</span>`).join("")}</td>
+        <td><a href="/admin/roster/${esc(m.memberNumber)}"><strong>${esc(cardName(m))}</strong></a>${m.guest ? ` <span class="badge">Guest, Council ${esc(m.councilNumber)}</span>` : ""}${officerTitles(m).map((t) => ` <span class="badge">${esc(t)}</span>`).join("")}${saidPaid(m) ? ' <span class="badge">Says he just paid</span>' : ""}</td>
         <td>${m.degree}</td>
         <td>${m.memberType ? esc(memberTypeName(m.memberType)) : ""}</td>
         <td>${m.memberClass ? esc(m.memberClass === "R" ? "Regular" : memberClassName(m.memberClass)) : ""}</td>
@@ -799,6 +805,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
       cardName(m),
       `${flash(c)}${errorCard(errors)}
       <div class="card"><p><strong>Member ${esc(m.memberNumber)}</strong> · ${m.active ? "Active" : '<span class="bad">Inactive, card voided</span>'} · ${standing}${officerTitles(m).length ? ` · ${esc(officerTitles(m).join(", "))}` : ""}</p>
+        ${saidPaid(m) ? `<p>He tapped <strong>I just paid my dues</strong> in the app on ${esc(longDay(openDuesClaim(m)!.claimedAt))}, so his card is good until ${esc(longDay(openDuesClaim(m)!.until))}. Record his dues once the payment comes in, and his card keeps going.</p>` : ""}
         ${m.guest ? `<p class="muted">His card shows his own council and that he's a guest of Council ${esc(config.council.number)}. It stays valid until he's marked inactive.</p>` : ""}
         ${!m.guest && m.duesPaidThrough < year ? `<form method="post" action="/admin/roster/${esc(m.memberNumber)}/dues"><input type="hidden" name="year" value="${year}">
           <button>Record ${year} dues</button></form>` : ""}
