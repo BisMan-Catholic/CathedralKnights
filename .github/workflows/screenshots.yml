@@ -1,8 +1,10 @@
 name: Screenshots
 
 # iPhone and iPad screenshots from CathedralKnightsUITests/ScreenshotTests, in
-# the Screenshots scheme, and Mac screenshots from CathedralKnightsMacUITests, in
-# the MacScreenshots scheme (both kept out of the main schemes so Build doesn't
+# the Screenshots scheme, Apple Watch screenshots from CathedralKnightsWatchUITests,
+# in the WatchScreenshots scheme, Mac screenshots from CathedralKnightsMacUITests,
+# in the MacScreenshots scheme, and Apple TV screenshots from CathedralKnightsTVUITests,
+# in the TVScreenshots scheme (all kept out of the main schemes so Build doesn't
 # need the live server). Runs after each TestFlight upload, or by hand from the
 # Actions tab.
 on:
@@ -27,10 +29,10 @@ on:
         description: App Store version to update (blank = MARKETING_VERSION in ios/project.yml)
         required: false
       only:
-        description: Which platforms
+        description: Which platforms (iOS includes the Apple Watch)
         type: choice
         default: all
-        options: [all, iOS, macOS]
+        options: [all, iOS, macOS, tvOS]
       upload:
         description: Upload to App Store Connect (untick to only capture and save them)
         type: boolean
@@ -51,9 +53,11 @@ jobs:
       scheme: Screenshots
       ios-tests: CathedralKnightsUITests/ScreenshotTests
       devices: "medium large ipad"
+      watch-scheme: WatchScreenshots
       mac-scheme: MacScreenshots
       # Ad hoc signed, the Mac app can only launch without push, associated domains or the App Group.
       mac-build-settings: MAC_APP_ENTITLEMENTS=CathedralKnightsMac/Screenshots.entitlements
+      tv-scheme: TVScreenshots
       after-upload: |
         if [ -z "$(find fastlane/screenshots -path '*/iMessage/*' -type f \( -name '*.jpg' -o -name '*.png' \) 2>/dev/null | head -1)" ]; then
           echo "::warning::No iMessage screenshots to upload"; exit 0
