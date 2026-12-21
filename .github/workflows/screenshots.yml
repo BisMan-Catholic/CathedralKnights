@@ -54,6 +54,10 @@ jobs:
       ios-tests: CathedralKnightsUITests/ScreenshotTests
       devices: "medium large ipad"
       watch-scheme: WatchScreenshots
+      watch-pages: |
+        01-Events -screenshots -page events
+        02-Messages -screenshots -page messages
+        03-Card -screenshots -page card
       mac-scheme: MacScreenshots
       # Ad hoc signed, the Mac app can only launch without push, associated domains or the App Group.
       mac-build-settings: MAC_APP_ENTITLEMENTS=CathedralKnightsMac/Screenshots.entitlements

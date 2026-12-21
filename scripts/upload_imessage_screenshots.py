@@ -23,20 +23,27 @@ from PIL import Image
 
 API = "https://api.appstoreconnect.apple.com/v1"
 
-# (width, height) in portrait -> iMessage display type
+# (width, height) in portrait, sorted so landscape matches too -> iMessage display type.
+# Names match the current App Store Connect enum (…_PROFILE for the required slots).
 DISPLAY_TYPES = {
-    (1320, 2868): "IMESSAGE_APP_IPHONE_67",  # 6.9"
-    (1290, 2796): "IMESSAGE_APP_IPHONE_67",  # 6.7"
-    (1260, 2736): "IMESSAGE_APP_IPHONE_67",
-    (1206, 2622): "IMESSAGE_APP_IPHONE_61",  # 6.3" (Dynamic Island medium)
-    (1179, 2556): "IMESSAGE_APP_IPHONE_61",  # 6.1"
-    (1242, 2688): "IMESSAGE_APP_IPHONE_65",
-    (1284, 2778): "IMESSAGE_APP_IPHONE_65",
+    # iPhone with Dynamic Island — large (6.9" / 6.7")
+    (1320, 2868): "IMESSAGE_IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE",
+    (1290, 2796): "IMESSAGE_IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE",
+    (1260, 2736): "IMESSAGE_IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE",
+    # iPhone with Dynamic Island — medium (required; 6.3" / 6.1")
+    (1206, 2622): "IMESSAGE_IPHONE_DYNAMIC_ISLAND_MEDIUM_PROFILE",
+    (1179, 2556): "IMESSAGE_IPHONE_DYNAMIC_ISLAND_MEDIUM_PROFILE",
+    # iPhone Face ID large (6.5") — accepted when Dynamic Island large is missing
+    (1284, 2778): "IMESSAGE_IPHONE_FACE_ID_LARGE_PROFILE",
+    (1242, 2688): "IMESSAGE_IPHONE_FACE_ID_LARGE_PROFILE",
+    # Older iPhone sizes (optional)
     (1242, 2208): "IMESSAGE_APP_IPHONE_55",
-    (2064, 2752): "IMESSAGE_APP_IPAD_PRO_3GEN_129",  # 13" iPad Pro
-    (2048, 2732): "IMESSAGE_APP_IPAD_PRO_3GEN_129",  # 12.9" iPad Pro
-    (1668, 2420): "IMESSAGE_APP_IPAD_PRO_3GEN_11",   # 11" iPad Pro
-    (1668, 2388): "IMESSAGE_APP_IPAD_PRO_3GEN_11",   # 11" iPad Pro
+    # 13-inch iPad (required when the app runs on iPad)
+    (2064, 2752): "IMESSAGE_IPAD_13_PROFILE",
+    (2048, 2732): "IMESSAGE_IPAD_13_PROFILE",
+    # 11-inch iPad (optional)
+    (1668, 2420): "IMESSAGE_APP_IPAD_PRO_3GEN_11",
+    (1668, 2388): "IMESSAGE_APP_IPAD_PRO_3GEN_11",
 }
 
 
