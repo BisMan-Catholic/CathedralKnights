@@ -220,6 +220,8 @@ data class MemberProfile(
     val canClaimDuesPaid: Boolean? = null,
     /** The council's grace period in days: how long the card from "I just paid my dues" lasts. Missing from older servers. */
     val graceDays: Int? = null,
+    /** His Fourth Degree assembly offices, like "Faithful Navigator", highest first. Only on the Assembly card. Missing from older servers. */
+    val assemblyOfficerTitles: List<String>? = null,
 ) {
     val paysRecurringDues: Boolean get() = recurringDues ?: false
     /** Behind on dues: the app holds his card back until he pays or taps "I just paid my dues". */
@@ -231,6 +233,17 @@ data class MemberProfile(
     val isOfficer: Boolean get() = officer ?: false
     val isFourthDegree: Boolean get() = degree == 4 && assemblyNumber != null
     val degreeTitle: String get() = listOf("", "First", "Second", "Third", "Fourth").getOrElse(degree) { "" }
+
+    /**
+     * What the card shows above his name, like the Wallet card: MEMBER, or on the Assembly card his assembly offices
+     * (only his highest when they don't all fit on the line).
+     */
+    fun cardLabel(kind: PassKind): String {
+        val titles = assemblyOfficerTitles.orEmpty()
+        if (kind != PassKind.ASSEMBLY || titles.isEmpty()) return "MEMBER"
+        val all = titles.joinToString(" · ")
+        return (if (all.length <= 28) all else titles.first()).uppercase()
+    }
 
     /** Recurring payers' dues come out January 1 each year, so the next one is the year after they're paid through. */
     val nextRecurringPayment: Int? get() = if (paysRecurringDues && duesCurrent) duesPaidThrough + 1 else null

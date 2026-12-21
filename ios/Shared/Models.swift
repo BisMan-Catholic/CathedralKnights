@@ -217,6 +217,9 @@ struct MemberProfile: Codable, Hashable, Sendable {
     let canClaimDuesPaid: Bool?
     /// The council's grace period in days: how long the card from "I just paid my dues" lasts. Missing from older servers.
     let graceDays: Int?
+    /// His Fourth Degree assembly offices, like "Faithful Navigator", highest first. Only on the Assembly card.
+    /// Missing from older servers.
+    var assemblyOfficerTitles: [String]? = nil
 
     var paysRecurringDues: Bool { recurringDues ?? false }
     var isOfficer: Bool { officer ?? false }
@@ -228,6 +231,14 @@ struct MemberProfile: Codable, Hashable, Sendable {
     var owedBalance: Double? { duesBalance.flatMap { $0 > 0 ? $0 : nil } }
     var isFourthDegree: Bool { degree == 4 && assemblyNumber != nil }
     var degreeTitle: String { ["", "First", "Second", "Third", "Fourth"][safe: degree] ?? "" }
+
+    /// What the card shows above his name, like the Wallet card: MEMBER, or on the Assembly card his assembly offices
+    /// (only his highest when they don't all fit on the line).
+    func cardLabel(for kind: PassKind) -> String {
+        guard kind == .assembly, let titles = assemblyOfficerTitles, let highest = titles.first else { return "MEMBER" }
+        let all = titles.joined(separator: " · ")
+        return (all.count <= 28 ? all : highest).uppercased()
+    }
 }
 
 /// "I just paid my dues": when he tapped it and when the card it gave him runs out.

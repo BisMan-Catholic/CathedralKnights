@@ -185,6 +185,25 @@ final class CathedralKnightsTests: XCTestCase {
         XCTAssertTrue(AppTab.allCases.filter { $0 != .officers }.allSatisfy { $0.isShown(to: nil) })
     }
 
+    func testAssemblyOfficesShowOnlyOnTheAssemblyCard() throws {
+        let base = """
+        "memberNumber":"1000002","name":"Peter Sample","firstName":"Peter","lastName":"Sample","degree":4,
+        "councilNumber":"6540","assemblyNumber":"1234","duesPaidThrough":2026,"validUntil":"2027-01-01T05:59:59.000Z",
+        "duesCurrent":true,"passes":["council","assembly"]
+        """
+        let old = try APIClient.decoder.decode(MemberProfile.self, from: Data("{\(base)}".utf8))
+        XCTAssertEqual(old.cardLabel(for: .assembly), "MEMBER")
+        let one = try APIClient.decoder.decode(
+            MemberProfile.self, from: Data("{\(base),\"assemblyOfficerTitles\":[\"Faithful Navigator\"]}".utf8))
+        XCTAssertEqual(one.cardLabel(for: .assembly), "FAITHFUL NAVIGATOR")
+        XCTAssertEqual(one.cardLabel(for: .council), "MEMBER")
+        let two = try APIClient.decoder.decode(
+            MemberProfile.self,
+            from: Data("{\(base),\"assemblyOfficerTitles\":[\"Faithful Navigator\",\"Faithful Scribe\"]}".utf8))
+        // Too long for the line above his name, so only his highest office shows there.
+        XCTAssertEqual(two.cardLabel(for: .assembly), "FAITHFUL NAVIGATOR")
+    }
+
     func testOfficersTabKeepsDashboardPagesAndDownloadsFiles() throws {
         let home = URL(string: "https://cathedralknights.app/admin")!
         XCTAssertTrue(OfficersLinkPolicy.staysInTab(URL(string: "https://cathedralknights.app/admin/roster?q=smith"), home: home))
