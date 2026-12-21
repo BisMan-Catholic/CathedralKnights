@@ -15,6 +15,9 @@ import { settingsRoutes } from "./admin-settings.js";
 import { slidesRoutes } from "./admin-slides.js";
 import { zoneFormatter } from "../util/time.js";
 
+/** How many members the Overview's Who owes dues list shows before its Show all button. */
+const OWES_SHOWN = 15;
+
 export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | undefined, backups: BackupStore | undefined, fetchText: (url: string) => Promise<string>) {
   const admin = new Hono<AdminEnv>();
 
@@ -79,8 +82,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | 
           ${bars([...a.duesStatus, ...(a.inGrace ? [["In the grace period", a.inGrace] as [string, number]] : []), ...(a.saidPaid ? [["Says he just paid", a.saidPaid] as [string, number]] : []), ["Recurring dues", a.recurring]], a.members)}
           ${a.duesByMonth.length ? `<h3>Dues recorded by month</h3>${bars(a.duesByMonth)}
           <h3>Balances paid down by month</h3>${bars(a.paidDownByMonth, undefined, usd)}
-          <p class="muted">From the roster's change history, which starts ${esc(zoneFormatter(config.council.timeZone, { dateStyle: "medium" }).format(new Date(a.trendSince * 1000)))}. Balance drops count dashboard edits and imports.</p>` : ""}
-          <p class="muted"><a href="/admin/roster">See who owes on the Roster tab</a>, where the Balance filter shows them and Download what's shown saves the list.</p></div>
+          <p class="muted">From the roster's change history, which starts ${esc(zoneFormatter(config.council.timeZone, { dateStyle: "medium" }).format(new Date(a.trendSince * 1000)))}. Balance drops count dashboard edits and imports.</p>` : ""}</div>
 
         <div class="card"><h2>Coming up: membership milestones</h2>
           ${a.milestones.length ? `<table><tr><th>Member</th><th>Milestone</th><th>First Degree</th></tr>${a.milestones
@@ -95,6 +97,12 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | 
           <h3>Years of service in the council</h3>${bars(a.byService)}
           <h3>Members by First Degree year</h3>${bars(a.byDecade)}
         </div>
+
+        <div class="card"><h2>Who owes dues</h2>
+          ${a.owes.length ? `<table><tr><th>Member</th><th>Balance</th><th>Paid through</th></tr>${a.owes
+            .map((x, i) => `<tr${i >= OWES_SHOWN ? " hidden" : ""}><td><a href="/admin/roster/${esc(x.number)}">${esc(x.name)}</a></td><td>${esc(usd(x.balance))}</td><td>${x.paidThrough || ""}</td></tr>`)
+            .join("")}</table>${a.owes.length > OWES_SHOWN ? `<button type="button" class="btn secondary" onclick="this.closest('.card').querySelectorAll('tr[hidden]').forEach((r)=>{r.hidden=false});this.remove()">Show all ${a.owes.length}</button>` : ""}` : '<p class="muted">Nobody owes a balance.</p>'}
+          <p class="muted">Highest balance first. <a href="/admin/roster?balance=owes">See them on the Roster tab</a>, where Download what's shown saves the list.</p></div>
 
         <div class="card"><h2>App and Wallet</h2><div class="stats">
           ${stat(a.withCard, "members with a card")}

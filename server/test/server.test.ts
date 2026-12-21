@@ -1595,6 +1595,28 @@ describe("API + Wallet", () => {
       expect(overview).toContain("50 years in 2027");
     });
 
+    it("lists who owes dues on the Overview, highest balance first, with the rest behind Show all", async () => {
+      const { cookie } = await officer();
+      await db.run("UPDATE members SET dues_assessment_balance = 12.5 WHERE member_number = '1000001'");
+      await db.run("UPDATE members SET dues_assessment_balance = 80 WHERE member_number = '1000002'");
+      await db.run("UPDATE members SET dues_assessment_balance = -5 WHERE member_number = '1000003'");
+      const overview = await (await app.request("/admin", { headers: { cookie } })).text();
+      const list = overview.slice(overview.indexOf("<h2>Who owes dues</h2>"));
+      expect(list).toMatch(/1000002[^]*\$80\.00[^]*1000001[^]*\$12\.50/);
+      expect(list.slice(0, list.indexOf("</div>"))).not.toContain("1000003");
+      expect(list).not.toContain("Show all");
+      expect(list).toContain('href="/admin/roster?balance=owes"');
+
+      for (let i = 0; i < 16; i++) {
+        await db.run("INSERT INTO members (member_number, first_name, last_name, council_number, degree, dues_paid_through, active, dues_assessment_balance, updated_at) VALUES (?, 'Test', ?, '6540', 1, 2025, 1, ?, 1)",
+          `90000${String(i).padStart(2, "0")}`, `Owes${i}`, i + 1);
+      }
+      const longer = await (await app.request("/admin", { headers: { cookie } })).text();
+      const rows = longer.slice(longer.indexOf("<h2>Who owes dues</h2>")).split("</table>")[0];
+      expect(rows.match(/<tr hidden>/g)?.length).toBe(3);
+      expect(longer).toContain("Show all 18");
+    });
+
     it("carries Knights of other councils as guests: a plain card that never runs out, left out of counts, dues and notifications", async () => {
       const { cookie } = await officer();
       const peter = (await getMember(db, "1000002"))!; // 4th degree, paid through 2026
