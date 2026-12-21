@@ -159,7 +159,6 @@ private fun SignIn(state: AppState, model: AppModel) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MemberCard(member: MemberProfile, state: AppState, model: AppModel) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
     var confirmSignOut by remember { mutableStateOf(false) }
@@ -175,10 +174,15 @@ private fun MemberCard(member: MemberProfile, state: AppState, model: AppModel) 
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            HorizontalPager(pager, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), pageSpacing = 12.dp) { page ->
-                CardFace(member, member.passes[page], state.config?.council?.supremeKnight ?: "Patrick E. Kelly")
+            // A member who's behind gets no card until he pays or taps "I just paid my dues".
+            if (member.cardOnHold) {
+                Column(Modifier.padding(horizontal = 16.dp)) { CardHoldPanel(member, state, model) }
+            } else {
+                HorizontalPager(pager, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), pageSpacing = 12.dp) { page ->
+                    CardFace(member, member.passes[page], state.config?.council?.supremeKnight ?: "Patrick E. Kelly")
+                }
             }
-            if (member.passes.size > 1) {
+            if (!member.cardOnHold && member.passes.size > 1) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     repeat(member.passes.size) { i ->
                         Spacer(
@@ -197,7 +201,11 @@ private fun MemberCard(member: MemberProfile, state: AppState, model: AppModel) 
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (member.duesCurrent) "In good standing · ${member.degreeTitle} Degree" else "Dues paid through ${member.duesPaidThrough}",
+                    when {
+                        member.paymentBeingRecorded -> "Good until ${longDate(member.validUntil)} while your payment is recorded"
+                        member.duesCurrent -> "In good standing · ${member.degreeTitle} Degree"
+                        else -> "Dues paid through ${member.duesPaidThrough}"
+                    },
                     style = MaterialTheme.typography.titleSmall,
                 )
             }
@@ -218,11 +226,6 @@ private fun MemberCard(member: MemberProfile, state: AppState, model: AppModel) 
                 GoogleWalletSection(model)
             }
 
-            if (!member.duesCurrent) {
-                Column(Modifier.padding(horizontal = 16.dp)) {
-                    DuesReminderCard(member, state.duesMessage) { state.config?.links?.dues?.let(context::openInApp) }
-                }
-            }
 
             TextButton(onClick = { confirmSignOut = true }) { Text("Sign Out", color = Brand.red) }
         }

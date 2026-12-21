@@ -74,8 +74,9 @@ class ApiClient(
     @Serializable
     private data class ErrorBody(val error: String? = null, val message: String? = null, val duesUrl: String? = null)
 
+    /** allowPastDue: a member who's behind on dues is signed in too, and the app holds his card back. */
     @Serializable
-    private data class VerifyBody(val memberNumber: String, val lastName: String)
+    private data class VerifyBody(val memberNumber: String, val lastName: String, val allowPastDue: Boolean)
 
     @Serializable
     private data class DeviceBody(val platform: String, val token: String)
@@ -91,7 +92,10 @@ class ApiClient(
     suspend fun messages(): List<CouncilMessage> = get<MessagesResponse>("api/messages").messages
 
     suspend fun verify(memberNumber: String, lastName: String): VerifyResponse =
-        decode(send("api/members/verify", "POST", body = json.encodeToString(VerifyBody.serializer(), VerifyBody(memberNumber, lastName))))
+        decode(send("api/members/verify", "POST", body = json.encodeToString(VerifyBody.serializer(), VerifyBody(memberNumber, lastName, allowPastDue = true))))
+
+    /** "I just paid my dues": the card is good for the council's grace period while the payment is recorded. */
+    suspend fun claimDuesPaid(): MeResponse = decode(send("api/members/dues-paid", "POST", body = "{}"))
 
     suspend fun me(): MeResponse = get("api/members/me")
 

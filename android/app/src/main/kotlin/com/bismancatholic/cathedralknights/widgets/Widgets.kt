@@ -89,10 +89,11 @@ class MemberCardWidget : GlanceAppWidget() {
                         EmptyText("Sign in on the Card tab to see your membership card here.")
                     } else {
                         Text(member.name, style = style(16, bold = true), maxLines = 2)
-                        Text("No. ${member.memberNumber}", style = style(13, WidgetColors.faded), maxLines = 1)
+                        // A member who's behind gets no card until he pays or taps "I just paid my dues" in the app.
+                        if (member.duesCurrent) Text("No. ${member.memberNumber}", style = style(13, WidgetColors.faded), maxLines = 1)
                         Spacer(GlanceModifier.height(6.dp))
                         val dues = when {
-                            !member.duesCurrent -> "Dues paid through ${member.duesPaidThrough}"
+                            !member.duesCurrent -> "Card on hold: dues paid through ${member.duesPaidThrough}"
                             member.nextRecurringPayment != null -> "Paid through ${member.duesPaidThrough} · renews Jan 1"
                             else -> "Paid through ${member.duesPaidThrough}"
                         }

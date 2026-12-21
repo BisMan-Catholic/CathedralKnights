@@ -134,6 +134,37 @@ final class CathedralKnightsTests: XCTestCase {
         XCTAssertTrue(cached.paysRecurringDues)
     }
 
+    func testCardHeldWhileDuesAreBehind() throws {
+        let behind = """
+        {"memberNumber":"1000003","name":"Paul M OTesting","firstName":"Paul","lastName":"OTesting","degree":1,
+        "councilNumber":"6540","assemblyNumber":null,"duesPaidThrough":2025,"validUntil":"2026-12-31T05:59:59.000Z",
+        "duesCurrent":false,"passes":["council"],"duesBalance":42.5,"duesClaim":null,"canClaimDuesPaid":true,"graceDays":31}
+        """
+        let held = try APIClient.decoder.decode(MemberProfile.self, from: Data(behind.utf8))
+        XCTAssertTrue(held.cardOnHold)
+        XCTAssertTrue(held.canSayDuesPaid)
+        XCTAssertFalse(held.paymentBeingRecorded)
+        XCTAssertEqual(held.owedBalance, 42.5)
+
+        // After "I just paid my dues" the card is good for the grace period, and the cached copy keeps the claim.
+        let claimed = behind
+            .replacingOccurrences(of: "\"duesCurrent\":false", with: "\"duesCurrent\":true")
+            .replacingOccurrences(of: "\"duesClaim\":null", with: "\"duesClaim\":{\"claimedAt\":\"2026-12-11T18:00:00.000Z\",\"validUntil\":\"2027-01-12T05:59:59.000Z\"}")
+            .replacingOccurrences(of: "\"canClaimDuesPaid\":true", with: "\"canClaimDuesPaid\":false")
+        let recording = try APIClient.decoder.decode(MemberProfile.self, from: Data(claimed.utf8))
+        XCTAssertFalse(recording.cardOnHold)
+        XCTAssertTrue(recording.paymentBeingRecorded)
+        XCTAssertFalse(recording.canSayDuesPaid)
+        let cached = try APIClient.decoder.decode(MemberProfile.self, from: APIClient.encoder.encode(recording))
+        XCTAssertEqual(cached.duesClaim, recording.duesClaim)
+
+        // Older servers send none of it: nothing to offer.
+        let old = try APIClient.decoder.decode(MemberProfile.self, from: Data(behind.replacingOccurrences(of: ",\"duesBalance\":42.5,\"duesClaim\":null,\"canClaimDuesPaid\":true,\"graceDays\":31", with: "").utf8))
+        XCTAssertTrue(old.cardOnHold)
+        XCTAssertFalse(old.canSayDuesPaid)
+        XCTAssertNil(old.owedBalance)
+    }
+
     func testOfficersTabOnlyForOfficers() throws {
         let base = """
         "memberNumber":"1000001","name":"John Q Sample","firstName":"John","lastName":"Sample","degree":3,

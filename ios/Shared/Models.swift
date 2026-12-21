@@ -209,16 +209,38 @@ struct MemberProfile: Codable, Hashable, Sendable {
     let officer: Bool?
     /// His offices, like "Grand Knight, Trustee". Missing from older servers and for members who aren't officers.
     let officerTitle: String?
+    /// His dues and assessments balance in dollars, when he owes one. Missing from older servers.
+    let duesBalance: Double?
+    /// His tap of "I just paid my dues", while the payment isn't recorded yet. Missing from older servers.
+    let duesClaim: DuesClaim?
+    /// Behind on dues and can tap "I just paid my dues" (once for each year he owes). Missing from older servers.
+    let canClaimDuesPaid: Bool?
+    /// The council's grace period in days: how long the card from "I just paid my dues" lasts. Missing from older servers.
+    let graceDays: Int?
 
     var paysRecurringDues: Bool { recurringDues ?? false }
     var isOfficer: Bool { officer ?? false }
+    /// Behind on dues: the app holds his card back until he pays or taps "I just paid my dues".
+    var cardOnHold: Bool { !duesCurrent }
+    var canSayDuesPaid: Bool { canClaimDuesPaid ?? false }
+    /// His card is good only for the grace period after "I just paid my dues", while the payment is recorded.
+    var paymentBeingRecorded: Bool { duesCurrent && duesClaim != nil }
+    var owedBalance: Double? { duesBalance.flatMap { $0 > 0 ? $0 : nil } }
     var isFourthDegree: Bool { degree == 4 && assemblyNumber != nil }
     var degreeTitle: String { ["", "First", "Second", "Third", "Fourth"][safe: degree] ?? "" }
+}
+
+/// "I just paid my dues": when he tapped it and when the card it gave him runs out.
+struct DuesClaim: Codable, Hashable, Sendable {
+    let claimedAt: Date
+    let validUntil: Date
 }
 
 struct VerifyResponse: Decodable, Sendable {
     let token: String
     let member: MemberProfile
+    /// Why his card is held, when he's behind on dues.
+    let duesMessage: String?
 }
 
 struct MeResponse: Decodable, Sendable {

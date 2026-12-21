@@ -14,7 +14,11 @@ follow [Semantic Versioning](https://semver.org/).
 - The slides come from what officers already post on [cathedralknights.church](https://cathedralknights.church): calendar events, and news posts titled like "January 2027 Knight of the Month announced" or "2026 Knight of the Year announced", with the post's photo
 - On the Apple TV, each slide stays up for about 12 seconds and new slides arrive every 15 minutes. The last slides stay up if the internet drops, the screen doesn't go to sleep, left and right on the remote move between slides, and Play/Pause holds one
 - Each Apple TV shows a six-digit code that changes every 30 seconds until a council officer pairs it by typing the code, and it stays paired until an officer unpairs it
+- *I just paid my dues*: if your dues are behind, you can still sign in, and your card is on hold until they're paid. The Card and Dues tabs show what you owe, with *Pay Dues Online*, and if you've just paid, *I just paid my dues* gives you a working card for the council's grace period while the Financial Secretary records your payment, once for each year of dues
 - Ten more iMessage stickers for council events, each with a see-through background and a white sticker border: Keep Christ in Christmas, Bed Drive, Blood Drive, Coats for Kids, COR, Eucharistic Adoration, Knights Running, Parish Ministry Fair, Spirit Festival and Vocations
+
+### Changed
+- While your dues are behind, the in-app card, the *Membership Card* widget and the card on Apple Watch and Android show that your card is on hold instead of your card
 
 ## [1.4.0] - 2026-12-19
 

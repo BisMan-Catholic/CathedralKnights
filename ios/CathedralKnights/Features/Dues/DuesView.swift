@@ -39,7 +39,7 @@ struct DuesView: View {
                     .foregroundStyle(member.duesCurrent ? .green : Theme.red)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Paid through December 31, \(paidThrough)").font(.headline)
-                    Text(member.duesCurrent ? "In good standing" : "Dues not current")
+                    Text(member.paymentBeingRecorded ? "Payment being recorded" : member.duesCurrent ? "In good standing" : "Dues not current")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
@@ -64,6 +64,17 @@ struct DuesView: View {
             if !member.duesCurrent {
                 unpaidSection(member)
             }
+        } else if member.paymentBeingRecorded, let claim = member.duesClaim {
+            Section {
+                Text("You told us you paid on \(claim.claimedAt.formatted(date: .long, time: .omitted)). Your card works until \(claim.validUntil.formatted(date: .long, time: .omitted)) while the Financial Secretary records your payment.")
+                if let balance = member.owedBalance {
+                    LabeledContent("Balance due", value: balance.formatted(.currency(code: "USD")))
+                }
+            } header: {
+                Text("Your payment")
+            } footer: {
+                Text("Once your payment is recorded, your card updates itself. If it isn't recorded by then, your card goes on hold again.")
+            }
         } else if member.duesCurrent {
             Section {
                 Text("You're all set for \(paidThrough). Pay online when it's time to renew.")
@@ -83,13 +94,17 @@ struct DuesView: View {
     private func unpaidSection(_ member: MemberProfile) -> some View {
         Section {
             Text(model.duesMessage ?? "Our records show your dues paid through \(String(member.duesPaidThrough)).")
+            if let balance = member.owedBalance {
+                LabeledContent("Balance due", value: balance.formatted(.currency(code: "USD")))
+            }
             if let payURL {
                 Button("Pay Dues Online") { safariURL = payURL }
             }
+            ClaimDuesPaidButton(member: member)
         } header: {
             Text("Pay your dues")
         } footer: {
-            Text("The Financial Secretary records each payment, and your card updates itself.")
+            Text("Your membership card is on hold until your dues are paid. The Financial Secretary records each payment, and your card updates itself.")
         }
     }
 
