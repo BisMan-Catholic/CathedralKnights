@@ -1,7 +1,8 @@
 import SwiftUI
 import WidgetKit
 
-/// Large widget combining what's coming up, the newest council message and the member's dues.
+/// Large widget combining what's coming up, the newest council message and the member's dues. On the Mac's
+/// wide extra-large size, the events take the left half and the message and dues the right.
 struct CouncilOverviewWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetKind.overview, provider: CouncilProvider()) { entry in
@@ -9,7 +10,7 @@ struct CouncilOverviewWidget: Widget {
         }
         .configurationDisplayName("Council at a Glance")
         .description("Upcoming events, the newest council message and your dues, together.")
-        .supportedFamilies([.systemLarge] + WidgetFamily.portraitSizes)
+        .supportedFamilies([.systemLarge] + WidgetFamily.portraitSizes + WidgetFamily.macWideSizes)
     }
 }
 
@@ -25,9 +26,19 @@ struct CouncilOverviewView: View {
                 Spacer()
                 Text("Knights of Columbus").font(.caption).foregroundStyle(.white.opacity(0.7))
             }
-            events
-            message
-            dues
+            if family.isMacWide {
+                HStack(alignment: .top, spacing: 8) {
+                    events
+                    VStack(spacing: 8) {
+                        message
+                        dues
+                    }
+                }
+            } else {
+                events
+                message
+                dues
+            }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -36,10 +47,11 @@ struct CouncilOverviewView: View {
     }
 
     private var events: some View {
-        // The tall extra-large size has room for twice as many events.
-        let upcoming = Array(WidgetSchedule.upcoming(entry.snapshot.events, at: entry.date).prefix(family.isExtraLargePortrait ? 7 : 3))
+        // The tall and wide extra-large sizes have room for twice as many events.
+        let roomy = family.isExtraLargePortrait || family.isMacWide
+        let upcoming = Array(WidgetSchedule.upcoming(entry.snapshot.events, at: entry.date).prefix(roomy ? 7 : 3))
         return Link(destination: AppLink.calendar.url) {
-            panel("COMING UP", symbol: "calendar") {
+            panel("COMING UP", symbol: "calendar", fillsHeight: family.isMacWide) {
                 if upcoming.isEmpty {
                     Text("Nothing on the calendar yet").font(.subheadline).foregroundStyle(.white.opacity(0.85))
                 } else {
@@ -68,10 +80,10 @@ struct CouncilOverviewView: View {
     private var message: some View {
         let newest = entry.snapshot.messages.first
         return Link(destination: AppLink.messages(id: newest?.id).url) {
-            panel("FROM THE COUNCIL", symbol: "bubble.left.and.bubble.right.fill") {
+            panel("FROM THE COUNCIL", symbol: "bubble.left.and.bubble.right.fill", fillsHeight: family.isMacWide) {
                 if let newest {
                     Text(newest.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
-                    Text(newest.body).font(.caption).foregroundStyle(.white.opacity(0.8)).lineLimit(family.isExtraLargePortrait ? 5 : 2)
+                    Text(newest.body).font(.caption).foregroundStyle(.white.opacity(0.8)).lineLimit(family.isExtraLargePortrait || family.isMacWide ? 5 : 2)
                 } else {
                     Text("No messages yet").font(.subheadline).foregroundStyle(.white.opacity(0.85))
                 }
@@ -108,14 +120,16 @@ struct CouncilOverviewView: View {
         return "Dues not current · tap to pay"
     }
 
-    private func panel<Content: View>(_ title: String, symbol: String, @ViewBuilder content: () -> Content) -> some View {
+    /// A titled box. In the wide size, the events and message boxes stretch so the two columns line up.
+    private func panel<Content: View>(_ title: String, symbol: String, fillsHeight: Bool = false,
+                                      @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Label(title, systemImage: symbol)
                 .font(.caption2.weight(.bold))
                 .foregroundStyle(Theme.gold)
             content()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: fillsHeight ? CGFloat.infinity : nil, alignment: .topLeading)
         .padding(8)
         .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }

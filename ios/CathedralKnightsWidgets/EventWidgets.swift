@@ -1,8 +1,8 @@
 import SwiftUI
 import WidgetKit
 
-/// Next event: small shows the next one, medium the next three, large the week. On the Lock Screen,
-/// the next event as a block or one line.
+/// Next event: small shows the next one, medium the next three, large the week, and the Mac's wide
+/// extra-large size the next one beside what comes after it. On the Lock Screen, the next event as a block or one line.
 struct NextEventWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetKind.nextEvent, provider: CouncilProvider()) { entry in
@@ -13,13 +13,14 @@ struct NextEventWidget: Widget {
         .supportedFamilies(Self.families)
     }
 
-    /// Home Screen sizes everywhere, plus the Lock Screen on iPhone and iPad (the Mac has none).
+    /// Home Screen sizes everywhere, plus the Lock Screen on iPhone and iPad (the Mac has none) and the
+    /// wide extra-large size on the Mac.
     private static var families: [WidgetFamily] {
         var families: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge]
         #if os(iOS)
         families += [.accessoryRectangular, .accessoryInline]
         #endif
-        return families + WidgetFamily.portraitSizes
+        return families + WidgetFamily.portraitSizes + WidgetFamily.macWideSizes
     }
 }
 
@@ -40,9 +41,9 @@ struct NextEventView: View {
         case .systemMedium: list(title: "Coming Up", events: Array(upcoming.prefix(3)), empty: "Nothing on the calendar yet")
         case .systemLarge: week(rows: 6)
         case _ where family.isExtraLargePortrait: week(rows: 11)
+        case _ where family.isMacWide: wide
         #if os(iOS)
-        case .accessoryRectangular: rectangular
-        case .accessoryInline: inline
+        case .accessoryRectangular, .accessoryInline: NextEventAccessoryView(entry: entry)
         #endif
         default: small
         }
@@ -71,6 +72,52 @@ struct NextEventView: View {
                     Text(event.timeText)
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.75))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .accessibilityElement(children: .combine)
+        } else {
+            empty("Nothing on the calendar yet")
+        }
+    }
+
+    /// The Mac's wide extra-large size: the next event large on the left, the six after it on the right.
+    private var wide: some View {
+        HStack(alignment: .top, spacing: 16) {
+            featured
+                .padding(12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            list(title: "After That", events: Array(upcoming.dropFirst().prefix(6)), empty: "Nothing else on the calendar yet")
+        }
+    }
+
+    @ViewBuilder private var featured: some View {
+        if let event = upcoming.first {
+            let now = event.isHappening(at: entry.date)
+            VStack(alignment: .leading, spacing: 6) {
+                Label(now ? "NOW" : "NEXT UP", systemImage: event.category.symbol)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Theme.gold)
+                Spacer(minLength: 0)
+                Text(event.title)
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.8)
+                Text(now ? "Until \(event.end.timeString())" : WidgetSchedule.dayLabel(for: event.start, relativeTo: entry.date))
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+                if !now {
+                    Text(event.timeText)
+                        .font(.headline)
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+                if !event.location.isEmpty {
+                    Label(event.location, systemImage: "mappin.and.ellipse")
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.75))
+                        .lineLimit(2)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -122,102 +169,4 @@ struct NextEventView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
-
-    // MARK: Lock Screen
-
-    @ViewBuilder private var rectangular: some View {
-        if let event = upcoming.first {
-            VStack(alignment: .leading, spacing: 1) {
-                Label(event.isHappening(at: entry.date) ? "Now" : WidgetSchedule.dayLabel(for: event.start, relativeTo: entry.date),
-                      systemImage: event.category.symbol)
-                    .font(.caption.weight(.semibold))
-                    .widgetAccentable()
-                Text(event.title).font(.headline).lineLimit(1)
-                Text(event.isHappening(at: entry.date) ? "Until \(event.end.timeString())" : event.timeText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-        } else {
-            Label("No upcoming events", systemImage: "calendar").font(.caption)
-        }
-    }
-
-    @ViewBuilder private var inline: some View {
-        if let event = upcoming.first {
-            Label(event.isHappening(at: entry.date)
-                  ? "Now: \(event.title)"
-                  : "\(inlineWhen(event)) \(event.title)",
-                  systemImage: "calendar")
-        } else {
-            Label("No upcoming events", systemImage: "calendar")
-        }
-    }
-
-    /// "7:00 PM", "Tue 7:00 PM" or "Dec 16", kept short for the one line above the clock.
-    private func inlineWhen(_ event: WidgetEvent) -> String {
-        var style = Date.FormatStyle(date: .omitted, time: .omitted)
-        style.timeZone = .council
-        let days = WidgetSchedule.daysUntil(event, from: entry.date)
-        let time = event.start.formatted(style.hour(.defaultDigits(amPM: .abbreviated)).minute())
-        switch days {
-        case 0: return event.allDay ? "Today" : time
-        case 1..<7: return event.allDay
-            ? event.start.formatted(style.weekday(.abbreviated))
-            : "\(event.start.formatted(style.weekday(.abbreviated))) \(time)"
-        default: return event.start.formatted(style.month(.abbreviated).day())
-        }
-    }
 }
-
-#if os(iOS)
-/// Lock Screen circle: days until the next council meeting.
-struct NextMeetingWidget: Widget {
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: WidgetKind.nextMeeting, provider: CouncilProvider()) { entry in
-            NextMeetingView(entry: entry)
-        }
-        .configurationDisplayName("Next Meeting")
-        .description("Days until the next council meeting.")
-        .supportedFamilies([.accessoryCircular])
-    }
-}
-
-struct NextMeetingView: View {
-    @Environment(\.widgetFamily) private var family
-    let entry: CouncilEntry
-
-    var body: some View {
-        content
-            .widgetURL(AppLink.calendar.url)
-            .councilBackground(family)
-    }
-
-    @ViewBuilder private var content: some View {
-        if let meeting = WidgetSchedule.nextMeeting(entry.snapshot.events, at: entry.date) {
-            let days = WidgetSchedule.daysUntil(meeting, from: entry.date)
-            VStack(spacing: -2) {
-                if days == 0 {
-                    Image(systemName: "person.3.fill").font(.caption)
-                    Text(meeting.isHappening(at: entry.date) ? "NOW" : "TODAY")
-                        .font(.system(size: 13, weight: .bold))
-                        .minimumScaleFactor(0.6)
-                } else {
-                    Text("\(days)")
-                        .font(.system(size: 24, weight: .bold, design: .rounded))
-                        .minimumScaleFactor(0.6)
-                        .widgetAccentable()
-                    Text(days == 1 ? "DAY" : "DAYS").font(.system(size: 10, weight: .semibold))
-                }
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(days == 0 ? "Council meeting today" : "Council meeting in \(days) \(days == 1 ? "day" : "days")")
-        } else {
-            Image(systemName: "person.3.fill")
-                .font(.title3)
-                .accessibilityLabel("No council meeting scheduled")
-        }
-    }
-}
-#endif
