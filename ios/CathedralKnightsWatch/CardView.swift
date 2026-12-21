@@ -60,14 +60,17 @@ struct MemberCardView: View {
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
 
-            VStack(alignment: .leading, spacing: 0) {
-                Text("MEMBER NUMBER")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Text(member.memberNumber)
-                    .font(.title3.weight(.semibold).monospacedDigit())
+            // A member who's behind gets no card until he pays or taps "I just paid my dues" on his iPhone.
+            if member.duesCurrent {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("MEMBER NUMBER")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text(member.memberNumber)
+                        .font(.title3.weight(.semibold).monospacedDigit())
+                }
+                .accessibilityElement(children: .combine)
             }
-            .accessibilityElement(children: .combine)
 
             Label(member.duesCurrent ? "In good standing" : "Dues paid through \(String(member.duesPaidThrough))",
                   systemImage: member.duesCurrent ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
@@ -79,7 +82,9 @@ struct MemberCardView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Text("A card you add to Apple Wallet on your iPhone is in Wallet on your watch too.")
+            Text(member.duesCurrent
+                 ? "A card you add to Apple Wallet on your iPhone is in Wallet on your watch too."
+                 : "Your card is on hold until your dues are paid. Open Cathedral Knights on your iPhone to pay, or to tap I just paid my dues.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .padding(.top, 4)

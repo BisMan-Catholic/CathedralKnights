@@ -38,8 +38,8 @@ struct SignInView: View {
                     Image(systemName: "person.text.rectangle.fill").font(.largeTitle).foregroundStyle(Theme.navy)
                     Text(Platform.isMac ? "See your membership card" : "Add your card to Apple Wallet").font(.title3.bold())
                     Text(Platform.isMac
-                         ? "Enter your member number and last name as the Council has them. Members whose dues are current see their Council card here, and Sir Knights of the 4th Degree also see their Assembly card. Apple Wallet cards are added from the app on iPhone."
-                         : "Enter your member number and last name as the Council has them. Members whose dues are current get their Council card, and Sir Knights of the 4th Degree also get their Assembly card.")
+                         ? "Enter your member number and last name as the Council has them. Members whose dues are current see their Council card here, and Sir Knights of the 4th Degree also see their Assembly card. If your dues are behind, you can still sign in to see them. Apple Wallet cards are added from the app on iPhone."
+                         : "Enter your member number and last name as the Council has them. Members whose dues are current get their Council card, and Sir Knights of the 4th Degree also get their Assembly card. If your dues are behind, you can still sign in to see them.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 6)
@@ -104,16 +104,18 @@ struct MemberCardScreen: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
-                cards
+                // A member who's behind gets no card until he pays or taps "I just paid my dues".
+                if member.cardOnHold {
+                    CardHoldPanel(member: member) { safariURL = model.config?.links.dues }
+                        .frame(maxWidth: 460)
+                        .padding(.horizontal)
+                } else {
+                    cards
+                }
 
                 status
 
                 walletSection
-
-                if !member.duesCurrent {
-                    DuesReminderCard(member: member, message: model.duesMessage) { safariURL = model.config?.links.dues }
-                        .padding(.horizontal)
-                }
 
                 Button("Sign Out", role: .destructive) { confirmSignOut = true }
                     .padding(.top, 8)
@@ -166,7 +168,9 @@ struct MemberCardScreen: View {
         HStack(spacing: 8) {
             Image(systemName: member.duesCurrent ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                 .foregroundStyle(member.duesCurrent ? .green : Theme.red)
-            Text(member.duesCurrent
+            Text(member.paymentBeingRecorded
+                 ? "Good until \(member.validUntil.formatted(date: .abbreviated, time: .omitted)) while your payment is recorded"
+                 : member.duesCurrent
                  ? "In good standing · \(member.degreeTitle) Degree"
                  : "Dues paid through \(String(member.duesPaidThrough))")
                 .font(.subheadline.weight(.semibold))

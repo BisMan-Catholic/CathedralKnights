@@ -23,7 +23,7 @@ Members get:
 - **Calendar**: every event from [cathedralknights.church](https://cathedralknights.church), plus the Cathedral parish's events from [cathedralparish.com](https://cathedralparish.com) as *Parish Events*, with filters, Add to Calendar and one-tap subscribe
 - **Event reminders**: local notifications chosen per category or per event, optionally the evening before too
 - **Messages**: announcements from officers (sent as push notifications) plus the website's news
-- **Membership card**: the Council card in Apple Wallet for everyone, plus the Assembly card for 4th degree, kept up to date as dues are paid
+- **Membership card**: the Council card in Apple Wallet for everyone, plus the Assembly card for 4th degree, kept up to date as dues are paid. While dues are behind, the card is on hold; *I just paid my dues* gives a working card for the council's grace period while the payment is recorded
 - **Dues**: when a member's dues are paid through, and whether he pays them automatically, with a link to manage that recurring payment or to pay online
 - **Blessed Michael McGivney**: a tab on the Order's founder, with links to prayers, the Father McGivney Guild and reporting answered prayers
 - **Catholic Resources**: the council website's [Catholic Resources](https://cathedralknights.church/resources) page, with the day's readings, Catholic news, Bishop Barron's reflections, videos and Catholic radio. Links to other sites open in Safari
