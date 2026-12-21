@@ -156,7 +156,8 @@ targets:
     dependencies:
       - target: CathedralKnightsWatch
   # The Apple TV app: a digital display that loops the council's slides (/api/display), with the same bundle ID
-  # as the iPhone app (one purchase, one App Store record). No sign-in and nothing shared with the iPhone app.
+  # as the iPhone app (one purchase, one App Store record). An officer pairs it by the code it shows; no sign-in and
+  # nothing shared with the iPhone app.
   CathedralKnightsTV:
     type: application
     platform: tvOS
@@ -166,6 +167,8 @@ targets:
       - path: Shared/APIClient.swift
       - path: Shared/Theme.swift
       - path: Shared/Display.swift
+      # The TV's token from pairing.
+      - path: CathedralKnights/Services/Keychain.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)

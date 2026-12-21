@@ -2,8 +2,18 @@ import ImageIO
 import SwiftUI
 import UIKit
 
-/// Keeps the loop going: fetches the slides, keeps the last good set on disk for when the internet drops, loads
-/// each slide's picture before it comes up, and moves to the next slide on a timer.
+/// A pairing code on the screen: worked out from the request's secret every second, by the server's clock.
+struct PairingScreen: Equatable {
+    let secret: String
+    /// Seconds to add to the Apple TV's clock to get the server's.
+    let clockOffset: TimeInterval
+    /// When the code runs out, by the Apple TV's clock.
+    let expiresAt: Date
+}
+
+/// Keeps the loop going: pairs the Apple TV first if it isn't paired, fetches the slides, keeps the last good set on
+/// disk for when the internet drops, loads each slide's picture before it comes up, and moves to the next slide on a
+/// timer.
 @MainActor
 @Observable
 final class DisplayModel {
@@ -18,21 +28,108 @@ final class DisplayModel {
     /// Play/Pause on the remote holds the current slide.
     var paused = false
 
+    /// The TV's own token from pairing, kept in the keychain until an officer unpairs it on the dashboard.
+    private(set) var token: String?
+    /// The code to show while the TV isn't paired; nil while it asks for one.
+    private(set) var pairing: PairingScreen?
+    /// The code ran out without being typed; a press of the remote's Select button asks for a new one.
+    private(set) var pairingExpired = false
+    /// Asking for a code failed (no internet, or the server is busy); it tries again in a minute.
+    private(set) var pairingFailed = false
+    /// The name an officer just paired this TV as, shown until the first slides arrive.
+    private(set) var pairedName: String?
+    private var newCodeRequested = false
+
     private var slideSeconds: Double = 12
     private var refreshSeconds: Double = 900
     private var shownAt = Date()
-    private let api = APIClient()
 
+    private static let tokenKey = "displayToken"
+
+    init() {
+        token = Keychain.data(for: Self.tokenKey).flatMap { String(data: $0, encoding: .utf8) }
+        #if DEBUG
+        // The Apple TV screenshot tests pass a paired TV's token, since they can't pair from the dashboard.
+        if let given = ProcessInfo.processInfo.environment["CK_DISPLAY_TOKEN"], !given.isEmpty { token = given }
+        #endif
+    }
+
+    var paired: Bool { token != nil }
     var current: DisplayPage? { pages.isEmpty ? nil : pages[index % pages.count] }
+    private var api: APIClient { APIClient(token: token) }
 
-    /// Loads the slides, then looks for new ones every few minutes (every minute while it has none).
+    /// Pairs the TV if it isn't paired, loads the slides, then looks for new ones every few minutes (every minute
+    /// while it has none). An officer unpairing it sends it back to pairing.
     func start() async {
-        if pages.isEmpty, let cached = Self.readCache() { apply(cached) }
+        if paired, pages.isEmpty, let cached = Self.readCache() { apply(cached) }
         while !Task.isCancelled {
+            guard paired else {
+                await pair()
+                continue
+            }
             await refresh()
+            guard paired else { continue }
             let wait = pages.isEmpty ? 60 : max(refreshSeconds, 60)
             try? await Task.sleep(for: .seconds(wait))
         }
+    }
+
+    /// Select on the remote, once a code has run out.
+    func requestNewCode() {
+        newCodeRequested = true
+    }
+
+    /// Asks for a pairing request, shows its code and asks every five seconds whether an officer has typed it. A code
+    /// runs out after ten minutes; then the TV waits for Select, so a TV left unpaired doesn't keep asking.
+    private func pair() async {
+        pairing = nil
+        pairingFailed = false
+        let request: DisplayPairing
+        do {
+            request = try await api.startPairing()
+        } catch {
+            pairingFailed = true
+            try? await Task.sleep(for: .seconds(60))
+            return
+        }
+        let offset = request.serverTime - Date().timeIntervalSince1970
+        let screen = PairingScreen(secret: request.secret, clockOffset: offset, expiresAt: Date(timeIntervalSince1970: request.expiresAt - offset))
+        pairing = screen
+        pairingExpired = false
+        // Stops on the server's word that the code ran out, or shortly after it should have if the server can't be reached.
+        while !Task.isCancelled && Date() < screen.expiresAt.addingTimeInterval(15) {
+            try? await Task.sleep(for: .seconds(5))
+            guard let status = try? await api.pairingStatus(request: request.request) else { continue }
+            if status.status == "paired", let newToken = status.token {
+                Keychain.set(Data(newToken.utf8), for: Self.tokenKey)
+                token = newToken
+                pairedName = status.name
+                pairing = nil
+                return
+            }
+            if status.status == "expired" { break }
+        }
+        pairing = nil
+        pairingExpired = true
+        newCodeRequested = false
+        while !Task.isCancelled && !newCodeRequested {
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        pairingExpired = false
+    }
+
+    /// The TV was unpaired on the dashboard: forget its token and the slides it kept, and show a code again.
+    private func forgetPairing() {
+        Keychain.set(nil, for: Self.tokenKey)
+        token = nil
+        pages = []
+        index = 0
+        images = [:]
+        council = nil
+        loaded = false
+        loadFailed = false
+        pairedName = nil
+        Self.removeCache()
     }
 
     /// Moves to the next slide once the current one has been up long enough.
@@ -57,6 +154,8 @@ final class DisplayModel {
             apply(response)
             loadFailed = false
             Self.writeCache(response)
+        } catch let error as APIError where error.isUnauthorized {
+            forgetPairing()
         } catch {
             loadFailed = true
         }
@@ -115,6 +214,11 @@ final class DisplayModel {
     private static func readCache() -> DisplayResponse? {
         guard let url = cacheURL, let data = try? Data(contentsOf: url) else { return nil }
         return try? APIClient.decoder.decode(DisplayResponse.self, from: data)
+    }
+
+    private static func removeCache() {
+        guard let url = cacheURL else { return }
+        try? FileManager.default.removeItem(at: url)
     }
 
     private static func writeCache(_ response: DisplayResponse) {
