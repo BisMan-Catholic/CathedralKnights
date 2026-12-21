@@ -47,6 +47,12 @@ export interface Member {
    */
   officerTitle: string;
   /**
+   * His Fourth Degree assembly offices, like "Faithful Navigator" (roster column assembly_officer_title): highest first,
+   * separated by commas. Only a Fourth Degree member holds one, and it shows only on his Assembly card.
+   * assemblyOfficerTitles() gives them as a list.
+   */
+  assemblyOfficerTitle: string;
+  /**
    * The last time he tapped "I just paid my dues" in the app (columns dues_claimed_at, dues_claim_until and
    * dues_claim_paid_through), or null. Not a roster column: it isn't imported, exported or kept in backups.
    */
@@ -86,6 +92,7 @@ export const ROSTER_COLUMNS = [
   "guest",
   "officer",
   "officer_title",
+  "assembly_officer_title",
 ] as const;
 
 const RECURRING_YES = ["yes", "y", "true", "1"];
@@ -186,6 +193,7 @@ export function parseRoster(text: string): RosterParseResult {
     const guest = get(r, "guest").toLowerCase();
     const officer = get(r, "officer").toLowerCase();
     const officerTitle = get(r, "officer_title");
+    const assemblyTitles = splitOffices(get(r, "assembly_officer_title"), ASSEMBLY_OFFICES);
     if (!/^\d{5,10}$/.test(memberNumber)) errors.push(`line ${line}: member_number must be 5-10 digits`);
     if (seen.has(memberNumber)) errors.push(`line ${line}: duplicate member_number ${memberNumber}`);
     seen.add(memberNumber);
@@ -205,6 +213,8 @@ export function parseRoster(text: string): RosterParseResult {
     const titles = splitOffices(officerTitle);
     if (titles.some((t) => t.length > 40)) errors.push(`line ${line}: each office in officer_title must be 40 characters or fewer`);
     if (titles.length > MAX_OFFICES) errors.push(`line ${line}: officer_title can list up to ${MAX_OFFICES} offices`);
+    if (assemblyTitles.some((t) => t.length > 40)) errors.push(`line ${line}: each office in assembly_officer_title must be 40 characters or fewer`);
+    if (assemblyTitles.length > MAX_OFFICES) errors.push(`line ${line}: assembly_officer_title can list up to ${MAX_OFFICES} offices`);
     const assembly = get(r, "assembly_number") || (degree === 4 ? config.council.defaultAssembly ?? "" : "");
     if (degree === 4 && !assembly) errors.push(`line ${line}: 4th degree member needs assembly_number (or set DEFAULT_ASSEMBLY_NUMBER)`);
     const date = (name: string) => {
@@ -241,6 +251,8 @@ export function parseRoster(text: string): RosterParseResult {
       officer: RECURRING_YES.includes(officer),
       // A title only counts for an officer, so unticking the box takes it off the card.
       officerTitle: RECURRING_YES.includes(officer) ? titles.join(", ") : "",
+      // Assembly offices are for Sir Knights only, so a member who isn't Fourth Degree holds none.
+      assemblyOfficerTitle: degree === 4 ? assemblyTitles.join(", ") : "",
     });
   });
   return { members, errors };
@@ -255,6 +267,12 @@ export const OFFICES = [
   "Community Director", "Life Director",
 ];
 
+/** The Fourth Degree assembly's offices, highest first. Any other title can be typed too. */
+export const ASSEMBLY_OFFICES = [
+  "Faithful Navigator", "Faithful Captain", "Faithful Friar", "Faithful Admiral", "Faithful Pilot", "Faithful Comptroller",
+  "Faithful Purser", "Faithful Scribe", "Faithful Inner Sentinel", "Faithful Outer Sentinel", "Faithful Trustee", "Color Corps Commander",
+];
+
 /** The most offices one member's record holds. */
 export const MAX_OFFICES = 6;
 
@@ -262,17 +280,17 @@ export const MAX_OFFICES = 6;
  * The offices in an officer_title ("Trustee; grand knight" or "Grand Knight, Trustee"), each once, the council's own
  * spelling for the offices it knows, highest first, and any other title after them in the order given.
  */
-export function splitOffices(text: string): string[] {
+export function splitOffices(text: string, known: string[] = OFFICES): string[] {
   const out: string[] = [];
   for (const raw of text.split(/[,;]/)) {
     const typed = raw.trim().replace(/\s+/g, " ");
     if (!typed) continue;
-    const title = OFFICES.find((o) => o.toLowerCase() === typed.toLowerCase()) ?? typed;
+    const title = known.find((o) => o.toLowerCase() === typed.toLowerCase()) ?? typed;
     if (!out.some((t) => t.toLowerCase() === title.toLowerCase())) out.push(title);
   }
   const rank = (t: string) => {
-    const i = OFFICES.indexOf(t);
-    return i < 0 ? OFFICES.length : i;
+    const i = known.indexOf(t);
+    return i < 0 ? known.length : i;
   };
   return out.map((t, i) => ({ t, i })).sort((a, b) => rank(a.t) - rank(b.t) || a.i - b.i).map(({ t }) => t);
 }
@@ -280,6 +298,11 @@ export function splitOffices(text: string): string[] {
 /** A member's offices, highest first. None for someone who isn't an officer, or for a guest. */
 export function officerTitles(m: Member): string[] {
   return m.officer && !m.guest ? splitOffices(m.officerTitle) : [];
+}
+
+/** A Sir Knight's assembly offices, highest first. None for a member who isn't Fourth Degree. Guests can hold them, since an assembly takes in several councils. */
+export function assemblyOfficerTitles(m: Member): string[] {
+  return m.degree === 4 ? splitOffices(m.assemblyOfficerTitle, ASSEMBLY_OFFICES) : [];
 }
 
 // ---------- Dues ----------
@@ -387,6 +410,7 @@ export function memberFromDbRow(r: Record<string, unknown>): Member {
     guest: Number(r.guest ?? 0) === 1,
     officer: Number(r.officer ?? 0) === 1,
     officerTitle: String(r.officer_title ?? ""),
+    assemblyOfficerTitle: String(r.assembly_officer_title ?? ""),
     // Left off when he never tapped it, so a member from the roster file and one read back are the same.
     ...(duesClaimFromRow(r) ? { duesClaim: duesClaimFromRow(r) } : {}),
   };
@@ -418,7 +442,7 @@ export interface SyncResult {
 const cardKey = (m: Member) =>
   JSON.stringify([m.firstName, m.middleInitial, m.lastName, m.suffix, m.degree, m.councilNumber, m.assemblyNumber, m.duesPaidThrough, m.active,
     m.clergyTitle, m.memberType, m.memberClass, m.firstDegreeDate, m.fourthDegreeDate,
-    m.yearsOfServiceCouncil, m.yearsOfServiceAssembly, m.duesAssessmentBalance, m.guest, m.officer, m.officerTitle]);
+    m.yearsOfServiceCouncil, m.yearsOfServiceAssembly, m.duesAssessmentBalance, m.guest, m.officer, m.officerTitle, m.assemblyOfficerTitle]);
 
 /** Everything stored for a member. Recurring dues isn't on the card, so it changes no Wallet pass. */
 const rowKey = (m: Member) => JSON.stringify([cardKey(m), m.recurringDues]);
@@ -427,8 +451,9 @@ const UPSERT = `
   INSERT INTO members (member_number, first_name, middle_initial, last_name, suffix, degree,
                        council_number, assembly_number, dues_paid_through, active, recurring_dues, updated_at,
                        clergy_status, member_type, member_class, first_degree_date, fourth_degree_date,
-                       years_of_service_council, years_of_service_assembly, dues_assessment_balance, guest, officer, officer_title)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       years_of_service_council, years_of_service_assembly, dues_assessment_balance, guest, officer, officer_title,
+                       assembly_officer_title)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(member_number) DO UPDATE SET
     first_name=excluded.first_name, middle_initial=excluded.middle_initial, last_name=excluded.last_name,
     suffix=excluded.suffix, degree=excluded.degree, council_number=excluded.council_number,
@@ -438,14 +463,14 @@ const UPSERT = `
     first_degree_date=excluded.first_degree_date, fourth_degree_date=excluded.fourth_degree_date,
     years_of_service_council=excluded.years_of_service_council, years_of_service_assembly=excluded.years_of_service_assembly,
     dues_assessment_balance=excluded.dues_assessment_balance, guest=excluded.guest,
-    officer=excluded.officer, officer_title=excluded.officer_title`;
+    officer=excluded.officer, officer_title=excluded.officer_title, assembly_officer_title=excluded.assembly_officer_title`;
 
 type Statement = [string, (string | number | null)[]];
 
 const upsertArgs = (m: Member, ts: number): (string | number | null)[] => [m.memberNumber, m.firstName, m.middleInitial, m.lastName, m.suffix, m.degree,
   m.councilNumber, m.assemblyNumber, m.duesPaidThrough, m.active ? 1 : 0, m.recurringDues ? 1 : 0, ts,
   m.clergyTitle, m.memberType, m.memberClass, m.firstDegreeDate, m.fourthDegreeDate,
-  m.yearsOfServiceCouncil, m.yearsOfServiceAssembly, m.duesAssessmentBalance, m.guest ? 1 : 0, m.officer ? 1 : 0, m.officerTitle];
+  m.yearsOfServiceCouncil, m.yearsOfServiceAssembly, m.duesAssessmentBalance, m.guest ? 1 : 0, m.officer ? 1 : 0, m.officerTitle, m.assemblyOfficerTitle];
 
 // ---------- Saving, with a change history ----------
 
@@ -481,6 +506,7 @@ export function memberToRow(m: Member): RosterRow {
     guest: m.guest ? "yes" : "no",
     officer: m.officer ? "yes" : "no",
     officer_title: m.officerTitle,
+    assembly_officer_title: m.assemblyOfficerTitle,
   };
 }
 
