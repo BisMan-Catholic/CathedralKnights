@@ -1308,6 +1308,41 @@ describe("API + Wallet", () => {
       expect((await app.request("/admin/slides", { headers: { cookie: sam } })).status).toBe(403);
     });
 
+    it("lets each officer arrange their own Overview: order, widths and hidden cards, with Reset", async () => {
+      const { cookie: admin } = await officer();
+      const sam = await secondOfficer(admin);
+      const reports = async (cookie: string) =>
+        [...(await (await app.request("/admin", { headers: { cookie } })).text()).matchAll(/<div class="card report" data-report="(\w+)" data-width="(\d)"( hidden)?>/g)]
+          .map((m) => `${m[1]}${m[2] === "1" ? "" : `:${m[2]}`}${m[3] ? " hidden" : ""}`);
+      const save = (cookie: string, body: unknown) =>
+        app.request("/admin/account/overview-layout", { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
+
+      expect(await reports(sam)).toEqual(["roster", "dues", "milestones", "details", "owes", "app"]);
+      expect(await (await app.request("/admin", { headers: { cookie: sam } })).text()).toContain('data-arrange="start"');
+
+      // Unknown cards and widths are dropped; a card the saved order leaves out goes at the end.
+      const saved = await save(sam, { order: ["owes", "dues", "nope", "roster"], widths: { owes: 2, app: 3, roster: 9, nope: 2 }, hidden: ["milestones", "nope"] });
+      expect(saved.status).toBe(200);
+      expect(await reports(sam)).toEqual(["owes:2", "dues", "roster", "milestones hidden", "details", "app:3"]);
+      expect(await reports(admin)).toEqual(["roster", "dues", "milestones", "details", "owes", "app"]);
+
+      // A read-only officer arranges their own view too.
+      await post("/admin/officers/sam/permissions", admin, { readonly: "1" });
+      expect((await save(sam, { order: ["app"], widths: {}, hidden: [] })).status).toBe(200);
+      expect((await reports(sam))[0]).toBe("app");
+      expect((await save(sam, "not a layout")).status).toBe(200);
+      expect((await app.request("/admin/account/overview-layout", { method: "POST", headers: { cookie: sam, "content-type": "application/json" }, body: "{" })).status).toBe(400);
+
+      expect((await save(sam, { reset: true })).status).toBe(200);
+      expect(await reports(sam)).toEqual(["roster", "dues", "milestones", "details", "owes", "app"]);
+      expect(await db.get("SELECT COUNT(*) AS n FROM officer_layouts WHERE username = 'sam'")).toEqual({ n: 0 });
+
+      // Removing an officer removes their arrangement.
+      await save(sam, { order: ["app"] });
+      expect((await post("/admin/officers/sam/delete", admin)).status).toBe(303);
+      expect(await db.get("SELECT COUNT(*) AS n FROM officer_layouts WHERE username = 'sam'")).toEqual({ n: 0 });
+    });
+
     it("lets an admin make an officer read only: they see everything but can change nothing", async () => {
       const { cookie: admin } = await officer();
       const sam = await secondOfficer(admin);
