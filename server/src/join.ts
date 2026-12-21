@@ -36,7 +36,8 @@ export async function recordJoin(db: DB, j: JoinRequest): Promise<number> {
 export async function joinRequestsCsv(db: DB): Promise<string> {
   const rows = await db.all("SELECT * FROM join_requests ORDER BY created_at DESC");
   const cols = ["id", "created_at", "status", "source", "first_name", "middle_initial", "last_name", "email", "phone", "parish", "transferring", "comments"];
-  const q = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  // Anyone can send a join request, so a cell that a spreadsheet would read as a formula (=, +, -, @) starts with ' instead.
+  const q = (v: unknown) => `"${String(v ?? "").replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
   return [
     cols.join(","),
     ...rows.map((r) => cols.map((c) => (c === "created_at" ? q(new Date(Number(r[c]) * 1000).toISOString()) : q(r[c]))).join(",")),

@@ -14,7 +14,7 @@ import { ensurePassRow, passKindsFor, renderPass, verificationUrl, type PassKind
 import {
   cardValidUntil, createSession, currentDuesYear, deleteSession, displayName, duesCurrent, memberForSession, officerTitles, verifyMember, type Member,
 } from "../roster.js";
-import { rateLimiter } from "../util/cache.js";
+import { sharedLimiter } from "../rate-limits.js";
 import type { ApnsTransport } from "../push/apns.js";
 
 export interface Deps {
@@ -27,6 +27,14 @@ export interface Deps {
 
 export const clientIp = (h: (n: string) => string | undefined) =>
   h("cf-connecting-ip") ?? h("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+
+/** Tries at member sign-in (the app and the web card form share it), per address. */
+export const memberSignInLimit = (db: DB) => sharedLimiter(db, "member-sign-in", 10, 15 * 60);
+/** Tries at one member number from any address, so guessing a member's last name from many addresses still stops. */
+export const memberNumberLimit = (db: DB) => {
+  const limit = sharedLimiter(db, "member-number", 10, 15 * 60);
+  return (memberNumber: string) => limit(memberNumber.replace(/\D/g, ""));
+};
 
 export function memberJson(m: Member, verifyUrl?: string) {
   return {
@@ -82,8 +90,10 @@ export async function passesForMember(db: DB, m: Member, kinds: PassKind[]): Pro
 
 export function apiRoutes({ db, fetchText, googleFetch }: Deps) {
   const api = new Hono();
-  const signInLimit = rateLimiter(10, 15 * 60);
-  const joinLimit = rateLimiter(5, 60 * 60);
+  // Kept in the database, so every copy of the server counts the same tries (memory is per copy on Cloudflare).
+  const signInLimit = memberSignInLimit(db);
+  const numberLimit = memberNumberLimit(db);
+  const joinLimit = sharedLimiter(db, "join", 5, 60 * 60);
 
   api.get("/config", (c) =>
     c.json({
@@ -166,9 +176,11 @@ export function apiRoutes({ db, fetchText, googleFetch }: Deps) {
   // ---- Members ----
 
   api.post("/members/verify", async (c) => {
-    if (!signInLimit(clientIp((n) => c.req.header(n)))) return c.json({ error: "rate_limited", message: "Too many tries. Please wait 15 minutes." }, 429);
+    const tooMany = { error: "rate_limited", message: "Too many tries. Please wait 15 minutes." };
+    if (!(await signInLimit(clientIp((n) => c.req.header(n))))) return c.json(tooMany, 429);
     const parsed = z.object({ memberNumber: z.string().min(5).max(12), lastName: z.string().min(1).max(60) }).safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json({ error: "invalid", message: "Enter your member number and last name." }, 400);
+    if (!(await numberLimit(parsed.data.memberNumber))) return c.json(tooMany, 429);
     const out = await verifyMember(db, parsed.data.memberNumber, parsed.data.lastName);
     if (!out.ok) {
       if (out.reason === "dues_unpaid" && out.member) {
@@ -248,7 +260,7 @@ export function apiRoutes({ db, fetchText, googleFetch }: Deps) {
   // ---- Tap to Join ----
 
   api.post("/join", async (c) => {
-    if (!joinLimit(clientIp((n) => c.req.header(n)))) return c.json({ error: "rate_limited" }, 429);
+    if (!(await joinLimit(clientIp((n) => c.req.header(n))))) return c.json({ error: "rate_limited" }, 429);
     const parsed = JoinSchema.safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json({ error: "invalid", issues: parsed.error.issues.map((i) => i.path.join(".")) }, 400);
     const id = await recordJoin(db, parsed.data);
