@@ -50,7 +50,12 @@ CREATE TABLE IF NOT EXISTS members (
   guest                      INTEGER NOT NULL DEFAULT 0,
   -- 1 = a council officer (roster column officer); officer_title is his office, like Grand Knight.
   officer                    INTEGER NOT NULL DEFAULT 0,
-  officer_title              TEXT NOT NULL DEFAULT ''
+  officer_title              TEXT NOT NULL DEFAULT '',
+  -- His last tap of "I just paid my dues" in the app: when, when the card it gave him runs out (both in seconds), and his
+  -- paid-through year then. It counts only while dues_paid_through is still that year. Not a roster column.
+  dues_claimed_at            INTEGER,
+  dues_claim_until           INTEGER,
+  dues_claim_paid_through    INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -334,6 +339,9 @@ export const MIGRATIONS: [table: string, column: string, definition: string][] =
   ["members", "officer", "INTEGER NOT NULL DEFAULT 0"],
   ["members", "officer_title", "TEXT NOT NULL DEFAULT ''"],
   ["display_awards", "text", "TEXT NOT NULL DEFAULT ''"],
+  ["members", "dues_claimed_at", "INTEGER"],
+  ["members", "dues_claim_until", "INTEGER"],
+  ["members", "dues_claim_paid_through", "INTEGER"],
 ];
 
 

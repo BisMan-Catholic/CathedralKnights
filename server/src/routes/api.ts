@@ -12,8 +12,11 @@ import type { FetchFn } from "../util/google-auth.js";
 import { GoogleWalletError, googleSaveUrl, googleWalletConfigured } from "../passes/google.js";
 import { ensurePassRow, passKindsFor, renderPass, verificationUrl, type PassKind } from "../passes/membership.js";
 import {
-  cardValidUntil, createSession, currentDuesYear, deleteSession, displayName, duesCurrent, memberForSession, officerTitles, verifyMember, type Member,
+  canClaimDuesPaid, cardValidUntil, claimDuesPaid, createSession, currentDuesYear, deleteSession, displayName, duesCurrent, graceDays, memberForSession,
+  officerTitles, openDuesClaim, verifyMember, type Member,
 } from "../roster.js";
+import { refreshCards } from "../cards.js";
+import { zoneFormatter } from "../util/time.js";
 import { sharedLimiter } from "../rate-limits.js";
 import type { ApnsTransport } from "../push/apns.js";
 
@@ -59,6 +62,16 @@ export function memberJson(m: Member, verifyUrl?: string) {
     passes: passKindsFor(m),
     /** What the Android app's card shows as a QR code: the same check page as the QR code on the Wallet card. */
     verifyUrl: verifyUrl ?? null,
+    /** His dues and assessments balance in dollars, when he owes one (the dashboard's Balance column). */
+    duesBalance: !m.guest && (m.duesAssessmentBalance ?? 0) > 0 ? m.duesAssessmentBalance : null,
+    /** His tap of "I just paid my dues", while his dues still aren't recorded: the card is good until validUntil. */
+    duesClaim: openDuesClaim(m) && !m.guest
+      ? { claimedAt: new Date(openDuesClaim(m)!.claimedAt * 1000).toISOString(), validUntil: new Date(openDuesClaim(m)!.until * 1000).toISOString() }
+      : null,
+    /** Behind on dues, so the app holds his card back and offers "I just paid my dues" (once for each year he owes). */
+    canClaimDuesPaid: canClaimDuesPaid(m),
+    /** The dashboard's grace period in days: how long a card from "I just paid my dues" stays good. */
+    graceDays: graceDays(),
   };
 }
 
@@ -68,8 +81,14 @@ async function memberVerifyUrl(db: DB, m: Member): Promise<string | undefined> {
   return verificationUrl((await ensurePassRow(db, m.memberNumber, "council")).serial);
 }
 
+const longDay = (d: Date) => zoneFormatter(config.council.timeZone, { dateStyle: "long" }).format(d);
+
 export function duesMessage(m: Member): string {
   const year = currentDuesYear();
+  const claim = openDuesClaim(m);
+  if (claim && !duesCurrent(m)) {
+    return `You told us you paid your dues on ${longDay(new Date(claim.claimedAt * 1000))}, and the grace period for your card ended on ${longDay(new Date(claim.until * 1000))}. Your card will be good again once the Financial Secretary records your payment.`;
+  }
   return `Our records show your dues paid through ${m.duesPaidThrough}. Once your ${year} dues are recorded, your card will be good through December 31, ${year}.`;
 }
 
@@ -88,7 +107,7 @@ export async function passesForMember(db: DB, m: Member, kinds: PassKind[]): Pro
   return { body: zipSync(bundle, { level: 0 }), contentType: "application/vnd.apple.pkpasses", filename: "KofC-cards.pkpasses" };
 }
 
-export function apiRoutes({ db, fetchText, googleFetch }: Deps) {
+export function apiRoutes({ db, apns, fetchText, googleFetch }: Deps) {
   const api = new Hono();
   // Kept in the database, so every copy of the server counts the same tries (memory is per copy on Cloudflare).
   const signInLimit = memberSignInLimit(db);
@@ -198,11 +217,18 @@ export function apiRoutes({ db, fetchText, googleFetch }: Deps) {
   api.post("/members/verify", async (c) => {
     const tooMany = { error: "rate_limited", message: "Too many tries. Please wait 15 minutes." };
     if (!(await signInLimit(clientIp((n) => c.req.header(n))))) return c.json(tooMany, 429);
-    const parsed = z.object({ memberNumber: z.string().min(5).max(12), lastName: z.string().min(1).max(60) }).safeParse(await c.req.json().catch(() => ({})));
+    // allowPastDue: the app (1.5 and later) signs in a member who's behind on dues, shows him why his card is held, and
+    // offers "I just paid my dues". Older apps would show his card, so they still get the dues message instead.
+    const parsed = z.object({ memberNumber: z.string().min(5).max(12), lastName: z.string().min(1).max(60), allowPastDue: z.boolean().optional() })
+      .safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json({ error: "invalid", message: "Enter your member number and last name." }, 400);
     if (!(await numberLimit(parsed.data.memberNumber))) return c.json(tooMany, 429);
     const out = await verifyMember(db, parsed.data.memberNumber, parsed.data.lastName);
     if (!out.ok) {
+      if (out.reason === "dues_unpaid" && out.member && parsed.data.allowPastDue) {
+        const m = out.member;
+        return c.json({ token: await createSession(db, m.memberNumber), member: memberJson(m), duesMessage: duesMessage(m), duesUrl: config.links.dues });
+      }
       if (out.reason === "dues_unpaid" && out.member) {
         return c.json({ error: "dues_unpaid", message: duesMessage(out.member), duesUrl: config.links.dues, duesPaidThrough: out.member.duesPaidThrough }, 402);
       }
@@ -217,7 +243,23 @@ export function apiRoutes({ db, fetchText, googleFetch }: Deps) {
   api.get("/members/me", async (c) => {
     const m = await authed(c);
     if (!m) return c.json({ error: "unauthorized" }, 401);
-    return c.json({ member: memberJson(m, await memberVerifyUrl(db, m)), duesMessage: duesCurrent(m) ? null : duesMessage(m) });
+    // A member who's behind gets no check page: the app holds his card back until he pays or taps "I just paid my dues".
+    const current = duesCurrent(m);
+    return c.json({ member: memberJson(m, current ? await memberVerifyUrl(db, m) : undefined), duesMessage: current ? null : duesMessage(m) });
+  });
+
+  // "I just paid my dues": a member who's behind gets a card for the dashboard's grace period while the payment is
+  // recorded, once for each year he owes. His Wallet cards pick up the new date, and the roster shows officers he tapped it.
+  api.post("/members/dues-paid", async (c) => {
+    const m = await authed(c);
+    if (!m) return c.json({ error: "unauthorized" }, 401);
+    if (duesCurrent(m)) return c.json({ error: "dues_current", message: "Your dues are current, so your card is ready." }, 409);
+    if (graceDays() === 0) return c.json({ error: "no_grace_period", message: "The council doesn't give a grace period right now. Your card will be ready once the Financial Secretary records your payment." }, 409);
+    if (openDuesClaim(m) || !m.active || m.guest) return c.json({ error: "already_claimed", message: duesMessage(m) }, 409);
+    const claimed = await claimDuesPaid(db, m);
+    if (!claimed) return c.json({ error: "already_claimed", message: duesMessage(m) }, 409);
+    await refreshCards(db, apns, googleFetch, [m.memberNumber]);
+    return c.json({ member: memberJson(claimed, await memberVerifyUrl(db, claimed)), duesMessage: null });
   });
 
   api.delete("/members/session", async (c) => {

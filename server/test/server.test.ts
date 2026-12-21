@@ -1850,6 +1850,67 @@ describe("API + Wallet", () => {
       setGraceDays(undefined);
     });
 
+    it("signs in a member who's behind without a card, and gives him the grace period when he taps I just paid my dues", async () => {
+      const signIn = (allowPastDue?: boolean) =>
+        app.request("/api/members/verify", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": `10.3.0.${Math.random() * 250 | 0}` }, body: JSON.stringify({ memberNumber: "1000003", lastName: "OTesting", allowPastDue }) });
+      // Older apps would show his card, so they still get the dues message.
+      expect((await signIn()).status).toBe(402);
+      const res = await signIn(true);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      const auth = { authorization: `Bearer ${body.token}` };
+      expect(body.member).toMatchObject({ duesCurrent: false, duesClaim: null, canClaimDuesPaid: false, graceDays: 0, verifyUrl: null });
+      expect(body.duesMessage).toContain("paid through 2025");
+      expect((await app.request("/api/members/passes/council", { headers: auth })).status).toBe(402);
+      // With no grace period there's nothing to give.
+      expect((await (await app.request("/api/members/dues-paid", { method: "POST", headers: auth })).json()).error).toBe("no_grace_period");
+
+      const { cookie: admin } = await officer();
+      await post("/admin/settings/grace", admin, { grace_days: "31" });
+      try {
+        const me = await (await app.request("/api/members/me", { headers: auth })).json();
+        expect(me.member).toMatchObject({ duesCurrent: false, canClaimDuesPaid: true, graceDays: 31, verifyUrl: null });
+
+        const claimed = await app.request("/api/members/dues-paid", { method: "POST", headers: auth });
+        expect(claimed.status).toBe(200);
+        const after = await claimed.json();
+        expect(after.member).toMatchObject({ duesCurrent: true, canClaimDuesPaid: false, duesPaidThrough: 2025, validUntil: "2027-01-12T05:59:59.000Z" });
+        expect(after.member.duesClaim.validUntil).toBe("2027-01-12T05:59:59.000Z");
+        expect(after.member.verifyUrl).toMatch(/\/v\//);
+        // Once a year he owes.
+        expect((await app.request("/api/members/dues-paid", { method: "POST", headers: auth })).status).toBe(409);
+
+        // His Wallet card is good to the end of the grace period and says the payment is being recorded.
+        const pass = JSON.parse(strFromU8(unzipSync(new Uint8Array(await (await app.request("/api/members/passes/council", { headers: auth })).arrayBuffer()))["pass.json"]));
+        expect(pass.expirationDate).toBe("2027-01-11T23:59:59-06:00");
+        expect(JSON.stringify(pass.generic.backFields)).toContain("Dues payment being recorded");
+        expect(await (await app.request(new URL(after.member.verifyUrl).pathname)).text()).toContain("Dues payment being recorded");
+
+        // Officers see who tapped it.
+        expect((await history("1000003")).at(-1)).toMatchObject({ officer: "app", action: "dues claim" });
+        const memberPage = await (await app.request("/admin/roster/1000003", { headers: { cookie: admin } })).text();
+        expect(memberPage).toContain("Tapped I just paid my dues in the app");
+        expect(memberPage).toContain("his card is good until January 11, 2027");
+        expect(await (await app.request("/admin/roster", { headers: { cookie: admin } })).text()).toContain("Says he just paid");
+        expect(await (await app.request("/admin", { headers: { cookie: admin } })).text()).toContain("says he just paid, in the app");
+
+        // After the grace period the card is held again, and he can't tap it again for the same year.
+        vi.setSystemTime(new Date("2027-01-12T07:00:00Z"));
+        const later = await (await app.request("/api/members/me", { headers: auth })).json();
+        expect(later.member).toMatchObject({ duesCurrent: false, canClaimDuesPaid: false });
+        expect(later.duesMessage).toContain("grace period for your card ended on January 11, 2027");
+        expect((await app.request("/api/members/passes/council", { headers: auth })).status).toBe(402);
+
+        // Recording his dues ends the claim, and his card goes by the year paid.
+        const { cookie: officerLater } = await officer();
+        expect((await post("/admin/roster/1000003/dues", officerLater, { year: "2027" })).status).toBe(303);
+        const paid = await (await app.request("/api/members/me", { headers: auth })).json();
+        expect(paid.member).toMatchObject({ duesCurrent: true, duesClaim: null, duesPaidThrough: 2027 });
+      } finally {
+        setGraceDays(undefined);
+      }
+    });
+
     it("pairs an Apple TV by the code it shows and keeps it paired until it's unpaired", async () => {
       const json = (path: string, body: unknown) => app.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       expect((await app.request("/api/display")).status).toBe(401);

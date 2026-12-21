@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { config } from "../config.js";
 import { type DB, now } from "../db.js";
-import { type Member, cardName, cardValidUntil, duesCurrent, getMember, officerTitles } from "../roster.js";
+import { type Member, cardName, cardValidUntil, duesCurrent, getMember, officerTitles, openDuesClaim, paidValidUntil } from "../roster.js";
 import { isoWithOffset } from "../util/time.js";
 import { PASS_ASSETS } from "./assets.generated.js";
 import { buildPkpass, type Signer } from "./pkpass.js";
@@ -139,7 +139,13 @@ export function officesOnBack(m: Member): { label: string; value: string } | und
 export function cardStatus(m: Member, current: boolean): string {
   if (m.guest) return m.active ? "Active" : "Not active";
   if (!m.active) return "Not an active member";
+  if (current && duesBeingRecorded(m)) return "Dues payment being recorded";
   return current ? "Member in good standing" : "Dues not current";
+}
+
+/** His card is good only because he tapped "I just paid my dues" in the app, and the payment isn't recorded yet. */
+export function duesBeingRecorded(m: Member, at = new Date()): boolean {
+  return !m.guest && !!openDuesClaim(m) && at.getTime() > paidValidUntil(m).getTime();
 }
 
 /**
