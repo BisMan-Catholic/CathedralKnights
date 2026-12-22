@@ -5,7 +5,7 @@
 <p align="center"><b>The Knights of Columbus Council 6540 app for Android phones and tablets.</b></p>
 
 <p align="center">
-  <a href="https://github.com/BisMan-Catholic/CathedralKnights/actions/workflows/android-build.yml"><img src="https://github.com/BisMan-Catholic/CathedralKnights/actions/workflows/android-build.yml/badge.svg" alt="Build"></a>
+  <a href="https://github.com/BisMan-Catholic/CathedralKnights/actions/workflows/build.yml"><img src="https://github.com/BisMan-Catholic/CathedralKnights/actions/workflows/build.yml/badge.svg" alt="Build"></a>
   <img src="https://img.shields.io/badge/Android-8%2B-blue" alt="Android 8+">
   <img src="https://img.shields.io/badge/price-free-brightgreen" alt="Free">
 </p>
@@ -66,7 +66,7 @@ The server is in [CathedralKnights](https://github.com/BisMan-Catholic/Cathedral
 
 **Google Wallet cards** come from the council server, which signs each *Add to Google Wallet* link. The Card tab shows the button once the server's Google Wallet issuer is set up (see the [main README](../README.md)). The button is Google's own, from the Google Wallet brand guidelines (`res/layout/add_to_googlewallet_button.xml` and the `googlewallet` and `googlepay_button_background_image` resources it uses); keep them unchanged.
 
-**CI.** **Android build** runs the tests, Android lint and a release build on every push and pull request that changes `android/`. Each release ships both apps: publishing the draft release creates the `v<version>` tag, which runs **TestFlight** for iOS and **Google Play**, which uploads a signed bundle to internal testing. The signed AAB is also saved as a 30-day workflow artifact before upload, so it can be downloaded from the run if Play upload fails. Both workflows call shared workflows in [BisMan-Catholic/.github](https://github.com/BisMan-Catholic/.github), whose README lists the Google Play secrets.
+**CI.** The **Build** workflow's Android job runs the tests, Android lint and a release build on every push and pull request that changes `android/`. Each release ships both apps: publishing the draft release creates the `v<version>` tag, which runs **TestFlight** for iOS and **Google Play**, which uploads a signed bundle to internal testing. The signed AAB is also saved as a 30-day workflow artifact before upload, so it can be downloaded from the run if Play upload fails. Both workflows call shared workflows in [BisMan-Catholic/.github](https://github.com/BisMan-Catholic/.github), whose README lists the Google Play secrets.
 
 **Google Play listing assets.** Run **Google Play assets** from the Actions tab to generate the app icon, feature graphic, and phone, foldable, 7-inch tablet, and 10-inch tablet screenshots. Download the run's artifact to review and upload the images manually. To generate them locally, run `python3 scripts/generate_play_store_graphics.py` and `bash scripts/capture_play_store_screenshots.sh`; this requires Pillow, Android CLI and the Android SDK. Check the screenshots with `python3 scripts/validate_play_store_screenshots.py`. Assets are written to the git-ignored `play-store-assets/` folder. The current Play icon and feature graphic are also kept in `branding/` (`play-icon-512.png`, `play-feature-graphic-1024x500.png`); regenerate them with the script whenever the launcher icon changes. Screenshots use synthetic demo content and do not contact the council server.
 

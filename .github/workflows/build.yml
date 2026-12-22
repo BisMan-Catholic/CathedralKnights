@@ -1,11 +1,14 @@
 name: Build
 
+# One Build for every app: the Apple apps (ios/) and the Android app (android/) each run
+# in their own job with their shared workflow, and only when their part changed (a
+# schedule or a run by hand builds both). The server has its own Server workflow.
 on:
   push:
     branches: [main]
-    paths: [ios/**, fastlane/**, Gemfile, .github/workflows/build.yml]
+    paths: [ios/**, android/**, fastlane/**, Gemfile, .github/workflows/build.yml]
   pull_request:
-    paths: [ios/**, fastlane/**, Gemfile, .github/workflows/build.yml]
+    paths: [ios/**, android/**, fastlane/**, Gemfile, .github/workflows/build.yml]
   schedule:
     # Wednesdays, to catch new Xcode and SDK releases on the runner.
     - cron: "17 9 * * 3"
@@ -15,7 +18,17 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  changes:
+    uses: BisMan-Catholic/.github/.github/workflows/changes.yml@main
+    with:
+      areas: |
+        apple: ios/** fastlane/** Gemfile .github/workflows/build.yml
+        android: android/** .github/workflows/build.yml
+
+  apple:
+    name: Apple
+    needs: changes
+    if: fromJSON(needs.changes.outputs.areas).apple
     uses: BisMan-Catholic/.github/.github/workflows/app-build.yml@main
     with:
       # The app (with the App Clip inside) lives in ios/, next to the server.
@@ -27,3 +40,11 @@ jobs:
         CathedralKnightsMac macOS
         CathedralKnightsTV tvOS
       test: true
+
+  android:
+    name: Android
+    needs: changes
+    if: fromJSON(needs.changes.outputs.areas).android
+    uses: BisMan-Catholic/.github/.github/workflows/android-build.yml@main
+    with:
+      working-directory: android
