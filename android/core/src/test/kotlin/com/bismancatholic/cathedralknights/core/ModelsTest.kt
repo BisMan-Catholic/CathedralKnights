@@ -58,6 +58,21 @@ class ModelsTest {
     }
 
     @Test
+    fun assemblyOfficesShowOnlyOnTheAssemblyCard() {
+        val base = """"memberNumber":"1000002","name":"P. Smith","firstName":"Peter","lastName":"Smith","degree":4,
+            "councilNumber":"6540","assemblyNumber":"1234","duesPaidThrough":2026,"validUntil":"2026-12-31T23:59:59.000Z",
+            "duesCurrent":true,"passes":["council","assembly"]"""
+        val old = json.decodeFromString<MemberProfile>("{$base}")
+        assertEquals("MEMBER", old.cardLabel(PassKind.ASSEMBLY))
+        val one = json.decodeFromString<MemberProfile>("""{$base,"assemblyOfficerTitles":["Faithful Navigator"]}""")
+        assertEquals("FAITHFUL NAVIGATOR", one.cardLabel(PassKind.ASSEMBLY))
+        assertEquals("MEMBER", one.cardLabel(PassKind.COUNCIL))
+        val two = json.decodeFromString<MemberProfile>("""{$base,"assemblyOfficerTitles":["Faithful Navigator","Faithful Scribe"]}""")
+        // Too long for the line above his name, so only his highest office shows there.
+        assertEquals("FAITHFUL NAVIGATOR", two.cardLabel(PassKind.ASSEMBLY))
+    }
+
+    @Test
     fun tapToJoinWindow() {
         val start = Instant.parse("2026-12-16T02:30:00Z")
         val e = event(start = start, end = start.plusSeconds(5400), meetingUrl = "https://meet.example/x")

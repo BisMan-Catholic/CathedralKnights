@@ -25,7 +25,7 @@ export const SLIDE_STYLE = `<style>
 .kinds label.check{margin:8px 0 2px}.kinds .muted{margin:0 0 6px 26px}
 .slide-list{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}.slide-list a{font-size:14px;padding:5px 10px;border-radius:8px;border:1px solid rgba(127,127,127,.35);text-decoration:none}.slide-list a[aria-current]{background:var(--navy);color:#fff;border-color:var(--navy)}
 .slide-list a.off{opacity:.6}
-.editor{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}@media (max-width:900px){.editor{grid-template-columns:1fr}}
+/* The preview and the editor fill the page's width at the TV's 16:9 shape, no taller than the window, and shrink with it. */.player .tv,#editor-canvas .tv{width:min(100%,calc((100svh - 32px) * 16 / 9));margin:0 auto}.player-bar{justify-content:center}.editor{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}.editor>:first-child{position:sticky;top:12px}main.grid>.card.span:has(.editor){overflow:visible}.ed-panel{max-height:calc(100svh - 24px);overflow-y:auto;padding-right:4px}@media (max-width:900px){.editor{grid-template-columns:1fr}.editor>:first-child{position:static}.ed-panel{max-height:none;overflow:visible}}
 .ed-part img{pointer-events:none}.ed-part{cursor:move;outline:1px dashed rgba(255,255,255,.35);touch-action:none}.ed-part.ed-selected{outline:2px solid #e2b33c;overflow:visible;z-index:5}.ed-hidden{opacity:.3}
 .ed-handle{position:absolute;right:-7px;bottom:-7px;width:14px;height:14px;background:#e2b33c;border-radius:3px;cursor:nwse-resize}
 .ed-panel label{margin:8px 0 2px;font-size:13px}.ed-panel input,.ed-panel select,.ed-panel textarea{padding:6px 8px;font-size:14px;border-radius:7px}.ed-panel textarea{min-height:52px}
@@ -337,5 +337,7 @@ export const EDITOR_SCRIPT = String.raw`<script>(() => {
     e.preventDefault(); p[d[0]] = snap(p[d[0]] + d[1]); render(); syncBox(p);
   });
   host.addEventListener("load", () => window.ckSlides.fit(host.firstElementChild), true);
+  // The slide gets bigger or smaller with the window, so fit its text again.
+  window.addEventListener("resize", () => window.ckSlides.fit(host.firstElementChild));
   render(); renderPanel();
 })();</script>`;

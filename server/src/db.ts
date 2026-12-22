@@ -51,6 +51,8 @@ CREATE TABLE IF NOT EXISTS members (
   -- 1 = a council officer (roster column officer); officer_title is his office, like Grand Knight.
   officer                    INTEGER NOT NULL DEFAULT 0,
   officer_title              TEXT NOT NULL DEFAULT '',
+  -- A Sir Knight's Fourth Degree assembly offices, like Faithful Navigator, shown on his Assembly card only.
+  assembly_officer_title     TEXT NOT NULL DEFAULT '',
   -- His last tap of "I just paid my dues" in the app: when, when the card it gave him runs out (both in seconds), and his
   -- paid-through year then. It counts only while dues_paid_through is still that year. Not a roster column.
   dues_claimed_at            INTEGER,
@@ -119,6 +121,13 @@ CREATE TABLE IF NOT EXISTS officer_passkeys (
 CREATE TABLE IF NOT EXISTS officer_settings (
   username     TEXT PRIMARY KEY,
   main_method  TEXT NOT NULL DEFAULT 'code'
+);
+
+-- Each officer's own arrangement of the Overview's report cards (order, widths, hidden), as JSON. No row: the default.
+CREATE TABLE IF NOT EXISTS officer_layouts (
+  username    TEXT PRIMARY KEY,
+  overview    TEXT NOT NULL DEFAULT '',
+  updated_at  INTEGER NOT NULL
 );
 
 -- One row per issued Wallet pass. kind = 'council' (every member) or 'assembly' (4th degree).
@@ -342,6 +351,7 @@ export const MIGRATIONS: [table: string, column: string, definition: string][] =
   ["members", "dues_claimed_at", "INTEGER"],
   ["members", "dues_claim_until", "INTEGER"],
   ["members", "dues_claim_paid_through", "INTEGER"],
+  ["members", "assembly_officer_title", "TEXT NOT NULL DEFAULT ''"],
 ];
 
 

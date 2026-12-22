@@ -93,10 +93,12 @@ extension WidgetSnapshot {
 // MARK: Shared pieces
 
 extension WidgetFamily {
-    /// The tall extra-large Home Screen size (4 × 6), new in iOS 27. Older systems don't offer it.
+    /// The tall extra-large size (4 × 6), new in iOS 27 and macOS 27. Older systems don't offer it.
     static var portraitSizes: [WidgetFamily] {
         #if os(iOS)
         if #available(iOS 27.0, *) { return [.systemExtraLargePortrait] }
+        #elseif os(macOS)
+        if #available(macOS 27.0, *) { return [.systemExtraLargePortrait] }
         #endif
         return []
     }
@@ -104,6 +106,8 @@ extension WidgetFamily {
     var isExtraLargePortrait: Bool {
         #if os(iOS)
         if #available(iOS 27.0, *) { return self == .systemExtraLargePortrait }
+        #elseif os(macOS)
+        if #available(macOS 27.0, *) { return self == .systemExtraLargePortrait }
         #endif
         return false
     }
@@ -112,6 +116,15 @@ extension WidgetFamily {
     static var macWideSizes: [WidgetFamily] {
         #if os(macOS)
         return [.systemExtraLarge]
+        #else
+        return []
+        #endif
+    }
+
+    /// The tall extra-large size on the Mac only, for widgets that offer it there but not on iPhone.
+    static var macPortraitSizes: [WidgetFamily] {
+        #if os(macOS)
+        return portraitSizes
         #else
         return []
         #endif

@@ -10,7 +10,7 @@ struct LatestMessageWidget: Widget {
         }
         .configurationDisplayName("Council Message")
         .description("The newest message from the council's officers.")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .supportedFamilies([.systemSmall, .systemMedium] + WidgetFamily.macWideSizes + WidgetFamily.macPortraitSizes)
     }
 }
 
@@ -21,6 +21,14 @@ struct LatestMessageView: View {
     private var message: WidgetMessage? { entry.snapshot.messages.first }
 
     var body: some View {
+        Group {
+            if family.isMacWide || family.isExtraLargePortrait { spread } else { compact }
+        }
+        .widgetURL(AppLink.messages(id: message?.id).url)
+        .councilBackground(family)
+    }
+
+    private var compact: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Label("FROM THE COUNCIL", systemImage: "bubble.left.and.bubble.right.fill")
@@ -53,8 +61,72 @@ struct LatestMessageView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .widgetURL(AppLink.messages(id: message?.id).url)
-        .councilBackground(family)
+    }
+
+    /// The Mac's extra-large sizes: the newest message in full, with the earlier ones beside it (wide) or under it (tall).
+    private var spread: some View {
+        let tall = family.isExtraLargePortrait
+        let layout = tall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+        return layout {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("FROM THE COUNCIL", systemImage: "bubble.left.and.bubble.right.fill")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Theme.gold)
+                if let message {
+                    Text(message.title)
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                    Text(message.body)
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.85))
+                        .lineLimit(tall ? 14 : 9)
+                    Spacer(minLength: 0)
+                    Text("\(message.author ?? "Council officers") · \(postedText(message))")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.7))
+                        .lineLimit(1)
+                } else {
+                    Spacer(minLength: 0)
+                    Text("No messages yet").font(.subheadline).foregroundStyle(.white.opacity(0.85))
+                    Spacer(minLength: 0)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .accessibilityElement(children: .combine)
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text("EARLIER").font(.caption.weight(.bold)).foregroundStyle(Theme.gold)
+                let earlier = Array(entry.snapshot.messages.dropFirst())
+                if earlier.isEmpty {
+                    Text("No earlier messages").font(.subheadline).foregroundStyle(.white.opacity(0.75))
+                } else {
+                    ForEach(earlier) { older in
+                        Link(destination: AppLink.messages(id: older.id).url) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack {
+                                    Text(older.title)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 4)
+                                    Text(postedText(older)).font(.caption2).foregroundStyle(.white.opacity(0.7))
+                                }
+                                Text(older.body)
+                                    .font(.caption)
+                                    .foregroundStyle(.white.opacity(0.8))
+                                    .lineLimit(3)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
     }
 
     private func postedText(_ message: WidgetMessage) -> String {
@@ -73,7 +145,7 @@ struct MemberCardWidget: Widget {
         }
         .configurationDisplayName("Membership Card")
         .description("Your name, member number and degree. Tap to open your card in Apple Wallet.")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .supportedFamilies([.systemSmall, .systemMedium] + WidgetFamily.macWideSizes + WidgetFamily.macPortraitSizes)
     }
 }
 
@@ -86,6 +158,7 @@ struct MemberCardWidgetView: View {
             if let member = entry.snapshot.member {
                 // A member who's behind gets no card until he pays or taps "I just paid my dues" in the app.
                 if !member.duesCurrent { onHold(member) }
+                else if family.isMacWide || family.isExtraLargePortrait { spread(member) }
                 else if family == .systemMedium { medium(member) } else { small(member) }
             } else {
                 signedOut
@@ -148,6 +221,52 @@ struct MemberCardWidgetView: View {
                 Spacer()
                 field("DEGREE", member.degreeTitle)
             }
+        }
+        .foregroundStyle(.black)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The Mac's extra-large sizes: the card's front with your dues beside it (wide) or under it (tall).
+    private func spread(_ member: WidgetMember) -> some View {
+        let tall = family.isExtraLargePortrait
+        let layout = tall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 20)) : AnyLayout(HStackLayout(alignment: .top, spacing: 20))
+        return layout {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Knights of Columbus").font(.headline)
+                        label("MEMBER")
+                        Text(member.name).font(.title).lineLimit(2).minimumScaleFactor(0.7)
+                    }
+                    Spacer(minLength: 0)
+                    emblem(80)
+                }
+                Spacer(minLength: 0)
+                HStack(alignment: .bottom) {
+                    field("MEMBER NO", member.memberNumber, sensitive: true)
+                    Spacer()
+                    field("COUNCIL NO", member.councilNumber)
+                    Spacer()
+                    field("DEGREE", member.degreeTitle)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+            VStack(alignment: .leading, spacing: 6) {
+                label("DUES")
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.seal.fill").foregroundStyle(.green)
+                    Text("Paid through \(String(member.duesPaidThrough))").font(.title3.weight(.semibold))
+                }
+                Text(member.nextRecurringPayment.map { "Paid automatically, next on January 1, \(String($0))" } ?? "In good standing")
+                    .font(.subheadline)
+                    .foregroundStyle(.black.opacity(0.7))
+                Spacer(minLength: 0)
+                Label("Tap to open your card", systemImage: "person.text.rectangle")
+                    .font(.caption)
+                    .foregroundStyle(.black.opacity(0.6))
+            }
+            .frame(maxWidth: tall ? CGFloat.infinity : 220, maxHeight: .infinity, alignment: .topLeading)
         }
         .foregroundStyle(.black)
         .accessibilityElement(children: .combine)

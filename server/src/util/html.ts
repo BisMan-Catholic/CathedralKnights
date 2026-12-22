@@ -54,6 +54,9 @@ main.full,.tabs.full{max-width:none}
 [hidden]{display:none!important}
 .top{position:sticky;top:0;z-index:20;background:var(--bg);box-shadow:0 1px 0 rgba(127,127,127,.18)}.top .tabs{padding-bottom:10px}html:has(.top){scroll-padding-top:150px}
 main.grid.masonry{grid-auto-rows:1px;row-gap:0}
+.arrange-bar p{margin:0 0 4px}.arrange-bar .btn{margin:6px 6px 0 0;padding:8px 12px;font-size:15px}.arrange-bar .idle .btn{margin:0}.arrange-bar .note{margin-left:6px;font-size:14px}
+.arrange-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 12px;padding-bottom:10px;border-bottom:1px solid rgba(127,127,127,.25);font-size:14px}.arrange-tools button{margin:0;padding:6px 10px;font-size:14px;border-radius:8px;background:transparent;color:var(--accent);border:1px solid var(--accent)}.arrange-tools label{display:flex;align-items:center;gap:6px;margin:0;font-size:14px}.arrange-tools select{width:auto;padding:5px 30px 5px 8px;font-size:14px}.arrange-tools .grip{font-size:18px;color:var(--muted);cursor:grab}
+main.arranging .card.report{outline:2px dashed rgba(127,127,127,.4);outline-offset:-2px;cursor:grab}main.arranging .card.report.off{opacity:.5}main.arranging .card.report.dragging{opacity:.25}
 .officers td{vertical-align:top}.officers td:first-child{width:100%}.officers td:not(:first-child){text-align:right;white-space:nowrap}.officers td[colspan]{white-space:normal}.officers .actions form{display:block}.officers .actions .btn{margin:0 0 6px}
 main.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:16px;align-items:start}main.grid>.card{margin:0;min-width:0}main.grid>:not(.card),main.grid>.card.ok,main.grid>.card.span,main.grid>.read-only-note{grid-column:1/-1}main.grid>.card{overflow-x:auto}
 @media (max-width:700px){
