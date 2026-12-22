@@ -66,7 +66,7 @@ struct MessagesView: View {
                     if let author = m.author { Text("— \(author)").font(.caption).foregroundStyle(.secondary) }
                     Spacer()
                     if let link = m.link {
-                        Button("Open link") {
+                        Button(Self.linkTitle(link)) {
                             model.markRead(m)
                             safariURL = link
                         }
@@ -87,6 +87,15 @@ struct MessagesView: View {
         }
         .contextMenu { readButton(m, read: read) }
         .id(m.id)
+    }
+
+    /// "Email" for a mailto: link, "Call" for a tel: link, "Open link" for a web page.
+    static func linkTitle(_ link: URL) -> String {
+        switch link.scheme?.lowercased() {
+        case "mailto": "Email"
+        case "tel": "Call"
+        default: "Open link"
+        }
     }
 
     private func readButton(_ m: CouncilMessage, read: Bool) -> some View {

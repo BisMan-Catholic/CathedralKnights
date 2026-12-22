@@ -138,7 +138,8 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | 
     return `<form method="post" action="${action}">
           <label for="t">Title</label><input id="t" name="title" required maxlength="80" value="${esc(m.title ?? "")}">
           <label for="b">Message</label><textarea id="b" name="body" rows="4" required maxlength="2000">${esc(m.body ?? "")}</textarea>
-          <label for="l">Link (optional)</label><input id="l" name="link" type="url" placeholder="${esc(config.council.website)}/…" value="${esc(m.link ?? "")}">
+          <label for="l">Link (optional)</label><input id="l" name="link" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="${esc(config.council.website)}/…" value="${esc(m.link ?? "")}">
+          <p class="muted" style="margin-top:4px">A web page, an email address as <code>mailto:name@example.org</code>, which opens the email app, or a phone number as <code>tel:+17015550100</code>, which starts a call.</p>
           <label for="a">From</label><input id="a" name="author" placeholder="Grand Knight" value="${esc(m.author ?? "")}">
           <div class="row">
             <div><label for="act">Active from (optional)</label><input id="act" name="active_at" type="datetime-local" value="${esc(m.activeAt && m.activeAt > (m.createdAt ?? 0) ? localDateTimeValue(m.activeAt, tz) : "")}"></div>

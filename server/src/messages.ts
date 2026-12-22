@@ -107,12 +107,34 @@ export function localDateTimeValue(unix: number | null, timeZone: string): strin
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
 }
 
+/**
+ * A message's link, if it's one the apps can open safely: a web page (http or https), an email (mailto:, which opens
+ * the email app) or a phone number (tel:). Anything else, like javascript:, is refused.
+ */
+export function messageLink(raw: string): string | null {
+  const link = raw.trim();
+  if (!link || link.length > 500 || /\s/.test(link)) return null;
+  if (/^https?:\/\/[^/]/i.test(link)) {
+    try {
+      return new URL(link).toString() ? link : null;
+    } catch {
+      return null;
+    }
+  }
+  // mailto:one@example.org (more addresses and ?subject=… allowed), without anything that isn't part of an address or query.
+  if (/^mailto:[^\s<>"'`\\]+@[^\s<>"'`\\]+$/i.test(link)) return link;
+  // tel:+1 (701) 555-0100, written without spaces: digits, +, -, ., ( and ).
+  if (/^tel:\+?[0-9().-]{3,30}$/i.test(link)) return link;
+  return null;
+}
+
 /** Reads and checks the dashboard's message form. Returns the fields, or what to tell the officer. */
 export function readMessageForm(f: Record<string, unknown>, timeZone: string): MessageFields | { error: string } {
   const title = String(f.title ?? "").trim().slice(0, 80);
   const body = String(f.body ?? "").trim().slice(0, 2000);
   const link = String(f.link ?? "").trim();
   if (!title || !body) return { error: "Title and message are required" };
+  if (link && !messageLink(link)) return { error: "Link has to be a web address (https://…), an email (mailto:…) or a phone number (tel:…)" };
   const activeAt = parseLocalDateTime(f.active_at, timeZone);
   const expiresAt = parseLocalDateTime(f.expires_at, timeZone);
   if (activeAt === "invalid") return { error: "Active from isn't a date and time" };
@@ -121,7 +143,7 @@ export function readMessageForm(f: Record<string, unknown>, timeZone: string): M
   return {
     title,
     body,
-    link: /^https?:\/\//.test(link) ? link : null,
+    link: messageLink(link),
     author: String(f.author ?? "").trim().slice(0, 80) || null,
     activeAt,
     expiresAt,

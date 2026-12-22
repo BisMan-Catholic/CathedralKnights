@@ -11,7 +11,7 @@ import { openSqlite as openDb } from "../src/platform/node-sqlite.js";
 import { setGraceDays } from "../src/roster.js";
 import { assemblyOfficerTitles, parseRoster, syncRoster, cardValidUntil, currentDuesYear, duesCurrent, getMember, memberToRow, officerTitles, withDuesRules } from "../src/roster.js";
 import { keepCardsPaidAhead } from "../src/cards.js";
-import { sendDueNotifications } from "../src/messages.js";
+import { messageLink, sendDueNotifications } from "../src/messages.js";
 import { runBackup, type BackupStore } from "../src/backup.js";
 import { expandCalendar, mergeCalendars } from "../src/feeds/calendar.js";
 import { newsForYear, newsStreamUrl, parseNews, parseNewsStream, refreshNewsIfDue } from "../src/feeds/news.js";
@@ -702,6 +702,23 @@ describe("API + Wallet", () => {
       ["February 2026 Knight of the Month announced", "2026-01-15T06:00:00.000Z"],
     ]);
     expect(raw.prepare("SELECT COUNT(*) AS n FROM dashboard_settings WHERE key = 'news_last_good'").get()).toEqual({ n: 0 });
+  });
+
+  it("lets a message link be a web page, an email or a phone number, and nothing else", async () => {
+    expect(messageLink("https://example.test/fish-fry")).toBe("https://example.test/fish-fry");
+    expect(messageLink("mailto:gk@example.test")).toBe("mailto:gk@example.test");
+    expect(messageLink("mailto:gk@example.test?subject=Fish%20Fry")).toBe("mailto:gk@example.test?subject=Fish%20Fry");
+    expect(messageLink("tel:+1(701)555-0100")).toBe("tel:+1(701)555-0100");
+    for (const bad of ["javascript:alert(1)", "data:text/html,hi", "mailto:", "mailto:not an address", "tel:call me", "ftp://example.test", "//example.test", "https://"]) {
+      expect(messageLink(bad)).toBeNull();
+    }
+    const { cookie } = await officer();
+    const post = (link: string) => app.request("/admin/messages", { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: `title=Hi&body=There&link=${encodeURIComponent(link)}` });
+    expect(decodeURIComponent((await post("javascript:alert(1)")).headers.get("location")!)).toContain("Link has to be a web address");
+    await post("mailto:gk@example.test");
+    expect((await (await app.request("/api/messages")).json()).messages[0].link).toBe("mailto:gk@example.test");
+    const page = await (await app.request("/admin/messages", { headers: { cookie } })).text();
+    expect(page).toContain("mailto:name@example.org");
   });
 
   it("schedules council messages, shows them only from their active time to their expiry, and edits them", async () => {
