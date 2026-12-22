@@ -225,6 +225,18 @@ CREATE TABLE IF NOT EXISTS roster_settings (
 );
 
 -- Dashboard switches, like shared_login_off (a hash tied to the ADMIN_PASSWORD it was turned off with).
+-- Every news post the server has read from the council website, kept for a year (the feed holds only the newest 20).
+CREATE TABLE IF NOT EXISTS news_archive (
+  id          TEXT PRIMARY KEY,
+  title       TEXT NOT NULL,
+  link        TEXT NOT NULL,
+  published   TEXT NOT NULL,
+  image_url   TEXT,
+  summary     TEXT NOT NULL DEFAULT '',
+  updated_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS news_archive_published ON news_archive (published);
+
 CREATE TABLE IF NOT EXISTS dashboard_settings (
   key    TEXT PRIMARY KEY,
   value  TEXT NOT NULL

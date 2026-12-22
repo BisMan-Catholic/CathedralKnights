@@ -4,7 +4,7 @@ _Last updated: December 2026_
 
 Cathedral Knights is the app of Knights of Columbus Council 6540, for its members, their families and men interested in joining. It has no ads, no analytics and no tracking. Its one library from outside Android and Kotlin is Google's Firebase Cloud Messaging, used only to receive officers' messages. The council's own server, hosted on Cloudflare in the council's account, provides the calendar, news, messages and membership cards.
 
-**Without signing in.** The calendar, news and officers' messages come from the council's and the parish's public websites. The app sends no personal information to see them.
+**Without signing in.** The calendar, news and officers' messages come from the council's and the parish's public websites. The app sends no personal information to see them. For the News tab, the council's server keeps a copy of the website's news posts (title, date, link, picture and opening words) for a year.
 
 **Messages you've read.** Which officers' messages you've read is kept only on your device, for the dots and the count on the Messages tab, and is never sent to the council's server.
 

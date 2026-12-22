@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { unzipSync, strFromU8 } from "fflate";
 import { createHash, createVerify, generateKeyPairSync, randomBytes } from "node:crypto";
-import type { DB } from "../src/db.js";
+import { SCHEMA, type DB } from "../src/db.js";
+import { DatabaseSync } from "node:sqlite";
 import { openSqlite as openDb } from "../src/platform/node-sqlite.js";
 import { setGraceDays } from "../src/roster.js";
 import { assemblyOfficerTitles, parseRoster, syncRoster, cardValidUntil, currentDuesYear, duesCurrent, getMember, memberToRow, officerTitles, withDuesRules } from "../src/roster.js";
@@ -644,6 +645,36 @@ describe("API + Wallet", () => {
     const failed = await empty.request("/api/news");
     expect(failed.status).toBe(502);
     expect(await failed.json()).toEqual({ error: "news_unavailable", reason: "Error: website down" });
+  });
+
+  it("keeps a year of news posts in the archive after they leave the website's feed", async () => {
+    const insert = (id: string, published: string) =>
+      db.run("INSERT INTO news_archive (id, title, link, published, image_url, summary, updated_at) VALUES (?, ?, ?, ?, NULL, '', 0)",
+        `https://example.test/news/${id}`, id, `https://example.test/news/${id}`, published);
+    await insert("spring-post", "2026-02-19T06:00:00.000Z");
+    await insert("too-old", "2025-11-20T06:00:00.000Z");
+    const items = (await (await app.request("/api/news")).json()).items as { id: string; title: string; published: string }[];
+    expect(items.map((i) => i.title)).toEqual(["December Knight of the Month announced", "spring-post"]);
+    // The feed's post is now kept too, so it stays after it leaves the feed.
+    const kept = await db.get<{ title: string; summary: string }>("SELECT title, summary FROM news_archive WHERE id = 'https://example.test/news/knight'");
+    expect(kept).toMatchObject({ title: "December Knight of the Month announced", summary: "Brother Knight Sample has been chosen!" });
+    const quiet = createApp(db, { fetchText: async (url) => (url.endsWith(".ics") ? fx("calendar.ics") : '<?xml version="1.0"?><rss><channel></channel></rss>') });
+    expect((await (await quiet.request("/api/news")).json()).items.map((i: { title: string }) => i.title)).toEqual(["December Knight of the Month announced", "spring-post"]);
+  });
+
+  it("the news archive migration adds the posts from before the feed's oldest", () => {
+    const raw = new DatabaseSync(":memory:");
+    raw.exec(SCHEMA);
+    raw.exec("INSERT INTO dashboard_settings (key, value) VALUES ('news_last_good', '[]')");
+    raw.exec(readFileSync(join(__dirname, "..", "migrations", "0027_news_archive.sql"), "utf8"));
+    const rows = raw.prepare("SELECT title, published FROM news_archive ORDER BY published DESC, title").all() as { title: string; published: string }[];
+    expect(rows.map((r) => [r.title, r.published])).toEqual([
+      ["March 2026 Family of the Month announced", "2026-02-19T06:00:00.000Z"],
+      ["March 2026 Knight of the Month announced", "2026-02-19T06:00:00.000Z"],
+      ["February 2026 Family of the Month announced", "2026-01-15T06:00:00.000Z"],
+      ["February 2026 Knight of the Month announced", "2026-01-15T06:00:00.000Z"],
+    ]);
+    expect(raw.prepare("SELECT COUNT(*) AS n FROM dashboard_settings WHERE key = 'news_last_good'").get()).toEqual({ n: 0 });
   });
 
   it("schedules council messages, shows them only from their active time to their expiry, and edits them", async () => {
