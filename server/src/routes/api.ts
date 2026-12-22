@@ -4,7 +4,7 @@ import { zipSync } from "fflate";
 import { config, walletConfigured } from "../config.js";
 import { type DB, now } from "../db.js";
 import { expandCalendar, listedEvents, listedEventUrl, mergeCalendars, parishEventsUrl, type CalendarEvent } from "../feeds/calendar.js";
-import { archivedNews, mergeNews, newsForYear, saveNewsStatus, saveToArchive, type NewsItem, type NewsStatus } from "../feeds/news.js";
+import { archivedNews, refreshNews, type NewsItem } from "../feeds/news.js";
 import { liveMessages, messageJson } from "../messages.js";
 import { eventsPageUrl, loadDisplay } from "../feeds/display-feed.js";
 import { getLibraryPicture } from "../display-uploads.js";
@@ -159,32 +159,22 @@ export function apiRoutes({ db, apns, fetchText, googleFetch }: Deps) {
     }
   });
 
+  // A whole year of news, from the archive the background refresh keeps (src/feeds/news.ts), so members never wait on the
+  // website, which sometimes refuses the server. Only before the archive has anything does this read the website itself.
   api.get("/news", async (c) => {
-    // A whole year of posts: the feed's newest 20 and the website's older pages (src/feeds/news.ts), with the posts the
-    // server has kept from earlier reads (the news archive), which carry News through the year when the website's
-    // older pages don't load, and stand in for it entirely while the website can't be read.
-    const archived = () => archivedNews(db).catch((e) => (console.error("news archive failed", e), [] as NewsItem[]));
-    // How this read went, kept for the dashboard's Settings tab (never in this public answer).
-    const status: NewsStatus = {};
-    const keepStatus = () => saveNewsStatus(db, status).catch((e) => console.error("saving news status failed", e));
-    try {
-      const items = await newsForYear(fetchText, { feedUrl: config.feeds.news, website: config.council.website, timeZone: config.council.timeZone, status });
-      await keepStatus();
-      await saveToArchive(db, items).catch((e) => console.error("saving news failed", e));
-      c.header("cache-control", "public, max-age=300");
-      return c.json({ items: mergeNews(items, await archived()) });
-    } catch (e) {
-      console.error("news unavailable", e);
-      if (!status.older) status.older = String(e).slice(0, 300);
-      await keepStatus();
-      const kept = await archived();
-      if (kept.length) {
-        c.header("cache-control", "public, max-age=60");
-        return c.json({ items: kept });
+    const source = { feedUrl: config.feeds.news, website: config.council.website, timeZone: config.council.timeZone };
+    let items = await archivedNews(db).catch((e) => (console.error("news archive failed", e), [] as NewsItem[]));
+    if (!items.length) {
+      try {
+        items = await refreshNews(db, fetchText, source);
+      } catch (e) {
+        console.error("news unavailable", e);
+        // Why is on the dashboard's Settings tab, not here.
+        return c.json({ error: "news_unavailable" }, 502);
       }
-      // Why is on the dashboard's Settings tab, not here.
-      return c.json({ error: "news_unavailable" }, 502);
     }
+    c.header("cache-control", "public, max-age=300");
+    return c.json({ items });
   });
 
   // Pairing an Apple TV (src/display-devices.ts): the TV asks for a request and shows a code that changes every 30

@@ -23,7 +23,9 @@ export function settingsRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTranspor
     const line = (label: string, value: string | undefined) => (value ? `<p><strong>${label}:</strong> ${esc(value === "ok" ? "read fine" : value)}</p>` : "");
     return `<div class="card"><h2>Website news</h2>
           <p class="muted">How the server last read the website's news for the app's News tab. Only admins see this.</p>
-          ${status ? `${line("News feed", status.feed)}${line("Older news pages", status.older)}<p class="muted">As of ${esc(when(status.at))}.</p>` : "<p>Not read since this was added.</p>"}
+          ${status
+            ? `${line("News feed", status.feed)}${line("Older news pages", status.older)}<p class="muted">Last tried ${esc(when(status.at))}${status.okAt ? `, last read fine ${esc(when(status.okAt))}` : ""}. The server reads it again each hour, or after 15 minutes when it fails, and the app shows the posts it has kept meanwhile.</p>`
+            : "<p>Not read since this was added.</p>"}
         </div>`;
   };
 

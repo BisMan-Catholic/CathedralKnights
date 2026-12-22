@@ -6,6 +6,9 @@ import { r2Backups, runBackup, type R2Like } from "./backup.js";
 import { apnsHost, apnsReason, type ApnsTransport, type PushResult } from "./push/apns.js";
 import { keepCardsPaidAhead } from "./cards.js";
 import { sendDueNotifications } from "./messages.js";
+import { refreshNewsIfDue } from "./feeds/news.js";
+import { config } from "./config.js";
+import { cachedFetch } from "./util/cache.js";
 
 interface Fetcher {
   fetch(input: string, init?: RequestInit): Promise<Response>;
@@ -67,6 +70,11 @@ export default {
           (r) => r.messages && console.log(`scheduled messages: ${r.messages} sent to ${r.sent} phone(s)`),
           (e) => console.error("scheduled messages failed", e),
         ),
+      );
+      // The website's news for the News tab, at most hourly (src/feeds/news.ts).
+      ctx.waitUntil(
+        refreshNewsIfDue(db, cachedFetch(0), { feedUrl: config.feeds.news, website: config.council.website, timeZone: config.council.timeZone })
+          .catch((e) => console.error("news refresh failed", e)),
       );
       return;
     }

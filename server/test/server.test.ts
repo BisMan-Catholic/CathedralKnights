@@ -14,7 +14,7 @@ import { keepCardsPaidAhead } from "../src/cards.js";
 import { sendDueNotifications } from "../src/messages.js";
 import { runBackup, type BackupStore } from "../src/backup.js";
 import { expandCalendar, mergeCalendars } from "../src/feeds/calendar.js";
-import { newsForYear, newsStreamUrl, parseNews, parseNewsStream } from "../src/feeds/news.js";
+import { newsForYear, newsStreamUrl, parseNews, parseNewsStream, refreshNewsIfDue } from "../src/feeds/news.js";
 import { htmlToText } from "../src/util/html.js";
 import { createApp } from "../src/app.js";
 import { initConfig } from "../src/config.js";
@@ -662,18 +662,31 @@ describe("API + Wallet", () => {
   });
 
   it("keeps a year of news posts in the archive after they leave the website's feed", async () => {
+    const source = { feedUrl: "https://example.test/newsRSS", website: "https://example.test", timeZone: "America/Chicago" };
     const insert = (id: string, published: string) =>
       db.run("INSERT INTO news_archive (id, title, link, published, image_url, summary, updated_at) VALUES (?, ?, ?, ?, NULL, '', 0)",
         `https://example.test/news/${id}`, id, `https://example.test/news/${id}`, published);
     await insert("spring-post", "2026-02-19T06:00:00.000Z");
     await insert("too-old", "2025-11-20T06:00:00.000Z");
+    // The archive is served as it is; the background refresh (the cron) reads the website at most hourly.
+    expect((await (await app.request("/api/news")).json()).items.map((i: { title: string }) => i.title)).toEqual(["spring-post"]);
+    const at = Math.floor(Date.now() / 1000);
+    expect(await refreshNewsIfDue(db, fetchText, source, at)).toBe(true);
+    expect(await refreshNewsIfDue(db, fetchText, source, at + 600)).toBe(false);
     const items = (await (await app.request("/api/news")).json()).items as { id: string; title: string; published: string }[];
     expect(items.map((i) => i.title)).toEqual(["December Knight of the Month announced", "spring-post"]);
+    // A refused read is tried again after 15 minutes, while the kept posts are still served.
+    const refused = async (url: string) => Promise.reject(new Error(`${url} -> 403`));
+    expect(await refreshNewsIfDue(db, refused, source, at + 3600)).toBe(true);
+    expect(await refreshNewsIfDue(db, refused, source, at + 3600 + 300)).toBe(false);
+    expect(await refreshNewsIfDue(db, fetchText, source, at + 3600 + 900)).toBe(true);
+    expect((await (await app.request("/api/news")).json()).items).toHaveLength(2);
     // The feed's post is now kept too, so it stays after it leaves the feed.
     const kept = await db.get<{ title: string; summary: string }>("SELECT title, summary FROM news_archive WHERE id = 'https://example.test/news/knight'");
     expect(kept).toMatchObject({ title: "December Knight of the Month announced", summary: "Brother Knight Sample has been chosen!" });
-    const quiet = createApp(db, { fetchText: async (url) => (url.endsWith(".ics") ? fx("calendar.ics") : '<?xml version="1.0"?><rss><channel></channel></rss>') });
-    expect((await (await quiet.request("/api/news")).json()).items.map((i: { title: string }) => i.title)).toEqual(["December Knight of the Month announced", "spring-post"]);
+    const quiet = async (url: string) => (url.endsWith(".ics") ? fx("calendar.ics") : '<?xml version="1.0"?><rss><channel></channel></rss>');
+    await refreshNewsIfDue(db, quiet, source, at + 3 * 3600);
+    expect((await (await app.request("/api/news")).json()).items.map((i: { title: string }) => i.title)).toEqual(["December Knight of the Month announced", "spring-post"]);
   });
 
   it("the news archive migration adds the posts from before the feed's oldest", () => {

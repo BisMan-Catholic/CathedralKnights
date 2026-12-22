@@ -9,6 +9,8 @@ import { folderBackups } from "./platform/node-backups.js";
 import { councilDate, rosterKey, runBackup } from "./backup.js";
 import { keepCardsPaidAhead } from "./cards.js";
 import { sendDueNotifications } from "./messages.js";
+import { refreshNewsIfDue } from "./feeds/news.js";
+import { cachedFetch } from "./util/cache.js";
 import { dirname, join } from "node:path";
 import { appPushConfigured } from "./push/apns.js";
 import { googleWalletConfigured } from "./passes/google.js";
@@ -43,12 +45,16 @@ if (config.databasePath !== ":memory:") {
   };
   hourly();
   setInterval(hourly, 60 * 60 * 1000).unref();
+  const newsFetch = cachedFetch(0);
   // Every minute: the notifications of scheduled council messages that have started showing.
   setInterval(() => {
     sendDueNotifications(db, nodeApns).then(
       (r) => r.messages && console.log(`scheduled messages: ${r.messages} sent to ${r.sent} phone(s)`),
       (e) => console.error("scheduled messages failed", e),
     );
+    // The website's news for the News tab, at most hourly (src/feeds/news.ts).
+    refreshNewsIfDue(db, newsFetch, { feedUrl: config.feeds.news, website: config.council.website, timeZone: config.council.timeZone })
+      .catch((e) => console.error("news refresh failed", e));
   }, 60 * 1000).unref();
 }
 

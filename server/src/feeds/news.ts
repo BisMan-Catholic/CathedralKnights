@@ -268,28 +268,19 @@ export async function archivedNews(db: DB, now = new Date()): Promise<NewsItem[]
   return rows.map((r) => ({ id: r.id, title: r.title, link: r.link, published: r.published, imageUrl: r.image_url, summary: r.summary }));
 }
 
-/** The News tab's list: what was just read, with the archive's posts it doesn't have, from the past year. */
-export function mergeNews(fresh: NewsItem[], archived: NewsItem[], now = new Date()): NewsItem[] {
-  const cutoff = now.getTime() - NEWS_DAYS * 86400_000;
-  const key = (link: string) => link.replace(/\/$/, "").toLowerCase();
-  const seen = new Set(fresh.map((i) => key(i.link)));
-  const older = archived.filter((i) => !seen.has(key(i.link)) && Date.parse(i.published) >= cutoff);
-  return [...fresh, ...older].sort((a, b) => Date.parse(b.published) - Date.parse(a.published));
-}
-
-/** Where the last news read's outcome is kept (dashboard_settings), for the Settings tab. */
+/** Where the last news read's outcome is kept (dashboard_settings), for the Settings tab and the background refresh. */
 const NEWS_STATUS_KEY = "news_status";
 
 export interface SavedNewsStatus extends NewsStatus {
+  /** When the server last tried to read the website's news (unix seconds). */
   at: number;
+  /** When the feed last read fine. */
+  okAt?: number;
 }
 
-/** Keeps how the last news read went, writing only when it changed or an hour has passed. */
-export async function saveNewsStatus(db: DB, status: NewsStatus, at = Math.floor(Date.now() / 1000)): Promise<void> {
-  const prev = await loadNewsStatus(db);
-  if (prev && prev.feed === status.feed && prev.older === status.older && at - prev.at < 3600) return;
+export async function saveNewsStatus(db: DB, status: SavedNewsStatus): Promise<void> {
   await db.run("INSERT INTO dashboard_settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-    NEWS_STATUS_KEY, JSON.stringify({ ...status, at }));
+    NEWS_STATUS_KEY, JSON.stringify(status));
 }
 
 export async function loadNewsStatus(db: DB): Promise<SavedNewsStatus | null> {
@@ -300,4 +291,44 @@ export async function loadNewsStatus(db: DB): Promise<SavedNewsStatus | null> {
   } catch {
     return null;
   }
+}
+
+export interface NewsSource {
+  feedUrl: string;
+  website: string;
+  timeZone: string;
+}
+
+/** The website's news is read again an hour after it last read fine, and a failed read is tried again after 15 minutes. */
+export const NEWS_REFRESH_SECONDS = 3600;
+export const NEWS_RETRY_SECONDS = 900;
+
+/**
+ * Reads the website's news (the feed and its older pages), keeps the posts in the archive and how it went in the
+ * status. The website sometimes refuses the server (403), so the app's News tab is served from the archive and this
+ * runs in the background (the five-minute cron), at most hourly, which also keeps the requests to the website few.
+ */
+export async function refreshNews(db: DB, fetchText: (url: string) => Promise<string>, source: NewsSource, at = Math.floor(Date.now() / 1000)): Promise<NewsItem[]> {
+  const prev = await loadNewsStatus(db).catch(() => null);
+  const status: NewsStatus = {};
+  try {
+    const items = await newsForYear(fetchText, { ...source, status });
+    await saveToArchive(db, items, at);
+    await saveNewsStatus(db, { ...status, at, okAt: at });
+    return items;
+  } catch (e) {
+    if (!status.older) status.older = String(e).slice(0, 300);
+    await saveNewsStatus(db, { ...status, at, okAt: prev?.okAt });
+    throw e;
+  }
+}
+
+/** Runs refreshNews when it's due. Returns whether it ran. */
+export async function refreshNewsIfDue(db: DB, fetchText: (url: string) => Promise<string>, source: NewsSource, at = Math.floor(Date.now() / 1000)): Promise<boolean> {
+  const status = await loadNewsStatus(db);
+  const fresh = status?.okAt != null && at - status.okAt < NEWS_REFRESH_SECONDS;
+  const justFailed = status != null && status.feed !== "ok" && at - status.at < NEWS_RETRY_SECONDS;
+  if (fresh || justFailed) return false;
+  await refreshNews(db, fetchText, source, at).catch((e) => console.error("news refresh failed", e));
+  return true;
 }
