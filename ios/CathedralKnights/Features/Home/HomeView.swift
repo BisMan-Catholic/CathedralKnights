@@ -78,8 +78,8 @@ struct HomeView: View {
         var id: String { title }
     }
 
-    /// Arranging tabs is for iPad's tab bar here. On iPhone it's under More, and the Mac's sidebar has room for every
-    /// section.
+    /// Arranging tabs is for iPad's tab bar here. On iPhone it's under More, and on the Mac the sections are dragged
+    /// in the sidebar.
     private var arrangeTabs: [QuickLink] {
         #if os(iOS)
         UIDevice.current.userInterfaceIdiom == .pad
