@@ -24,7 +24,11 @@ enum WidgetSync {
         WatchSync.shared.send(member: shared)
         #endif
         guard WidgetStore.load().member != shared else { return }
-        WidgetStore.update { $0.member = shared }
+        WidgetStore.update { snapshot in
+            snapshot.member = shared
+            // Signing out takes away messages meant for some members.
+            if shared == nil { snapshot.messages.removeAll { $0.limited == true } }
+        }
         WidgetCenter.shared.reloadAllTimelines()
     }
 }

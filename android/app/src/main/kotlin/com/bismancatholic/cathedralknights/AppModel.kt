@@ -289,6 +289,21 @@ class AppModel(private val context: Context) {
     // Read and unread messages (kept on this phone only)
 
     fun markRead(message: CouncilMessage) = setRead(_state.value.readMessageIds + message.id)
+
+    /**
+     * He opened a message (tapped it, its link, a notification or a widget): it's read, and the server counts the open
+     * once, with this phone's reader code, so officers see how many phones opened it.
+     */
+    fun opened(message: CouncilMessage) {
+        markRead(message)
+        val reported = local.reportedMessageIds
+        if (message.id in reported) return
+        local.reportedMessageIds = reported + message.id
+        val client = api
+        val reader = local.messageReader
+        scope.launch { runCatching { client.reportRead(message.id, reader) } }
+    }
+
     fun markUnread(message: CouncilMessage) = setRead(_state.value.readMessageIds - message.id)
     fun markAllMessagesRead() = setRead(_state.value.readMessageIds + _state.value.messages.map { it.id })
 
@@ -302,6 +317,9 @@ class AppModel(private val context: Context) {
     private fun settleReadMessages() {
         setRead(MessageReads.settle(_state.value.readMessageIds, _state.value.messages, local.lastSeenMessageId))
         local.lastSeenMessageId = 0
+        val ids = _state.value.messages.map { it.id }.toSet()
+        val reported = local.reportedMessageIds
+        if (!ids.containsAll(reported)) local.reportedMessageIds = reported intersect ids
     }
 
     // Reminders
@@ -322,6 +340,12 @@ class AppModel(private val context: Context) {
         store(res.token, res.member)
         _state.update { it.copy(duesMessage = res.duesMessage) }
         registerPush()
+        // Messages meant for some members (officers, say) come once he's signed in.
+        runCatching { api.messages() }.getOrNull()?.filter { it.isLive() }?.let { messages ->
+            _state.update { it.copy(messages = messages) }
+            settleReadMessages()
+            WidgetStore.publish(context, config = null, events = null, messages = messages)
+        }
     }
 
     /** "I just paid my dues": the card is good for the grace period while the payment is recorded. Throws [ApiException]. */
@@ -349,7 +373,8 @@ class AppModel(private val context: Context) {
 
     private fun signOutLocally() {
         store(null, null)
-        _state.update { it.copy(duesMessage = null) }
+        _state.update { state -> state.copy(duesMessage = null, messages = state.messages.filterNot { it.limited }) }
+        WidgetStore.update(context) { it.withoutLimitedMessages() }
     }
 
     private fun store(token: String?, member: MemberProfile?) {

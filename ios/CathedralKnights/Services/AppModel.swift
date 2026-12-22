@@ -187,6 +187,30 @@ final class AppModel {
         if !readMessageIDs.contains(message.id) { readMessageIDs.insert(message.id) }
     }
 
+    /// He opened a message (tapped it, its link, a notification or a widget): it's read, and the server counts the
+    /// open once, with this device's reader code, so officers see how many phones opened it.
+    func opened(_ message: CouncilMessage) {
+        markRead(message)
+        guard !reportedMessageIDs.contains(message.id) else { return }
+        reportedMessageIDs.insert(message.id)
+        let client = api
+        let reader = Self.messageReader
+        Task.detached { try? await client.reportRead(messageID: message.id, reader: reader) }
+    }
+
+    /// The messages whose open was sent to the server, so each is sent once. Forgotten with the message.
+    @ObservationIgnored private var reportedMessageIDs: Set<Int> = Set(UserDefaults.standard.array(forKey: "reportedMessageIDs") as? [Int] ?? []) {
+        didSet { UserDefaults.standard.set(Array(reportedMessageIDs).sorted(), forKey: "reportedMessageIDs") }
+    }
+
+    /// A random code made once on this device for the open counts: not the member number, and not tied to him.
+    private static var messageReader: String {
+        if let id = UserDefaults.standard.string(forKey: "messageReaderID") { return id }
+        let id = UUID().uuidString
+        UserDefaults.standard.set(id, forKey: "messageReaderID")
+        return id
+    }
+
     func markUnread(_ message: CouncilMessage) {
         if readMessageIDs.contains(message.id) { readMessageIDs.remove(message.id) }
     }
@@ -207,6 +231,8 @@ final class AppModel {
         }
         read.formIntersection(messages.map(\.id))
         if read != readMessageIDs { readMessageIDs = read }
+        let reported = reportedMessageIDs.intersection(messages.map(\.id))
+        if reported != reportedMessageIDs { reportedMessageIDs = reported }
     }
 
     func togglePinned(_ event: CalendarEvent) {
@@ -221,6 +247,12 @@ final class AppModel {
         store(token: res.token, member: res.member)
         duesMessage = res.duesMessage
         await PushRegistration.shared.sendTokenIfNeeded(api: api)
+        // Messages meant for some members (officers, say) come once he's signed in.
+        if let msg = try? await api.messages() {
+            messages = msg.filter { $0.isLive() }
+            settleReadMessages()
+            WidgetSync.publish(config: nil, events: nil, messages: msg)
+        }
     }
 
     /// "I just paid my dues": his card is good for the grace period while the Financial Secretary records the payment.
@@ -252,6 +284,7 @@ final class AppModel {
     private func signOutLocally() {
         store(token: nil, member: nil)
         duesMessage = nil
+        messages.removeAll { $0.limited == true }
     }
 
     private func store(token: String?, member: MemberProfile?) {

@@ -47,19 +47,25 @@ struct WidgetMessage: Codable, Hashable, Identifiable, Sendable {
     let postedAt: Date
     /// When officers set it to stop showing. Missing from snapshots saved before 1.6.
     let expiresAt: Date?
+    /// Kept at the top until it expires. Missing from snapshots saved before 1.6.
+    let pinned: Bool?
+    /// Meant for some members only, so only the signed-in app gets it from the server. Missing before 1.6.
+    let limited: Bool?
 
-    init(id: Int, title: String, body: String, author: String? = nil, postedAt: Date, expiresAt: Date? = nil) {
+    init(id: Int, title: String, body: String, author: String? = nil, postedAt: Date, expiresAt: Date? = nil, pinned: Bool? = nil, limited: Bool? = nil) {
         self.id = id
         self.title = title
         self.body = body
         self.author = author
         self.postedAt = postedAt
         self.expiresAt = expiresAt
+        self.pinned = pinned
+        self.limited = limited
     }
 
     init(_ message: CouncilMessage) {
         self.init(id: message.id, title: message.title, body: message.body, author: message.author, postedAt: message.postedAt,
-                  expiresAt: message.expiresAt)
+                  expiresAt: message.expiresAt, pinned: message.pinned, limited: message.limited)
     }
 
     func isLive(at date: Date = .now) -> Bool { expiresAt.map { $0 > date } ?? true }
@@ -118,8 +124,19 @@ struct WidgetSnapshot: Codable, Sendable {
             .prefix(Self.maxEvents))
     }
 
+    /// The messages to show, the pinned one first, then newest first.
     mutating func setMessages(_ messages: [WidgetMessage], at date: Date = .now) {
-        self.messages = Array(messages.filter { $0.isLive(at: date) }.sorted { $0.postedAt > $1.postedAt }.prefix(Self.maxMessages))
+        self.messages = Array(messages.filter { $0.isLive(at: date) }
+            .sorted { ($0.pinned == true ? 1 : 0, $0.postedAt) > ($1.pinned == true ? 1 : 0, $1.postedAt) }
+            .prefix(Self.maxMessages))
+    }
+
+    /// Messages a widget fetched without a session. Those meant for some members never come that way, so the copies
+    /// the signed-in app saved stay until they expire or the app saves the list again, and go once he signs out.
+    mutating func setPublicMessages(_ fetched: [WidgetMessage], at date: Date = .now) {
+        let ids = Set(fetched.map(\.id))
+        let kept = member == nil ? [] : messages.filter { $0.limited == true && !ids.contains($0.id) }
+        setMessages(fetched + kept, at: date)
     }
 
     /// The saved messages still showing at a widget entry's time: one can expire before the next refresh.

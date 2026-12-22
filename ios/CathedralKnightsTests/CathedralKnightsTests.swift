@@ -66,6 +66,33 @@ final class CathedralKnightsTests: XCTestCase {
         XCTAssertEqual(decoded.messages.first?.expiresAt, date("2026-12-19T06:00:00Z"))
     }
 
+    func testPinnedMessagesComeFirstAndWidgetsKeepOnesForSomeMembers() throws {
+        let json = """
+        {"messages":[
+         {"id":3,"title":"Sir Knights","body":"Meet early","link":null,"author":null,"postedAt":"2026-12-10T14:00:00.000Z","expiresAt":null,
+          "pinned":true,"limited":true,"imageUrl":"https://example.test/api/display/pictures/4?v=1",
+          "event":{"title":"Monthly Council Meeting","start":"2026-12-18T01:00:00.000Z"}},
+         {"id":5,"title":"Everyone","body":"Hello","link":null,"author":null,"postedAt":"2026-12-12T14:00:00.000Z","expiresAt":null,"pinned":false,"limited":false,"imageUrl":null,"event":null}]}
+        """
+        let messages = try APIClient.decoder.decode(MessagesResponse.self, from: Data(json.utf8)).messages
+        XCTAssertTrue(messages[0].isPinned)
+        XCTAssertEqual(messages[0].imageUrl?.lastPathComponent, "4")
+        XCTAssertEqual(messages[0].event, MessageEvent(title: "Monthly Council Meeting", start: date("2026-12-18T01:00:00Z")))
+        XCTAssertFalse(messages[1].isPinned)
+
+        let now = date("2026-12-12T15:00:00Z")
+        var snapshot = WidgetSnapshot(councilNumber: "6540")
+        snapshot.member = WidgetMember(name: "Sample Knight", memberNumber: "1000001", degree: 4, councilNumber: "6540", duesPaidThrough: 2026, duesCurrent: true, recurringDues: false)
+        snapshot.setMessages(messages.map(WidgetMessage.init), at: now)
+        XCTAssertEqual(snapshot.messages.map(\.id), [3, 5])
+        // A widget's own fetch has no session, so the message for some members doesn't come, but its copy stays.
+        snapshot.setPublicMessages([WidgetMessage(messages[1])], at: now)
+        XCTAssertEqual(snapshot.messages.map(\.id), [3, 5])
+        snapshot.member = nil
+        snapshot.setPublicMessages([WidgetMessage(messages[1])], at: now)
+        XCTAssertEqual(snapshot.messages.map(\.id), [5])
+    }
+
     func testMessageLinksNameEmailAndPhone() {
         XCTAssertEqual(MessagesView.linkTitle(URL(string: "mailto:gk@example.test")!), "Email")
         XCTAssertEqual(MessagesView.linkTitle(URL(string: "tel:+17015550100")!), "Call")

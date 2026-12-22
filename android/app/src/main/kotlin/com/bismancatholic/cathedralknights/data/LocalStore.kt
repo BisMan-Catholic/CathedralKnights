@@ -30,6 +30,17 @@ class LocalStore(context: Context) {
         get() = prefs.getStringSet("readMessageIds", emptySet()).orEmpty().mapNotNull { it.toIntOrNull() }.toSet()
         set(value) = prefs.edit().putStringSet("readMessageIds", value.map { it.toString() }.toSet()).apply()
 
+    /** The messages whose open was sent to the council's server, so each is sent once. */
+    var reportedMessageIds: Set<Int>
+        get() = prefs.getStringSet("reportedMessageIds", emptySet()).orEmpty().mapNotNull { it.toIntOrNull() }.toSet()
+        set(value) = prefs.edit().putStringSet("reportedMessageIds", value.map { it.toString() }.toSet()).apply()
+
+    /** A random code made once on this phone for the message open counts: not the member number, and not tied to him. */
+    val messageReader: String
+        get() = prefs.getString("messageReaderId", null) ?: java.util.UUID.randomUUID().toString().also {
+            prefs.edit().putString("messageReaderId", it).apply()
+        }
+
     /** The member's card, so it still shows offline. Not secret, but only the member's own details. */
     var member: MemberProfile?
         get() = prefs.getString("member", null)?.let { runCatching { json.decodeFromString<MemberProfile>(it) }.getOrNull() }
