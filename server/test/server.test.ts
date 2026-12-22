@@ -1101,13 +1101,13 @@ describe("API + Wallet", () => {
     // Only a signed-in 4th degree member sees it, pinned at the top, with its picture and event.
     const list = async (token?: string) =>
       (await (await app.request("/api/messages", { headers: token ? { authorization: `Bearer ${token}` } : {} })).json()).messages as
-        { id: number; title: string; pinned: boolean; imageUrl: string | null; event: { title: string; start: string } | null }[];
+        { id: number; title: string; pinned: boolean; limited: boolean; imageUrl: string | null; event: { title: string; start: string } | null }[];
     const third = (await (await verify("1000001", "Sample")).json()).token;
     const fourth = (await (await verify("1000002", "Example")).json()).token;
     expect((await list()).map((m) => m.title)).toEqual(["Everyone"]);
     expect((await list(third)).map((m) => m.title)).toEqual(["Everyone"]);
     const mine = await list(fourth);
-    expect(mine.map((m) => [m.title, m.pinned])).toEqual([["Sir Knights", true], ["Everyone", false]]);
+    expect(mine.map((m) => [m.title, m.pinned, m.limited])).toEqual([["Sir Knights", true, true], ["Everyone", false, false]]);
     expect(mine[0].imageUrl).toContain(`/api/display/pictures/${picture}?v=`);
     expect(mine[0].event).toEqual({ title: "Monthly Council Meeting", start: "2026-12-18T01:00:00.000Z" });
     expect(mine[1].imageUrl).toBeNull();
