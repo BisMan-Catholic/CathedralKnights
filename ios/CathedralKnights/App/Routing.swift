@@ -10,6 +10,7 @@ struct TabContent: View {
         case .calendar: CalendarView()
         case .messages: MessagesView()
         case .card: CardView()
+        case .news: NewsView()
         case .dues: DuesView()
         case .mcgivney: McGivneyView()
         case .resources: ResourcesView()
@@ -47,6 +48,7 @@ extension AppModel {
         case "join": selectedTab = .join
         case "events", "calendar": selectedTab = .calendar
         case "messages": selectedTab = .messages
+        case "news": selectedTab = .news
         default: break
         }
     }

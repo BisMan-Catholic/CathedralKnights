@@ -25,6 +25,9 @@ object Formats {
     /** "Dec 16, 2026" */
     fun mediumDate(instant: Instant): String = pattern("MMM d, yyyy").format(instant)
 
+    /** "December 2026", for the News tab's month headings. */
+    fun monthYear(instant: Instant): String = pattern("MMMM yyyy").format(instant)
+
     /** The council day an instant falls on. */
     fun day(instant: Instant): LocalDate = instant.atZone(CouncilZone).toLocalDate()
 

@@ -7,6 +7,11 @@ import kotlin.test.assertNull
 
 class NavigationTest {
     @Test
+    fun newsHasItsOwnTabAfterTheFirstFour() {
+        assertEquals(listOf(AppTab.HOME, AppTab.CALENDAR, AppTab.MESSAGES, AppTab.CARD, AppTab.NEWS), AppTab.defaultOrder.take(5))
+    }
+
+    @Test
     fun normalizesSavedTabOrder() {
         val order = AppTab.normalized(listOf("DUES", "HOME", "DUES", "GONE"))
         assertEquals(listOf(AppTab.DUES, AppTab.HOME), order.take(2))

@@ -6,7 +6,7 @@ import com.bismancatholic.cathedralknights.core.AppTab
 import com.bismancatholic.cathedralknights.core.MemberProfile
 import com.bismancatholic.cathedralknights.core.ReminderPreferences
 
-/** Small settings kept on the phone: tab order, reminder choices, the last message seen and the cached member card. */
+/** Small settings kept on the phone: tab order, reminder choices, the messages read and the cached member card. */
 class LocalStore(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val json = ApiClient.json
@@ -20,9 +20,15 @@ class LocalStore(context: Context) {
             ?.let { runCatching { json.decodeFromString<ReminderPreferences>(it) }.getOrNull() } ?: ReminderPreferences()
         set(value) = prefs.edit().putString("reminderPreferences", json.encodeToString(ReminderPreferences.serializer(), value)).apply()
 
+    /** The newest message seen, from versions up to 1.5, which counted everything up to it as read. 0 once carried over. */
     var lastSeenMessageId: Int
         get() = prefs.getInt("lastSeenMessageId", 0)
-        set(value) = prefs.edit().putInt("lastSeenMessageId", value).apply()
+        set(value) = prefs.edit().apply { if (value == 0) remove("lastSeenMessageId") else putInt("lastSeenMessageId", value) }.apply()
+
+    /** The council messages he has read on this phone. */
+    var readMessageIds: Set<Int>
+        get() = prefs.getStringSet("readMessageIds", emptySet()).orEmpty().mapNotNull { it.toIntOrNull() }.toSet()
+        set(value) = prefs.edit().putStringSet("readMessageIds", value.map { it.toString() }.toSet()).apply()
 
     /** The member's card, so it still shows offline. Not secret, but only the member's own details. */
     var member: MemberProfile?

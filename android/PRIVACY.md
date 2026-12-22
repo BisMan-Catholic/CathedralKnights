@@ -6,6 +6,8 @@ Cathedral Knights is the app of Knights of Columbus Council 6540, for its member
 
 **Without signing in.** The calendar, news and officers' messages come from the council's and the parish's public websites. The app sends no personal information to see them.
 
+**Messages you've read.** Which officers' messages you've read is kept only on your device, for the dots and the count on the Messages tab, and is never sent to the council's server.
+
 **Signing in.** You sign in with your member number and last name, which the server checks against the council's roster. The roster (name, member number, degree, council and assembly numbers, and when your dues are paid through) comes from the council's own records; the app doesn't collect it. Signing in creates a random session code, kept on your phone encrypted with a key that never leaves it and, with your member number, on the council's server until you sign out. Your card details are kept on your phone so the card shows offline. Nothing is backed up to your Google account; on a new phone you sign in again.
 
 **Google Wallet.** If you tap Add to Google Wallet, the council's server gives your phone a link that adds your cards to Google Wallet. Google then keeps the cards' details (your name, member number, council and assembly numbers and when your dues are paid through) in your Google account, and the council's server sends Google the new details when they change, such as when your dues are recorded. You can remove a card from Google Wallet at any time.

@@ -46,8 +46,12 @@ data class WidgetMessage(
     val body: String,
     val author: String? = null,
     @Serializable(with = InstantSerializer::class) val postedAt: Instant,
+    /** When officers set it to stop showing. Missing from snapshots saved before 1.6. */
+    @Serializable(with = InstantSerializer::class) val expiresAt: Instant? = null,
 ) {
-    constructor(m: CouncilMessage) : this(m.id, m.title, m.body, m.author, m.postedAt)
+    constructor(m: CouncilMessage) : this(m.id, m.title, m.body, m.author, m.postedAt, m.expiresAt)
+
+    fun isLive(at: Instant = Instant.now()): Boolean = expiresAt?.isAfter(at) ?: true
 }
 
 @Serializable
@@ -89,8 +93,11 @@ data class WidgetSnapshot(
         )
     }
 
-    fun withMessages(messages: List<WidgetMessage>): WidgetSnapshot =
-        copy(messages = messages.sortedByDescending { it.postedAt }.take(MAX_MESSAGES))
+    fun withMessages(messages: List<WidgetMessage>, at: Instant = Instant.now()): WidgetSnapshot =
+        copy(messages = messages.filter { it.isLive(at) }.sortedByDescending { it.postedAt }.take(MAX_MESSAGES))
+
+    /** The saved messages still showing: one can expire before the next refresh. */
+    fun liveMessages(at: Instant = Instant.now()): List<WidgetMessage> = messages.filter { it.isLive(at) }
 
     val council: String get() = councilNumber ?: member?.councilNumber ?: "6540"
 }

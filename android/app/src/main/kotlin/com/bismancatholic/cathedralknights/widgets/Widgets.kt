@@ -52,7 +52,7 @@ class CouncilMessageWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val snap = WidgetStore.load(context)
         provideContent {
-            val message = snap.messages.firstOrNull()
+            val message = snap.liveMessages().firstOrNull()
             WidgetFrame(open(context, AppLink.Messages(message?.id))) {
                 Column {
                     WidgetHeader("From the Council")
@@ -113,7 +113,7 @@ class OverviewWidget : GlanceAppWidget() {
             val now = Instant.now()
             val meeting = WidgetSchedule.nextMeeting(snap.events, now)
             val week = WidgetSchedule.week(snap.events, now).filter { it.id != meeting?.id }.take(3)
-            val message = snap.messages.firstOrNull()
+            val message = snap.liveMessages().firstOrNull()
             WidgetFrame(openApp(context)) {
                 Column(modifier = GlanceModifier.fillMaxWidth()) {
                     WidgetHeader("Cathedral Knights · Council ${snap.council}")

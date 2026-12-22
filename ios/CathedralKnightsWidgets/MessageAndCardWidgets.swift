@@ -18,7 +18,7 @@ struct LatestMessageView: View {
     @Environment(\.widgetFamily) private var family
     let entry: CouncilEntry
 
-    private var message: WidgetMessage? { entry.snapshot.messages.first }
+    private var message: WidgetMessage? { entry.snapshot.messages(at: entry.date).first }
 
     var body: some View {
         Group {
@@ -99,7 +99,7 @@ struct LatestMessageView: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 Text("EARLIER").font(.caption.weight(.bold)).foregroundStyle(Theme.gold)
-                let earlier = Array(entry.snapshot.messages.dropFirst())
+                let earlier = Array(entry.snapshot.messages(at: entry.date).dropFirst())
                 if earlier.isEmpty {
                     Text("No earlier messages").font(.subheadline).foregroundStyle(.white.opacity(0.75))
                 } else {

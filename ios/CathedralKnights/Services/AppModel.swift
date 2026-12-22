@@ -6,7 +6,7 @@ import PassKit
 import SwiftUI
 
 enum AppTab: String, CaseIterable, Hashable, Identifiable {
-    case home, calendar, messages, card, dues, mcgivney, resources, join, officers
+    case home, calendar, messages, card, news, dues, mcgivney, resources, join, officers
     /// Arrange Tabs, listed last under More on iPhone. Not a section of its own, so it's never in a saved order.
     case arrange
 
@@ -18,6 +18,7 @@ enum AppTab: String, CaseIterable, Hashable, Identifiable {
         case .calendar: "Calendar"
         case .messages: "Messages"
         case .card: "Card"
+        case .news: "News"
         case .dues: "Dues"
         case .mcgivney: "McGivney"
         case .resources: "Resources"
@@ -33,6 +34,7 @@ enum AppTab: String, CaseIterable, Hashable, Identifiable {
         case .calendar: "calendar"
         case .messages: "bubble.left.and.bubble.right.fill"
         case .card: "person.text.rectangle.fill"
+        case .news: "newspaper.fill"
         case .dues: "creditcard.fill"
         case .mcgivney: "cross.fill"
         case .resources: "books.vertical.fill"
@@ -147,7 +149,10 @@ final class AppModel {
         if let cfg { config = cfg }
         if let ev { events = ev.events }
         if let nw { news = nw }
-        if let msg { messages = msg }
+        if let msg {
+            messages = msg.filter { $0.isLive() }
+            settleReadMessages()
+        }
         lastError = (ev == nil && msg == nil) ? APIError.offline.localizedDescription : nil
         WidgetSync.publish(config: cfg, events: ev?.events, messages: msg)
         if ev != nil { await ReminderScheduler.reschedule(events: events, prefs: reminderPrefs) }
@@ -166,15 +171,42 @@ final class AppModel {
     var nextEvent: CalendarEvent? { upcomingEvents.first }
     var joinableMeeting: CalendarEvent? { events.first { $0.isJoinable() } }
 
-    // MARK: Unread messages
+    // MARK: Read and unread messages
 
-    var lastSeenMessageID = UserDefaults.standard.integer(forKey: "lastSeenMessageID")
-    var unreadMessages: Int { messages.filter { $0.id > lastSeenMessageID }.count }
+    /// The messages he has read on this device. A message is read once he opens it (or a notification or widget opens
+    /// it for him), and he can mark one as read or unread, or every one as read. Kept on the device only.
+    private(set) var readMessageIDs: Set<Int> = Set(UserDefaults.standard.array(forKey: "readMessageIDs") as? [Int] ?? []) {
+        didSet { UserDefaults.standard.set(Array(readMessageIDs).sorted(), forKey: "readMessageIDs") }
+    }
 
-    func markMessagesRead() {
-        guard let newest = messages.map(\.id).max(), newest > lastSeenMessageID else { return }
-        lastSeenMessageID = newest
-        UserDefaults.standard.set(newest, forKey: "lastSeenMessageID")
+    var unreadMessages: Int { messages.filter { !isRead($0) }.count }
+
+    func isRead(_ message: CouncilMessage) -> Bool { readMessageIDs.contains(message.id) }
+
+    func markRead(_ message: CouncilMessage) {
+        if !readMessageIDs.contains(message.id) { readMessageIDs.insert(message.id) }
+    }
+
+    func markUnread(_ message: CouncilMessage) {
+        if readMessageIDs.contains(message.id) { readMessageIDs.remove(message.id) }
+    }
+
+    func markAllMessagesRead() {
+        let all = readMessageIDs.union(messages.map(\.id))
+        if all != readMessageIDs { readMessageIDs = all }
+    }
+
+    /// After a refresh: up to 1.5 the app counted every message up to the newest one he'd seen as read, so those stay
+    /// read, once. Then it forgets messages that are no longer showing, so the list doesn't grow for ever.
+    private func settleReadMessages() {
+        var read = readMessageIDs
+        let legacySeen = UserDefaults.standard.integer(forKey: "lastSeenMessageID")
+        if legacySeen > 0 {
+            read.formUnion(messages.map(\.id).filter { $0 <= legacySeen })
+            UserDefaults.standard.removeObject(forKey: "lastSeenMessageID")
+        }
+        read.formIntersection(messages.map(\.id))
+        if read != readMessageIDs { readMessageIDs = read }
     }
 
     func togglePinned(_ event: CalendarEvent) {

@@ -8,6 +8,7 @@ enum class AppTab(val title: String) {
     CALENDAR("Calendar"),
     MESSAGES("Messages"),
     CARD("Card"),
+    NEWS("News"),
     DUES("Dues"),
     MCGIVNEY("McGivney"),
     RESOURCES("Resources"),

@@ -1,6 +1,9 @@
 package com.bismancatholic.cathedralknights.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,17 +12,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -30,11 +32,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.bismancatholic.cathedralknights.AppModel
@@ -42,51 +47,75 @@ import com.bismancatholic.cathedralknights.AppState
 import com.bismancatholic.cathedralknights.core.Formats
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Officers' messages to the council, newest first. A dot marks the ones he hasn't read on this phone: opening a message
+ * reads it, and a long press marks one read or unread. News from the website has its own tab.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun MessagesScreen(state: AppState, model: AppModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var showNews by rememberSaveable { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(setOf<Int>()) }
+    var menuFor by remember { mutableStateOf<Int?>(null) }
     val list = rememberLazyListState()
 
-    LaunchedEffect(state.messages) { model.markMessagesRead() }
-    LaunchedEffect(state.focusedMessageId) {
+    LaunchedEffect(state.focusedMessageId, state.messages) {
         val id = state.focusedMessageId ?: return@LaunchedEffect
-        showNews = false
-        expanded = expanded + id
         val index = state.messages.indexOfFirst { it.id == id }
-        if (index >= 0) list.animateScrollToItem(index)
+        if (index < 0) return@LaunchedEffect
+        model.markRead(state.messages[index])
+        expanded = expanded + id
+        list.animateScrollToItem(index)
         model.clearFocusedMessage()
     }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Messages") }) }) { padding ->
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Messages") },
+                actions = {
+                    if (state.unreadMessages > 0) TextButton(onClick = { model.markAllMessagesRead() }) { Text("Mark All as Read") }
+                },
+            )
+        },
+    ) { padding ->
         PullToRefreshBox(
             isRefreshing = state.isRefreshing,
             onRefresh = { scope.launch { model.refreshAll() } },
             modifier = Modifier.padding(padding).fillMaxSize(),
         ) {
-            Column {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    listOf("Council", "News").forEachIndexed { i, label ->
-                        SegmentedButton(
-                            selected = showNews == (i == 1),
-                            onClick = { showNews = i == 1 },
-                            shape = SegmentedButtonDefaults.itemShape(i, 2),
-                        ) { Text(label) }
-                    }
+            LazyColumn(state = list, contentPadding = PaddingValues(16.dp), modifier = Modifier.fillMaxSize()) {
+                if (state.messages.isEmpty()) {
+                    item { Empty("No messages yet", "Announcements from the Grand Knight and officers show up here.") }
                 }
-                LazyColumn(state = list, contentPadding = PaddingValues(16.dp), modifier = Modifier.fillMaxSize()) {
-                    if (!showNews) {
-                        if (state.messages.isEmpty()) {
-                            item { Empty("No messages yet", "Announcements from the Grand Knight and officers show up here.") }
-                        }
-                        items(state.messages, key = { it.id }) { m ->
-                            val open = m.id in expanded
-                            Column(
-                                Modifier.fillMaxWidth().clickable { expanded = if (open) expanded - m.id else expanded + m.id }.padding(vertical = 10.dp)
-                            ) {
+                items(state.messages, key = { it.id }) { m ->
+                    val open = m.id in expanded
+                    val read = state.isRead(m)
+                    Box {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .combinedClickable(
+                                    onClick = {
+                                        expanded = if (open) expanded - m.id else expanded + m.id
+                                        model.markRead(m)
+                                    },
+                                    onLongClick = { menuFor = m.id },
+                                    onLongClickLabel = if (read) "Mark as unread" else "Mark as read",
+                                )
+                                .semantics { if (!read) stateDescription = "Unread" }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Box(
+                                Modifier
+                                    .padding(top = 6.dp, end = 8.dp)
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(if (read) Color.Transparent else MaterialTheme.colorScheme.primary)
+                            )
+                            Column(Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.Top) {
                                     Text(m.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                     Text(Formats.relative(m.postedAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -95,28 +124,26 @@ fun MessagesScreen(state: AppState, model: AppModel) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     m.author?.let { Text("— $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                                     Spacer(Modifier.weight(1f))
-                                    m.link?.let { link -> TextButton(onClick = { context.openInApp(link) }) { Text("Open link") } }
+                                    m.link?.let { link ->
+                                        TextButton(onClick = {
+                                            model.markRead(m)
+                                            context.openInApp(link)
+                                        }) { Text("Open link") }
+                                    }
                                 }
                             }
-                            HorizontalDivider()
                         }
-                    } else {
-                        if (state.news.isEmpty()) {
-                            item { Empty("No news", "News from cathedralknights.church shows up here.") }
-                        }
-                        items(state.news, key = { it.id }) { item ->
-                            Row(Modifier.fillMaxWidth().clickable { context.openInApp(item.link) }.padding(vertical = 10.dp)) {
-                                RemoteImage(item.imageUrl, Modifier.size(72.dp))
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                    Text(item.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-                                    Text(Formats.mediumDate(item.published), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                            HorizontalDivider()
+                        DropdownMenu(expanded = menuFor == m.id, onDismissRequest = { menuFor = null }) {
+                            DropdownMenuItem(
+                                text = { Text(if (read) "Mark as Unread" else "Mark as Read") },
+                                onClick = {
+                                    if (read) model.markUnread(m) else model.markRead(m)
+                                    menuFor = null
+                                },
+                            )
                         }
                     }
+                    HorizontalDivider()
                 }
             }
         }
