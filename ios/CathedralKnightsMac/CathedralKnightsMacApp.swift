@@ -58,9 +58,13 @@ struct CathedralKnightsMacApp: App {
     }
 }
 
-/// A sidebar with every section the member sees (Officers only for officers), and the section on the right.
+/// A sidebar with every section the member sees (Officers only for officers), in his order, and the section on the
+/// right. Dragging a section in the sidebar moves it, like Arrange Tabs on iPhone and iPad, and the order is kept.
 struct MacRootView: View {
     @Environment(AppModel.self) private var model
+
+    /// The standard order of the sections he can see.
+    private var defaults: [AppTab] { AppTab.defaultOrder.filter { model.visibleTabs.contains($0) } }
 
     var body: some View {
         NavigationSplitView {
@@ -69,6 +73,16 @@ struct MacRootView: View {
                     Label(tab.title, systemImage: tab.symbol)
                         .badge(tab == .messages ? model.unreadMessages : 0)
                         .tag(tab)
+                        .contextMenu {
+                            Button("Reset Sidebar Order") { withAnimation { model.tabOrder = AppTab.defaultOrder } }
+                                .disabled(model.visibleTabs == defaults)
+                        }
+                }
+                .onMove { from, to in
+                    var order = model.visibleTabs
+                    order.move(fromOffsets: from, toOffset: to)
+                    // Sections he can't see (Officers, when he isn't one) keep their place at the end.
+                    model.tabOrder = AppTab.normalized(order)
                 }
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 210)
