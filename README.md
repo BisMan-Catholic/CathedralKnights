@@ -113,7 +113,7 @@ The Android app lives in [`android/`](android/), with its own [README](android/R
 | `/join` | Tap to Join target for NFC tags / QR codes; opens the App Clip on iPhone, a web form elsewhere |
 | `/v/<serial>` | Page an officer sees when scanning the QR code on a card ("In good standing") |
 | `/.well-known/assetlinks.json` | Lets the Android app open `/card`, `/messages`, `/events` and `/dues` links itself |
-| `/admin` | Officer dashboard: **Overview** (roster, dues and who owes them, highest balance first, Wallet, app and Tap to Join counts, and Tap to Join requests; with **Arrange**, each officer moves, widens or hides their own Overview's cards), **Roster** (add and edit members, record dues, the waiting list, change history, import and backups), **Messages** (post messages with push now, or schedule them with an *Active from* time and an *Expires* time, and edit them), **Slides** (what the Apple TV display shows, with a preview), and officer accounts (see [Officer accounts](#officer-accounts)) |
+| `/admin` | Officer dashboard: **Overview** (roster, dues and who owes them, highest balance first, Wallet, app and Tap to Join counts, and Tap to Join requests; with **Arrange**, each officer moves, widens or hides their own Overview's cards), **Roster** (add and edit members, record dues, the waiting list, change history, import and backups), **Messages** (post messages with push now, or schedule them with an *Active from* time and an *Expires* time, and edit them; send one to some members with the Roster's groups, degree, type and class, pin one to the top, add a picture from the Slides tab's library, send a reminder before the event it's about, and see how many phones opened each), **Slides** (what the Apple TV display shows, with a preview), and officer accounts (see [Officer accounts](#officer-accounts)) |
 | `/admin/roster/sync` | Old Sync roster from the Membership repo; turns itself off once officers edit the roster on the dashboard |
 
 ### Apple TV display
@@ -370,7 +370,7 @@ to the `/membership-card` page, whose paper-card form is currently closed.
   (Google Meet, Zoom, Teams) are found in event descriptions and become **Tap to Join** from 15 minutes before
   the meeting until it ends.
 - Weekly men's groups are off by default for reminders. Members can switch them on.
-- Messages posted in `/admin` reach every phone with the app. eCatholic's own "Stay Connected" email/text
+- Messages posted in `/admin` reach every phone with the app, unless the officer picks who it's for: then only members signed in to the app who match see it and get its notification and reminder. eCatholic's own "Stay Connected" email/text
   groups are separate and still work.
 
 ## License

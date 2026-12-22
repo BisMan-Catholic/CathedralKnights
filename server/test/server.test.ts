@@ -11,7 +11,8 @@ import { openSqlite as openDb } from "../src/platform/node-sqlite.js";
 import { setGraceDays } from "../src/roster.js";
 import { assemblyOfficerTitles, parseRoster, syncRoster, cardValidUntil, currentDuesYear, duesCurrent, getMember, memberToRow, officerTitles, withDuesRules } from "../src/roster.js";
 import { keepCardsPaidAhead } from "../src/cards.js";
-import { messageLink, sendDueNotifications } from "../src/messages.js";
+import { deviceAudience, eventWhen, messageLink, sendDueNotifications, sendDueReminders } from "../src/messages.js";
+import { addLibraryPicture } from "../src/display-uploads.js";
 import { runBackup, type BackupStore } from "../src/backup.js";
 import { expandCalendar, mergeCalendars } from "../src/feeds/calendar.js";
 import { newsForYear, newsStreamUrl, parseNews, parseNewsStream, refreshNewsIfDue } from "../src/feeds/news.js";
@@ -1074,6 +1075,85 @@ describe("API + Wallet", () => {
       { token: fcmToken, platform: "android", member_number: "1000001" },
       { token: "ab".repeat(32), platform: "ios", member_number: null },
     ]);
+  });
+
+  it("sends a message to some members, pins it, counts who opened it, reminds them of its event and shows its picture", async () => {
+    const { cookie } = await officer();
+    const post = (body: string, path = "/admin/messages") =>
+      app.request(path, { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body });
+    const picture = await addLibraryPicture(db, "Fish fry", "image/png", new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+    // The council meeting on the test calendar: Dec 17, 2026 at 7:00 PM in Chicago.
+    const meeting = Date.parse("2026-12-18T01:00:00Z") / 1000;
+
+    const form = await (await app.request("/admin/messages", { headers: { cookie } })).text();
+    expect(form).toContain(`<option value="${meeting}|Monthly Council Meeting">`);
+    expect(form).toContain('name="audience_group"');
+    expect(form).toContain(`<option value="${picture}">Fish fry</option>`);
+
+    const event = encodeURIComponent(`${meeting}|Monthly Council Meeting`);
+    expect(decodeURIComponent((await post(`title=Sir+Knights&body=Meet+early&audience_degree=4&pinned=1&picture_id=${picture}&reminder_event=${event}&reminder_offset=86400`)).headers.get("location")!))
+      .toContain("Message posted");
+    await post("title=Everyone&body=Hello");
+    expect(decodeURIComponent((await post("title=Bad&body=Event&reminder_event=12345|Nope&reminder_offset=86400")).headers.get("location")!)).toContain("Pick the event");
+    const sk = (await db.get<{ id: number }>("SELECT id FROM messages WHERE title = 'Sir Knights'"))!.id;
+    const everyone = (await db.get<{ id: number }>("SELECT id FROM messages WHERE title = 'Everyone'"))!.id;
+
+    // Only a signed-in 4th degree member sees it, pinned at the top, with its picture and event.
+    const list = async (token?: string) =>
+      (await (await app.request("/api/messages", { headers: token ? { authorization: `Bearer ${token}` } : {} })).json()).messages as
+        { id: number; title: string; pinned: boolean; imageUrl: string | null; event: { title: string; start: string } | null }[];
+    const third = (await (await verify("1000001", "Sample")).json()).token;
+    const fourth = (await (await verify("1000002", "Example")).json()).token;
+    expect((await list()).map((m) => m.title)).toEqual(["Everyone"]);
+    expect((await list(third)).map((m) => m.title)).toEqual(["Everyone"]);
+    const mine = await list(fourth);
+    expect(mine.map((m) => [m.title, m.pinned])).toEqual([["Sir Knights", true], ["Everyone", false]]);
+    expect(mine[0].imageUrl).toContain(`/api/display/pictures/${picture}?v=`);
+    expect(mine[0].event).toEqual({ title: "Monthly Council Meeting", start: "2026-12-18T01:00:00.000Z" });
+    expect(mine[1].imageUrl).toBeNull();
+
+    // Its notifications go only to the phones of matching members who are signed in.
+    for (const [token, member] of [["a".repeat(64), "1000002"], ["b".repeat(64), "1000001"], ["c".repeat(64), null]] as const) {
+      await db.run("INSERT INTO app_devices (token, member_number, platform, updated_at) VALUES (?, ?, 'ios', 0)", token, member);
+    }
+    const devices = deviceAudience("degree=4")!;
+    expect((await db.all(`SELECT token FROM app_devices WHERE ${devices.sql}`, ...devices.args)).map((r) => r.token)).toEqual(["a".repeat(64)]);
+    expect(deviceAudience(null)).toBeUndefined();
+
+    // Opening it counts each phone once, without saying whose.
+    const read = (id: number, reader: string) =>
+      app.request(`/api/messages/${id}/read`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ reader }) });
+    const phone = "3f2a9c0e-5b1d-4e8a-9c7b-1a2b3c4d5e6f";
+    expect((await read(sk, phone)).status).toBe(204);
+    expect((await read(sk, phone)).status).toBe(204);
+    expect((await read(sk, "another-phone-0001")).status).toBe(204);
+    expect((await read(everyone, phone)).status).toBe(204);
+    expect((await read(sk, "1000002")).status).toBe(400);
+    expect((await read(999, phone)).status).toBe(404);
+    expect(JSON.stringify(await db.all("SELECT * FROM message_reads"))).not.toContain(phone);
+    const page = await (await app.request("/admin/messages", { headers: { cookie } })).text();
+    expect(page).toContain("Opened on 2 phones");
+    expect(page).toContain("Opened on 1 phone<");
+    expect(page).toContain(">4th degree</span>");
+    expect(page).toContain(">Pinned</span>");
+    expect(page).toContain("Reminder Dec 16, 2026, 7:00");
+
+    // Pinning another unpins the first.
+    await post("title=Everyone&body=Hello&pinned=1", `/admin/messages/${everyone}`);
+    expect((await list(fourth)).map((m) => [m.title, m.pinned])).toEqual([["Everyone", true], ["Sir Knights", false]]);
+
+    // The reminder goes out a day before the meeting, once.
+    const dayBefore = meeting - 86400;
+    expect(await sendDueReminders(db, noPush, undefined, "America/Chicago", dayBefore - 60)).toEqual({ messages: 0, sent: 0 });
+    expect(await sendDueReminders(db, noPush, undefined, "America/Chicago", dayBefore + 60)).toEqual({ messages: 1, sent: 0 });
+    expect(await sendDueReminders(db, noPush, undefined, "America/Chicago", dayBefore + 360)).toEqual({ messages: 0, sent: 0 });
+    expect(eventWhen(meeting, dayBefore, "America/Chicago")).toBe("tomorrow at 7:00 PM");
+    expect(eventWhen(meeting, meeting - 3600, "America/Chicago")).toBe("today at 7:00 PM");
+    expect(eventWhen(meeting, meeting - 3 * 86400, "America/Chicago")).toBe("Thursday, Dec 17 at 7:00 PM");
+
+    // Deleting a message forgets who opened it.
+    await post("", `/admin/messages/${sk}/delete`);
+    expect(await db.all("SELECT * FROM message_reads WHERE message_id = ?", sk)).toEqual([]);
   });
 
   it("sends council messages to Android phones through Firebase and forgets dead tokens", async () => {

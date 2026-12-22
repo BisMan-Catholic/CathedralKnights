@@ -1,5 +1,5 @@
 import { config } from "../config.js";
-import type { DB } from "../db.js";
+import type { DB, SqlArg } from "../db.js";
 
 export interface PushResult {
   token: string;
@@ -77,13 +77,23 @@ export interface AppAlert {
   data?: Record<string, unknown>;
 }
 
+/**
+ * Narrows a council message's notification to some members (its audience): a condition on app_devices.member_number.
+ * Devices nobody is signed in on then get none, since nobody can tell whose they are.
+ */
+export interface DeviceAudience {
+  sql: string;
+  args: SqlArg[];
+}
+
 /** Guests (Knights of other councils) get no council message notifications. Devices nobody signed in on still do. */
 export const NOT_A_GUEST = "(member_number IS NULL OR member_number NOT IN (SELECT member_number FROM members WHERE guest = 1))";
 
 /** Sends an alert to every registered iPhone and iPad, guests' aside; removes tokens Apple reports as dead. Android: push/fcm.ts. */
-export async function pushToApp(db: DB, transport: ApnsTransport, alert: AppAlert): Promise<{ sent: number; failed: number }> {
+export async function pushToApp(db: DB, transport: ApnsTransport, alert: AppAlert, audience?: DeviceAudience): Promise<{ sent: number; failed: number }> {
   if (!appPushConfigured()) return { sent: 0, failed: 0 };
-  const rows = await db.all<{ token: string; environment: string }>(`SELECT token, environment FROM app_devices WHERE platform = 'ios' AND ${NOT_A_GUEST}`);
+  const rows = await db.all<{ token: string; environment: string }>(
+    `SELECT token, environment FROM app_devices WHERE platform = 'ios' AND ${NOT_A_GUEST}${audience ? ` AND ${audience.sql}` : ""}`, ...(audience?.args ?? []));
   const body = JSON.stringify({
     aps: { alert: { title: alert.title, body: alert.body }, sound: "default", "thread-id": "council-messages" },
     ...alert.data,

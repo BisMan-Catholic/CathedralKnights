@@ -6,8 +6,12 @@ import type { BackupStore } from "../backup.js";
 import { refreshCards } from "../cards.js";
 import { androidPushConfigured, type FetchFn } from "../push/fcm.js";
 import {
-  createMessage, dashboardMessages, getMessage, localDateTimeValue, messageState, readMessageForm, sendDueNotifications, updateMessage, type CouncilMessage,
+  AUDIENCE_GROUPS, REMINDER_OFFSETS, audienceLabel, createMessage, dashboardMessages, deleteMessage, getMessage, localDateTimeValue, messageState,
+  parseAudience, readCounts, readMessageForm, sendDueNotifications, sendDueReminders, updateMessage, type CouncilMessage,
 } from "../messages.js";
+import { expandCalendar } from "../feeds/calendar.js";
+import { libraryUrl, listLibrary, type LibraryPicture } from "../display-uploads.js";
+import { queryRosterOptions } from "../roster-query.js";
 import { parseRoster, rosterManagedInDashboard, syncRoster } from "../roster.js";
 import { bars, dashboardStats } from "../stats.js";
 import { safeEq } from "../officers.js";
@@ -132,23 +136,91 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | 
   // Council messages: post now or schedule one with an active time, give it an expiry time, edit it before (or after)
   // it goes out. A scheduled message's notification goes out when it starts showing (src/messages.ts).
   const pushNote = () => (appPushConfigured() || androidPushConfigured() ? "" : " <span class='bad'>(push not configured)</span>");
-  const messageForm = (action: string, m: Partial<CouncilMessage> & { author?: string | null }, button: string) => {
+
+  /** What the form offers: the Roster's types and classes, the Slides library's pictures and the next two months' events. */
+  interface FormOptions {
+    types: string[];
+    classes: string[];
+    pictures: LibraryPicture[];
+    events: { title: string; start: number }[];
+    eventsFailed: boolean;
+  }
+  const formOptions = async (): Promise<FormOptions> => {
+    const from = new Date();
+    const to = new Date(Date.now() + 62 * 86_400_000);
+    const [roster, pictures, events] = await Promise.all([
+      queryRosterOptions(db),
+      listLibrary(db),
+      fetchText(config.feeds.calendar)
+        .then((ics) => expandCalendar(ics, { from, to, defaultTimeZone: config.council.timeZone }).filter((e) => !e.allDay))
+        .catch((e) => {
+          console.error("calendar feed failed", e);
+          return undefined;
+        }),
+    ]);
+    return {
+      types: roster.types.filter(Boolean),
+      classes: roster.classes.filter(Boolean),
+      pictures,
+      events: (events ?? []).map((e) => ({ title: e.title, start: Math.floor(Date.parse(e.start) / 1000) })).slice(0, 80),
+      eventsFailed: !events,
+    };
+  };
+
+  const select = (id: string, name: string, options: [string, string][], value: string) =>
+    `<select id="${id}" name="${name}">${options.map(([v, l]) => `<option value="${esc(v)}"${v === value ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+
+  const messageForm = (action: string, m: Partial<CouncilMessage> & { author?: string | null }, button: string, o: FormOptions) => {
     const tz = config.council.timeZone;
     const sent = m.pushed && m.notify;
+    const a = parseAudience(m.audience ?? null);
+    const withCurrent = (list: string[], current: string) => (current && !list.includes(current) ? [...list, current] : list);
+    // The message's own event stays in the list after it leaves the calendar's next two months, so saving keeps it.
+    const events = m.eventTitle && m.eventStart != null && !o.events.some((e) => e.start === m.eventStart && e.title === m.eventTitle)
+      ? [{ title: m.eventTitle, start: m.eventStart }, ...o.events]
+      : o.events;
+    const eventValue = m.eventTitle && m.eventStart != null ? `${m.eventStart}|${m.eventTitle}` : "";
+    const offset = m.eventStart != null && m.reminderAt != null ? m.eventStart - m.reminderAt : 86400;
+    const nearestOffset = REMINDER_OFFSETS.reduce((best, [s]) => (Math.abs(s - offset) < Math.abs(best - offset) ? s : best), 86400);
     return `<form method="post" action="${action}">
           <label for="t">Title</label><input id="t" name="title" required maxlength="80" value="${esc(m.title ?? "")}">
           <label for="b">Message</label><textarea id="b" name="body" rows="4" required maxlength="2000">${esc(m.body ?? "")}</textarea>
           <label for="l">Link (optional)</label><input id="l" name="link" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="${esc(config.council.website)}/…" value="${esc(m.link ?? "")}">
           <p class="muted" style="margin-top:4px">A web page, an email address as <code>mailto:name@example.org</code>, which opens the email app, or a phone number as <code>tel:+17015550100</code>, which starts a call.</p>
           <label for="a">From</label><input id="a" name="author" placeholder="Grand Knight" value="${esc(m.author ?? "")}">
+          <label for="pic">Picture (optional)</label>${select("pic", "picture_id", [["", "No picture"], ...o.pictures.map((p): [string, string] => [String(p.id), p.title])], m.pictureId ? String(m.pictureId) : "")}
+          <p class="muted" style="margin-top:4px">From the Pictures library on the Slides tab.${m.pictureId && !o.pictures.some((p) => p.id === m.pictureId) ? " Its picture was deleted from the library." : ""}</p>
+
+          <fieldset class="offices"><legend>Who it's for</legend>
+            <div class="row">
+              <div><label for="ag">Group</label>${select("ag", "audience_group", [["", "Everyone"], ...AUDIENCE_GROUPS], a.group)}</div>
+              <div><label for="ad">Degree</label>${select("ad", "audience_degree", [["", "Any"], ["1", "1st degree"], ["2", "2nd degree"], ["3", "3rd degree"], ["4", "4th degree"]], a.degree)}</div>
+            </div>
+            <div class="row">
+              <div><label for="aty">Type</label>${select("aty", "audience_type", [["", "Any"], ...withCurrent(o.types, a.type).map((t): [string, string] => [t, t])], a.type)}</div>
+              <div><label for="acl">Class</label>${select("acl", "audience_class", [["", "Any"], ...withCurrent(o.classes, a.class).map((t): [string, string] => [t, t])], a.class)}</div>
+            </div>
+            <p class="muted">Everyone with Any shows it to everyone with the app. Pick anything else and only members signed in to the app who match see it and get its notifications.</p>
+          </fieldset>
+
           <div class="row">
             <div><label for="act">Active from (optional)</label><input id="act" name="active_at" type="datetime-local" value="${esc(m.activeAt && m.activeAt > (m.createdAt ?? 0) ? localDateTimeValue(m.activeAt, tz) : "")}"></div>
             <div><label for="exp">Expires (optional)</label><input id="exp" name="expires_at" type="datetime-local" value="${esc(localDateTimeValue(m.expiresAt ?? null, tz))}"></div>
           </div>
           <p class="muted">Leave Active from blank to post it now, or pick a later time to schedule it: members see it from then, with its notification. Leave Expires blank to keep it until it's deleted. Times are the council's (${esc(tz)}).</p>
+          <label class="check" style="margin-top:12px"><input type="checkbox" name="pinned" value="1"${m.pinned ? " checked" : ""}> Pin to the top of Messages until it expires (unpins any other)</label>
+
+          <fieldset class="offices"><legend>Reminder (optional)</legend>
+            <div class="row">
+              <div><label for="re">Event</label>${select("re", "reminder_event", [["", "No reminder"], ...events.map((e): [string, string] => [`${e.start}|${e.title}`, `${e.title}, ${when(e.start)}`])], eventValue)}</div>
+              <div><label for="ro">Send it</label>${select("ro", "reminder_offset", REMINDER_OFFSETS.map(([v, l]): [string, string] => [String(v), l]), String(nearestOffset))}</div>
+            </div>
+            <p class="muted">A second notification to the same members before the event this message is about.${o.eventsFailed ? " <span class='bad'>The calendar couldn't be read just now, so only this message's own event is listed.</span>" : ""}${m.reminderPushed && m.reminderAt != null ? " The reminder went out. Saving doesn't send it again unless you pick another event." : ""}</p>
+          </fieldset>
+
           ${sent
             ? `<p class="muted">The notification went out. Saving doesn't send it again.</p><input type="hidden" name="push" value="1">`
-            : `<label><input type="checkbox" name="push" value="1"${m.notify ?? true ? " checked" : ""} style="width:auto"> Send a notification to everyone's phone when it starts showing${pushNote()}</label>`}
+            : `<label class="check" style="margin-top:12px"><input type="checkbox" name="push" value="1"${m.notify ?? true ? " checked" : ""}> Send a notification when it starts showing${pushNote()}</label>`}
           <button type="submit">${button}</button>
         </form>`;
   };
@@ -156,12 +228,27 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | 
     const tz = { scheduled: `Scheduled for ${when(m.activeAt)}`, live: "", expired: `Expired ${when(m.expiresAt)}` }[messageState(m)];
     return tz ? `<span class="badge${messageState(m) === "expired" ? " warn" : ""}">${esc(tz)}</span>` : "";
   };
+  const optionBadges = (m: CouncilMessage) =>
+    [
+      m.pinned && messageState(m) !== "expired" ? `<span class="badge">Pinned</span>` : "",
+      m.audience ? `<span class="badge">${esc(audienceLabel(m.audience))}</span>` : "",
+      m.reminderAt != null && m.eventTitle
+        ? `<span class="badge">${esc(m.reminderPushed ? `Reminder sent` : `Reminder ${when(m.reminderAt)}`)}</span>`
+        : "",
+    ].join("");
+  const pushAll = async () => {
+    const first = await sendDueNotifications(db, apns, googleFetch);
+    const reminders = await sendDueReminders(db, apns, googleFetch, config.council.timeZone);
+    return { messages: first.messages + reminders.messages, sent: first.sent + reminders.sent };
+  };
 
   admin.get("/messages", async (c) => {
-    // Opening the tab also sends any scheduled notification the cron hasn't reached yet.
-    await sendDueNotifications(db, apns, googleFetch).catch((e) => console.error("scheduled messages failed", e));
+    // Opening the tab also sends any scheduled notification or reminder the cron hasn't reached yet.
+    await pushAll().catch((e) => console.error("scheduled messages failed", e));
     const msgs = await dashboardMessages(db);
     const readOnly = c.get("officer").readOnly;
+    const [opened, options, pictures] = await Promise.all([readCounts(db, msgs.map((m) => m.id)), readOnly ? undefined : formOptions(), listLibrary(db)]);
+    const pictureUrl = new Map(pictures.map((p) => [p.id, libraryUrl(config.publicUrl, p)]));
     return c.html(
       officerPage(
         c.get("officer"),
@@ -169,11 +256,12 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | 
         "Messages",
         `${flash(c)}
         ${readOnly ? "" : `<div class="card"><h2>Send a council message</h2>
-        ${messageForm("/admin/messages", { author: c.get("officer").name }, "Post message")}</div>`}
+        ${messageForm("/admin/messages", { author: c.get("officer").name }, "Post message", options!)}</div>`}
 
         <div class="card"><h2>Recent messages</h2><table>${msgs
           .map((m) => `<tr><td>${esc(when(m.activeAt))}${m.expiresAt != null && messageState(m) !== "expired" ? `<br><span class="muted">until ${esc(when(m.expiresAt))}</span>` : ""}</td>
-          <td><strong>${esc(m.title)}</strong>${stateBadge(m)}<br><span class="muted">${esc(m.body.slice(0, 140))}</span></td>
+          <td>${m.pictureId && pictureUrl.has(m.pictureId) ? `<img src="${esc(pictureUrl.get(m.pictureId)!)}" alt="" loading="lazy" style="float:right;width:64px;height:48px;object-fit:cover;border-radius:6px;margin-left:8px">` : ""}<strong>${esc(m.title)}</strong>${stateBadge(m)}${optionBadges(m)}<br><span class="muted">${esc(m.body.slice(0, 140))}</span>
+          ${messageState(m) === "scheduled" ? "" : `<br><span class="muted">Opened on ${opened.get(m.id) ?? 0} phone${opened.get(m.id) === 1 ? "" : "s"}</span>`}</td>
           <td style="white-space:nowrap">${readOnly ? "" : `<a class="btn secondary" style="margin:0 6px 0 0;padding:6px 10px" href="/admin/messages/${m.id}/edit">Edit</a>`}<form method="post" action="/admin/messages/${m.id}/delete" style="display:inline"><button class="btn secondary" style="margin:0;padding:6px 10px">Delete</button></form></td></tr>`)
           .join("") || "<tr><td>None yet.</td></tr>"}</table></div>`,
       ),
@@ -184,6 +272,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | 
     const fields = readMessageForm(await c.req.parseBody(), config.council.timeZone);
     if ("error" in fields) return c.redirect(`/admin/messages?ok=${encodeURIComponent(fields.error)}`);
     await createMessage(db, fields);
+    await sendDueReminders(db, apns, googleFetch, config.council.timeZone).catch((e) => console.error("reminders failed", e));
     let note = fields.activeAt != null && fields.activeAt > now() ? `Message scheduled for ${when(fields.activeAt)}.` : "Message posted.";
     if (fields.notify && !(fields.activeAt != null && fields.activeAt > now())) {
       const out = await sendDueNotifications(db, apns, googleFetch);
@@ -202,7 +291,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | 
         "messages",
         "Messages",
         `${flash(c)}<div class="card"><h2>Edit message ${stateBadge(m)}</h2>
-        ${messageForm(`/admin/messages/${m.id}`, m, "Save message")}
+        ${messageForm(`/admin/messages/${m.id}`, m, "Save message", await formOptions())}
         <p><a href="/admin/messages">Back to messages</a></p></div>`,
       ),
     );
@@ -213,12 +302,12 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | 
     const fields = readMessageForm(await c.req.parseBody(), config.council.timeZone);
     if ("error" in fields) return c.redirect(`/admin/messages/${id}/edit?ok=${encodeURIComponent(fields.error)}`);
     if (!(await updateMessage(db, id, fields))) return c.redirect("/admin/messages?ok=That+message+was+deleted");
-    const out = await sendDueNotifications(db, apns, googleFetch);
+    const out = await pushAll();
     return c.redirect(`/admin/messages?ok=${encodeURIComponent(`Message saved.${out.messages ? ` Notified ${out.sent} phone(s).` : ""}`)}`);
   });
 
   admin.post("/messages/:id/delete", async (c) => {
-    await db.run("DELETE FROM messages WHERE id = ?", Number(c.req.param("id")));
+    await deleteMessage(db, Number(c.req.param("id")));
     return c.redirect("/admin/messages?ok=Message+deleted");
   });
 
