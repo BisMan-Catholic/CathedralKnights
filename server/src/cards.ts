@@ -24,8 +24,8 @@ export async function refreshCards(db: DB, apns: ApnsTransport, googleFetch: Fet
 }
 
 /**
- * The nightly dues check: moves Honorary Life and recurring-dues members to next year's paid-through once a new year
- * starts (see applyDuesRules) and refreshes their cards, whose expiration date moves out with it.
+ * The nightly dues check: moves Honorary Life members to next year's paid-through once a new year starts (see
+ * applyDuesRules) and refreshes their cards, whose expiration date moves out with it.
  */
 export async function keepCardsPaidAhead(db: DB, apns: ApnsTransport, googleFetch?: FetchFn) {
   // The grace period on the Settings tab goes into each card's expiration date.
