@@ -471,6 +471,8 @@ export function messageJson(m: CouncilMessage, pictureUrl: string | null = null)
     postedAt: new Date(m.activeAt * 1000).toISOString(),
     expiresAt: m.expiresAt == null ? null : new Date(m.expiresAt * 1000).toISOString(),
     pinned: m.pinned,
+    /** Meant for some members only. The widgets and Apple Watch, which fetch without a session, keep their copy of it. */
+    limited: m.audience != null,
     imageUrl: pictureUrl,
     event: m.eventTitle && m.eventStart != null ? { title: m.eventTitle, start: new Date(m.eventStart * 1000).toISOString() } : null,
   };
