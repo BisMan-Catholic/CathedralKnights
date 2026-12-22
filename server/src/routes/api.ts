@@ -174,7 +174,8 @@ export function apiRoutes({ db, apns, fetchText, googleFetch }: Deps) {
         c.header("cache-control", "public, max-age=60");
         return c.json({ items: last });
       }
-      return c.json({ error: "news_unavailable" }, 502);
+      // Why the website couldn't be read (a status code or a timeout, about public pages only), so it can be fixed.
+      return c.json({ error: "news_unavailable", reason: String(e).slice(0, 300) }, 502);
     }
   });
 

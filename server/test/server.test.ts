@@ -641,7 +641,9 @@ describe("API + Wallet", () => {
     expect(res.status).toBe(200);
     expect((await res.json()).items).toEqual(first.items);
     const empty = createApp(openDb(":memory:"), { fetchText: async () => Promise.reject(new Error("website down")) });
-    expect((await empty.request("/api/news")).status).toBe(502);
+    const failed = await empty.request("/api/news");
+    expect(failed.status).toBe(502);
+    expect(await failed.json()).toEqual({ error: "news_unavailable", reason: "Error: website down" });
   });
 
   it("schedules council messages, shows them only from their active time to their expiry, and edits them", async () => {
