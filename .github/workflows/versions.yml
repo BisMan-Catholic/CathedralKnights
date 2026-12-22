@@ -1,3 +1,4 @@
+# Repo-specific: CathedralKnights ships its iOS and Android apps in one release, so their versions must match.
 # One release ships both apps, so they share a version: ckVersionName in
 # android/gradle.properties must equal MARKETING_VERSION in ios/project.yml.
 name: Versions
