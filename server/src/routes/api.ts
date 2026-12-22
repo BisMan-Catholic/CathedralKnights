@@ -4,7 +4,7 @@ import { zipSync } from "fflate";
 import { config, walletConfigured } from "../config.js";
 import { type DB, now } from "../db.js";
 import { expandCalendar, listedEvents, listedEventUrl, mergeCalendars, parishEventsUrl, type CalendarEvent } from "../feeds/calendar.js";
-import { archivedNews, mergeNews, newsForYear, saveToArchive, type NewsItem } from "../feeds/news.js";
+import { archivedNews, mergeNews, newsForYear, saveNewsStatus, saveToArchive, type NewsItem, type NewsStatus } from "../feeds/news.js";
 import { liveMessages, messageJson } from "../messages.js";
 import { eventsPageUrl, loadDisplay } from "../feeds/display-feed.js";
 import { getLibraryPicture } from "../display-uploads.js";
@@ -164,20 +164,26 @@ export function apiRoutes({ db, apns, fetchText, googleFetch }: Deps) {
     // server has kept from earlier reads (the news archive), which carry News through the year when the website's
     // older pages don't load, and stand in for it entirely while the website can't be read.
     const archived = () => archivedNews(db).catch((e) => (console.error("news archive failed", e), [] as NewsItem[]));
+    // How this read went, kept for the dashboard's Settings tab (never in this public answer).
+    const status: NewsStatus = {};
+    const keepStatus = () => saveNewsStatus(db, status).catch((e) => console.error("saving news status failed", e));
     try {
-      const items = await newsForYear(fetchText, { feedUrl: config.feeds.news, website: config.council.website, timeZone: config.council.timeZone });
+      const items = await newsForYear(fetchText, { feedUrl: config.feeds.news, website: config.council.website, timeZone: config.council.timeZone, status });
+      await keepStatus();
       await saveToArchive(db, items).catch((e) => console.error("saving news failed", e));
       c.header("cache-control", "public, max-age=300");
       return c.json({ items: mergeNews(items, await archived()) });
     } catch (e) {
       console.error("news unavailable", e);
+      if (!status.older) status.older = String(e).slice(0, 300);
+      await keepStatus();
       const kept = await archived();
       if (kept.length) {
         c.header("cache-control", "public, max-age=60");
         return c.json({ items: kept });
       }
-      // Why the website couldn't be read (a status code or a timeout, about public pages only), so it can be fixed.
-      return c.json({ error: "news_unavailable", reason: String(e).slice(0, 300) }, 502);
+      // Why is on the dashboard's Settings tab, not here.
+      return c.json({ error: "news_unavailable" }, 502);
     }
   });
 
