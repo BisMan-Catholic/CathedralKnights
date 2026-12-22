@@ -216,21 +216,52 @@ export async function newsForYear(
   return items.sort((a, b) => Date.parse(b.published) - Date.parse(a.published));
 }
 
-/** Where the last news list that loaded is kept (dashboard_settings), for when the website can't be read. */
-const LAST_NEWS_KEY = "news_last_good";
-
-export async function loadLastNews(db: DB): Promise<NewsItem[] | null> {
-  const row = await db.get<{ value: string }>("SELECT value FROM dashboard_settings WHERE key = ?", LAST_NEWS_KEY);
-  if (!row) return null;
-  const items = JSON.parse(row.value);
-  return Array.isArray(items) ? (items as NewsItem[]) : null;
+/**
+ * The news archive (news_archive): every post the server has read, kept for a year. The website's feed holds only the
+ * newest 20 posts and its older pages don't always load for the server, so the archive is what lets News reach a year.
+ */
+export async function saveToArchive(db: DB, items: NewsItem[], at = Math.floor(Date.now() / 1000)): Promise<number> {
+  if (!items.length) return 0;
+  const rows = await db.all<{ id: string; title: string; link: string; published: string; image_url: string | null; summary: string }>(
+    "SELECT id, title, link, published, image_url, summary FROM news_archive",
+  );
+  const have = new Map(rows.map((r) => [r.id, r]));
+  const writes: [string, (string | number | null)[]][] = [];
+  for (const i of items) {
+    const r = have.get(i.id);
+    // A post read from a page with less detail (no picture or summary) doesn't wipe what the feed gave.
+    const imageUrl = i.imageUrl ?? r?.image_url ?? null;
+    const summary = i.summary || r?.summary || "";
+    if (r && r.title === i.title && r.link === i.link && r.published === i.published && r.image_url === imageUrl && r.summary === summary) continue;
+    writes.push([
+      `INSERT INTO news_archive (id, title, link, published, image_url, summary, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET title = excluded.title, link = excluded.link, published = excluded.published,
+         image_url = excluded.image_url, summary = excluded.summary, updated_at = excluded.updated_at`,
+      [i.id, i.title, i.link, i.published, imageUrl, summary, at],
+    ]);
+  }
+  if (!writes.length) return 0;
+  // Posts that have passed a year go when new ones come in.
+  writes.push(["DELETE FROM news_archive WHERE published < ?", [new Date(at * 1000 - NEWS_DAYS * 86400_000).toISOString()]]);
+  await db.batch(writes);
+  return writes.length - 1;
 }
 
-/** Keeps the list, writing only when it changed. */
-export async function saveLastNews(db: DB, items: NewsItem[]): Promise<void> {
-  if (!items.length) return;
-  const value = JSON.stringify(items);
-  const row = await db.get<{ value: string }>("SELECT value FROM dashboard_settings WHERE key = ?", LAST_NEWS_KEY);
-  if (row?.value === value) return;
-  await db.run("INSERT INTO dashboard_settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", LAST_NEWS_KEY, value);
+/** The archive's posts from the past year, newest first. */
+export async function archivedNews(db: DB, now = new Date()): Promise<NewsItem[]> {
+  const cutoff = new Date(now.getTime() - NEWS_DAYS * 86400_000).toISOString();
+  const rows = await db.all<{ id: string; title: string; link: string; published: string; image_url: string | null; summary: string }>(
+    "SELECT id, title, link, published, image_url, summary FROM news_archive WHERE published >= ? ORDER BY published DESC, id",
+    cutoff,
+  );
+  return rows.map((r) => ({ id: r.id, title: r.title, link: r.link, published: r.published, imageUrl: r.image_url, summary: r.summary }));
+}
+
+/** The News tab's list: what was just read, with the archive's posts it doesn't have, from the past year. */
+export function mergeNews(fresh: NewsItem[], archived: NewsItem[], now = new Date()): NewsItem[] {
+  const cutoff = now.getTime() - NEWS_DAYS * 86400_000;
+  const key = (link: string) => link.replace(/\/$/, "").toLowerCase();
+  const seen = new Set(fresh.map((i) => key(i.link)));
+  const older = archived.filter((i) => !seen.has(key(i.link)) && Date.parse(i.published) >= cutoff);
+  return [...fresh, ...older].sort((a, b) => Date.parse(b.published) - Date.parse(a.published));
 }

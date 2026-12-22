@@ -35,7 +35,7 @@ Members get:
 - **On Apple TV**: included with the iPhone app. A digital display for the parish hall that loops the council's slides: the next council meeting, Knight and Family of the Month and of the Year with the news post's words and photo, every weekly men's group on one slide under its day, the monthly gatherings, upcoming events, each with its logo or picture from the website, and a QR code to join. A council officer pairs each Apple TV once by typing the code it shows, and it stays paired until it's unpaired. It keeps the last slides if the internet drops, and keeps the screen awake
 - **On the Mac**: the same app in a window with a sidebar, included with the iPhone app. Add to Calendar puts events straight into Calendar, Download CSV on the Officers tab saves to Downloads, and the widgets go on the desktop or in Notification Center, and every widget also comes in the wide extra-large size, and in the tall one on macOS 27. Apple Wallet cards are added from the iPhone
 
-The website stays the source for events and news. The app reads its calendar feed (`/icalendar1.ics`) and news RSS, plus the website's older news pages for a whole year of posts,
+The website stays the source for events and news. The app reads its calendar feed (`/icalendar1.ics`) and news RSS, plus the website's older news pages, and the server keeps each post it reads for a year so News always reaches back a whole year,
 so officers keep posting on eCatholic as usual. The *Resources* tab shows the website's Catholic Resources page itself
 (`LINK_RESOURCES` on the server), so it changes as soon as officers edit that page.
 Parish events come from the parish site's own feed (`PARISH_CALENDAR_ICS_URL`, set it to `off` to hide them). An event

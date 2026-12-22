@@ -42,7 +42,8 @@ export function webRoutes(db: DB, googleFetch?: FetchFn) {
       The Council's own server, hosted on Cloudflare in the Council's account, provides the calendar, news, messages and membership cards.</p>
       <h2>What we collect</h2>
       <p><strong>Calendar and news</strong> come from the Council's and parish's public websites. Reading them, and the officers'
-      messages, sends us nothing about you. So the Apple TV display can keep showing them, our server keeps a copy of the Knight and
+      messages, sends us nothing about you. For the News tab, our server keeps a copy of the Council's website news posts (title, date,
+      link, picture and opening words) for a year. So the Apple TV display can keep showing them, our server keeps a copy of the Knight and
       Family of the Month and of the Year announcements from the Council's website news (who was chosen and a link to their photo there). It also keeps the pictures officers upload for the display (a QR code, a logo and picture slides) and, for each Apple TV an officer pairs with the display, the name the officer gives it, which officer paired it and when, and when it last asked for slides, until it's unpaired.</p>
       <p><strong>Messages you've read.</strong> Which officers' messages you've read is kept only on your device, for the dots and the
       count on the Messages tab, and is never sent to us.</p>

@@ -4,7 +4,7 @@ import { zipSync } from "fflate";
 import { config, walletConfigured } from "../config.js";
 import { type DB, now } from "../db.js";
 import { expandCalendar, listedEvents, listedEventUrl, mergeCalendars, parishEventsUrl, type CalendarEvent } from "../feeds/calendar.js";
-import { loadLastNews, newsForYear, saveLastNews } from "../feeds/news.js";
+import { archivedNews, mergeNews, newsForYear, saveToArchive, type NewsItem } from "../feeds/news.js";
 import { liveMessages, messageJson } from "../messages.js";
 import { eventsPageUrl, loadDisplay } from "../feeds/display-feed.js";
 import { getLibraryPicture } from "../display-uploads.js";
@@ -160,19 +160,21 @@ export function apiRoutes({ db, apns, fetchText, googleFetch }: Deps) {
   });
 
   api.get("/news", async (c) => {
+    // A whole year of posts: the feed's newest 20 and the website's older pages (src/feeds/news.ts), with the posts the
+    // server has kept from earlier reads (the news archive), which carry News through the year when the website's
+    // older pages don't load, and stand in for it entirely while the website can't be read.
+    const archived = () => archivedNews(db).catch((e) => (console.error("news archive failed", e), [] as NewsItem[]));
     try {
-      // A whole year of posts: the feed's newest 20, then the website's older pages (src/feeds/news.ts).
       const items = await newsForYear(fetchText, { feedUrl: config.feeds.news, website: config.council.website, timeZone: config.council.timeZone });
-      await saveLastNews(db, items).catch((e) => console.error("saving news failed", e));
+      await saveToArchive(db, items).catch((e) => console.error("saving news failed", e));
       c.header("cache-control", "public, max-age=300");
-      return c.json({ items });
+      return c.json({ items: mergeNews(items, await archived()) });
     } catch (e) {
       console.error("news unavailable", e);
-      // The last list that loaded, so the News tab isn't left empty while the website can't be read.
-      const last = await loadLastNews(db).catch(() => null);
-      if (last?.length) {
+      const kept = await archived();
+      if (kept.length) {
         c.header("cache-control", "public, max-age=60");
-        return c.json({ items: last });
+        return c.json({ items: kept });
       }
       // Why the website couldn't be read (a status code or a timeout, about public pages only), so it can be fixed.
       return c.json({ error: "news_unavailable", reason: String(e).slice(0, 300) }, 502);
