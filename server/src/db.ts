@@ -170,7 +170,12 @@ CREATE TABLE IF NOT EXISTS messages (
   link        TEXT,
   author      TEXT,
   created_at  INTEGER NOT NULL,
-  pushed      INTEGER NOT NULL DEFAULT 0
+  pushed      INTEGER NOT NULL DEFAULT 0,
+  -- Shown in the apps from active_at (NULL = created_at) until expires_at (NULL = never). A later active_at schedules it.
+  active_at   INTEGER,
+  expires_at  INTEGER,
+  -- Send a notification when it starts showing; pushed says it has gone out.
+  notify      INTEGER NOT NULL DEFAULT 0
 );
 
 -- One row per member per change: who made it, when, and each field's old and new value (JSON).
@@ -352,6 +357,9 @@ export const MIGRATIONS: [table: string, column: string, definition: string][] =
   ["members", "dues_claim_until", "INTEGER"],
   ["members", "dues_claim_paid_through", "INTEGER"],
   ["members", "assembly_officer_title", "TEXT NOT NULL DEFAULT ''"],
+  ["messages", "active_at", "INTEGER"],
+  ["messages", "expires_at", "INTEGER"],
+  ["messages", "notify", "INTEGER NOT NULL DEFAULT 0"],
 ];
 
 

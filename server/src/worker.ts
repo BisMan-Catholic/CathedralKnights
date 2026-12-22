@@ -5,6 +5,7 @@ import { d1, type D1Like } from "./platform/d1.js";
 import { r2Backups, runBackup, type R2Like } from "./backup.js";
 import { apnsHost, apnsReason, type ApnsTransport, type PushResult } from "./push/apns.js";
 import { keepCardsPaidAhead } from "./cards.js";
+import { sendDueNotifications } from "./messages.js";
 
 interface Fetcher {
   fetch(input: string, init?: RequestInit): Promise<Response>;
@@ -53,12 +54,22 @@ export default {
   },
 
   /**
-   * The nightly cron (wrangler.toml [triggers]): keeps Honorary Life members paid through next year (refreshing
-   * their cards when the year turns), and saves a copy of the roster and the waiting list.
+   * The crons (wrangler.toml [triggers]). Every five minutes: sends the notifications of scheduled council messages
+   * that have started showing. Nightly: keeps Honorary Life members paid through next year (refreshing their cards
+   * when the year turns), and saves a copy of the roster and the waiting list.
    */
-  scheduled(_event: unknown, env: Env, ctx: ExecutionContext) {
+  scheduled(event: { cron?: string }, env: Env, ctx: ExecutionContext) {
     initConfig(env);
     const db = d1(env.DB);
+    if (event.cron === "*/5 * * * *") {
+      ctx.waitUntil(
+        sendDueNotifications(db, workerApns(env)).then(
+          (r) => r.messages && console.log(`scheduled messages: ${r.messages} sent to ${r.sent} phone(s)`),
+          (e) => console.error("scheduled messages failed", e),
+        ),
+      );
+      return;
+    }
     ctx.waitUntil(
       keepCardsPaidAhead(db, workerApns(env)).then(
         (r) => r.updated && console.log(`dues check: ${r.updated} members moved to next year, ${r.walletPushes} Wallet pushes, ${r.googleWalletUpdates} Google updates`),

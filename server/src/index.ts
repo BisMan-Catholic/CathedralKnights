@@ -8,6 +8,7 @@ import { openSqlite } from "./platform/node-sqlite.js";
 import { folderBackups } from "./platform/node-backups.js";
 import { councilDate, rosterKey, runBackup } from "./backup.js";
 import { keepCardsPaidAhead } from "./cards.js";
+import { sendDueNotifications } from "./messages.js";
 import { dirname, join } from "node:path";
 import { appPushConfigured } from "./push/apns.js";
 import { googleWalletConfigured } from "./passes/google.js";
@@ -42,6 +43,13 @@ if (config.databasePath !== ":memory:") {
   };
   hourly();
   setInterval(hourly, 60 * 60 * 1000).unref();
+  // Every minute: the notifications of scheduled council messages that have started showing.
+  setInterval(() => {
+    sendDueNotifications(db, nodeApns).then(
+      (r) => r.messages && console.log(`scheduled messages: ${r.messages} sent to ${r.sent} phone(s)`),
+      (e) => console.error("scheduled messages failed", e),
+    );
+  }, 60 * 1000).unref();
 }
 
 serve({ fetch: app.fetch, port: config.port }, (info) => {

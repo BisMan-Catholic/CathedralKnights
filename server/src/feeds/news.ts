@@ -1,5 +1,6 @@
 import { XMLParser } from "fast-xml-parser";
 import { decodeEntities, htmlToText, unescapeHtml } from "../util/html.js";
+import { zonedToUtc } from "../util/time.js";
 
 export interface NewsItem {
   id: string;
@@ -94,4 +95,114 @@ export function parseNewsEntries(xml: string, website: string): NewsEntry[] {
 /** Parses the eCatholic news RSS (older posts keep the photo in the text, newer ones as the featured image). */
 export function parseNews(xml: string, website: string): NewsItem[] {
   return parseNewsEntries(xml, website).map((e) => e.item);
+}
+
+/** How far back the app's News tab goes. */
+export const NEWS_DAYS = 365;
+/** The website's "See More" pages hold 20 posts each; this many are read at most, after the RSS feed's own 20. */
+const MAX_STREAM_PAGES = 6;
+
+/** The website's "See More" list of older posts, starting at the given post (0 is the newest). */
+export function newsStreamUrl(website: string, startItem: number): string {
+  return `${website.replace(/\/$/, "")}/aggregateStream/NEWS?startMonth=&startItem=${startItem}&numberItems=20&page=1`;
+}
+
+const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+const DATE_TEXT = /\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2}),\s+(\d{4})\b/i;
+
+/**
+ * Reads the posts in one of the website's "See More" pages (eCatholic's aggregateStream). Each post links to
+ * /news/<slug> from its picture, its title and Read More, and shows its date as "February 19, 2026". The feed only
+ * holds the newest 20 posts, so this is how the app gets the rest of the year. A link with no date after it (a menu,
+ * say) isn't a post. Dates are midnight in the council's time zone, as in the feed.
+ */
+export function parseNewsStream(html: string, website: string, timeZone: string): NewsItem[] {
+  const base = website.replace(/\/$/, "");
+  const host = new URL(`${base}/`).host;
+  const absolute = (href: string) => {
+    try {
+      const u = new URL(decodeEntities(href).trim(), `${base}/`);
+      return u.host === host && /^\/news\/[^/?#]+\/?$/.test(u.pathname) ? `${u.origin}${u.pathname.replace(/\/$/, "")}` : null;
+    } catch {
+      return null;
+    }
+  };
+  type Post = { link: string; title: string; imageUrl: string | null; from: number; to: number };
+  const posts: Post[] = [];
+  let open: Post | undefined;
+  for (const m of html.matchAll(/<a\b[^>]*?\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+    const link = absolute(m[1]);
+    const at = m.index ?? 0;
+    // A post's text runs from its first link to the first link that isn't its own (the next post, or a menu).
+    if (open && open.link !== link) {
+      open.to = at;
+      open = undefined;
+    }
+    if (!link) continue;
+    let post = open;
+    if (!post) {
+      post = { link, title: "", imageUrl: null, from: at, to: html.length };
+      posts.push(post);
+      open = post;
+    }
+    const inner = m[2];
+    const img = inner.match(/<img\b[^>]*?\b(?:data-src|src)\s*=\s*["']([^"']+)["']/i);
+    if (img && !post.imageUrl) {
+      try {
+        const u = new URL(decodeEntities(img[1]).trim(), `${base}/`);
+        if (u.protocol === "https:" || u.protocol === "http:") post.imageUrl = u.toString();
+      } catch {
+        // Not a usable picture.
+      }
+    }
+    const text = decodeEntities(inner.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
+    if (text && !post.title && !/^(read more|continue reading|more)\b/i.test(text)) post.title = text;
+  }
+  const out: NewsItem[] = [];
+  const seen = new Set<string>();
+  for (const p of posts) {
+    if (!p.title || seen.has(p.link)) continue;
+    const text = decodeEntities(html.slice(p.from, p.to).replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ");
+    const date = DATE_TEXT.exec(text);
+    if (!date) continue;
+    seen.add(p.link);
+    const published = zonedToUtc(Number(date[3]), MONTHS.indexOf(date[1].toLowerCase()) + 1, Number(date[2]), 0, 0, 0, timeZone);
+    const summary = text
+      .slice(date.index + date[0].length)
+      .replace(/\bSee More\b[\s\S]*$/i, "")
+      .replace(/\bRead More\b/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    out.push({ id: p.link, title: p.title, link: p.link, published: published.toISOString(), imageUrl: p.imageUrl, summary: preview(summary) });
+  }
+  return out;
+}
+
+/**
+ * The app's News tab: the RSS feed's posts, then older ones from the website's "See More" pages until a year back.
+ * If the older pages can't be read, the feed's posts still come back.
+ */
+export async function newsForYear(
+  fetchText: (url: string) => Promise<string>,
+  opts: { feedUrl: string; website: string; timeZone: string; now?: Date },
+): Promise<NewsItem[]> {
+  const items = parseNews(await fetchText(opts.feedUrl), opts.website);
+  const cutoff = (opts.now ?? new Date()).getTime() - NEWS_DAYS * 86400_000;
+  const key = (link: string) => link.replace(/\/$/, "").toLowerCase();
+  const seen = new Set(items.map((i) => key(i.link)));
+  const oldest = () => Math.min(...items.map((i) => Date.parse(i.published)));
+  for (let page = 0; page < MAX_STREAM_PAGES && items.length && oldest() > cutoff; page++) {
+    let older: NewsItem[];
+    try {
+      older = parseNewsStream(await fetchText(newsStreamUrl(opts.website, 20 * (page + 1))), opts.website, opts.timeZone);
+    } catch (e) {
+      console.error("older news failed", e);
+      break;
+    }
+    const fresh = older.filter((i) => !seen.has(key(i.link)) && Date.parse(i.published) >= cutoff);
+    for (const i of fresh) seen.add(key(i.link));
+    items.push(...fresh);
+    if (!older.length || older.some((i) => Date.parse(i.published) < cutoff)) break;
+  }
+  return items.sort((a, b) => Date.parse(b.published) - Date.parse(a.published));
 }
