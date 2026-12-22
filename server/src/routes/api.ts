@@ -4,7 +4,7 @@ import { zipSync } from "fflate";
 import { config, walletConfigured } from "../config.js";
 import { type DB, now } from "../db.js";
 import { expandCalendar, listedEvents, listedEventUrl, mergeCalendars, parishEventsUrl, type CalendarEvent } from "../feeds/calendar.js";
-import { newsForYear } from "../feeds/news.js";
+import { loadLastNews, newsForYear, saveLastNews } from "../feeds/news.js";
 import { liveMessages, messageJson } from "../messages.js";
 import { eventsPageUrl, loadDisplay } from "../feeds/display-feed.js";
 import { getLibraryPicture } from "../display-uploads.js";
@@ -163,10 +163,17 @@ export function apiRoutes({ db, apns, fetchText, googleFetch }: Deps) {
     try {
       // A whole year of posts: the feed's newest 20, then the website's older pages (src/feeds/news.ts).
       const items = await newsForYear(fetchText, { feedUrl: config.feeds.news, website: config.council.website, timeZone: config.council.timeZone });
+      await saveLastNews(db, items).catch((e) => console.error("saving news failed", e));
       c.header("cache-control", "public, max-age=300");
       return c.json({ items });
     } catch (e) {
-      console.error("news feed failed", e);
+      console.error("news unavailable", e);
+      // The last list that loaded, so the News tab isn't left empty while the website can't be read.
+      const last = await loadLastNews(db).catch(() => null);
+      if (last?.length) {
+        c.header("cache-control", "public, max-age=60");
+        return c.json({ items: last });
+      }
       return c.json({ error: "news_unavailable" }, 502);
     }
   });

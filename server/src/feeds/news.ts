@@ -1,6 +1,7 @@
 import { XMLParser } from "fast-xml-parser";
 import { decodeEntities, htmlToText, unescapeHtml } from "../util/html.js";
 import { zonedToUtc } from "../util/time.js";
+import type { DB } from "../db.js";
 
 export interface NewsItem {
   id: string;
@@ -180,13 +181,21 @@ export function parseNewsStream(html: string, website: string, timeZone: string)
 
 /**
  * The app's News tab: the RSS feed's posts, then older ones from the website's "See More" pages until a year back.
- * If the older pages can't be read, the feed's posts still come back.
+ * If the older pages can't be read, the feed's posts still come back; if the feed can't be read, the first page stands in.
  */
 export async function newsForYear(
   fetchText: (url: string) => Promise<string>,
   opts: { feedUrl: string; website: string; timeZone: string; now?: Date },
 ): Promise<NewsItem[]> {
-  const items = parseNews(await fetchText(opts.feedUrl), opts.website);
+  let items: NewsItem[];
+  try {
+    items = parseNews(await fetchText(opts.feedUrl), opts.website);
+  } catch (e) {
+    // The feed can fail while the website's pages still load: its first "See More" page holds the same newest 20 posts.
+    console.error("news feed failed, reading the website's news page instead", e);
+    items = parseNewsStream(await fetchText(newsStreamUrl(opts.website, 0)), opts.website, opts.timeZone);
+    if (!items.length) throw new Error(`news feed failed (${String(e)}) and the website's news page had no posts`);
+  }
   const cutoff = (opts.now ?? new Date()).getTime() - NEWS_DAYS * 86400_000;
   const key = (link: string) => link.replace(/\/$/, "").toLowerCase();
   const seen = new Set(items.map((i) => key(i.link)));
@@ -205,4 +214,23 @@ export async function newsForYear(
     if (!older.length || older.some((i) => Date.parse(i.published) < cutoff)) break;
   }
   return items.sort((a, b) => Date.parse(b.published) - Date.parse(a.published));
+}
+
+/** Where the last news list that loaded is kept (dashboard_settings), for when the website can't be read. */
+const LAST_NEWS_KEY = "news_last_good";
+
+export async function loadLastNews(db: DB): Promise<NewsItem[] | null> {
+  const row = await db.get<{ value: string }>("SELECT value FROM dashboard_settings WHERE key = ?", LAST_NEWS_KEY);
+  if (!row) return null;
+  const items = JSON.parse(row.value);
+  return Array.isArray(items) ? (items as NewsItem[]) : null;
+}
+
+/** Keeps the list, writing only when it changed. */
+export async function saveLastNews(db: DB, items: NewsItem[]): Promise<void> {
+  if (!items.length) return;
+  const value = JSON.stringify(items);
+  const row = await db.get<{ value: string }>("SELECT value FROM dashboard_settings WHERE key = ?", LAST_NEWS_KEY);
+  if (row?.value === value) return;
+  await db.run("INSERT INTO dashboard_settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", LAST_NEWS_KEY, value);
 }
