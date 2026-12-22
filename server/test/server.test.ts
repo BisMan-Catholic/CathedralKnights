@@ -10,9 +10,10 @@ import { openSqlite as openDb } from "../src/platform/node-sqlite.js";
 import { setGraceDays } from "../src/roster.js";
 import { assemblyOfficerTitles, parseRoster, syncRoster, cardValidUntil, currentDuesYear, duesCurrent, getMember, memberToRow, officerTitles, withDuesRules } from "../src/roster.js";
 import { keepCardsPaidAhead } from "../src/cards.js";
+import { sendDueNotifications } from "../src/messages.js";
 import { runBackup, type BackupStore } from "../src/backup.js";
 import { expandCalendar, mergeCalendars } from "../src/feeds/calendar.js";
-import { parseNews } from "../src/feeds/news.js";
+import { newsForYear, newsStreamUrl, parseNews, parseNewsStream } from "../src/feeds/news.js";
 import { htmlToText } from "../src/util/html.js";
 import { createApp } from "../src/app.js";
 import { initConfig } from "../src/config.js";
@@ -284,6 +285,41 @@ describe("feeds", () => {
   it("turns HTML into readable text", () => {
     expect(htmlToText("<p>One&nbsp;&amp; two</p><p>&#8220;Three&#x201D;</p>")).toBe("One & two\n\u201cThree\u201d");
     expect(htmlToText("Fish &amp;lt;fry&amp;gt;")).toBe("Fish &lt;fry&gt;");
+  });
+});
+
+describe("a year of news", () => {
+  const site = "https://example.test";
+  it("reads the website's See More pages of older posts", () => {
+    const posts = parseNewsStream(fx("news-stream.html"), site, "America/Chicago");
+    expect(posts.map((p) => [p.title, p.link, p.published, p.imageUrl])).toEqual([
+      ["March 2026 Knight of the Month announced", `${site}/news/march-2026-knight-of-the-month-announced`, "2026-02-19T06:00:00.000Z", "https://files.example.test/29526/pictures-news-thumb/2026/12/knight.png?t=1797889685000"],
+      ["March 2026 Family of the Month announced", `${site}/news/march-2026-family-of-the-month-announced`, "2026-02-19T06:00:00.000Z", `${site}/pictures-news-thumb/family.png`],
+      ["January 2026 Knight of the Month announced", `${site}/news/january-2026-knight-of-the-month-announced`, "2025-12-18T06:00:00.000Z", null],
+      ["January 2025 Knight and Family of the Month announced", `${site}/news/january-2025-knight-and-family-of-the-month-announced`, "2024-12-19T06:00:00.000Z", null],
+    ]);
+    expect(posts[0].summary).toBe("Brother Knight Sample has been chosen as the March 2026 Knight of the Month & thanked.");
+    expect(posts[3].summary).toBe("Older than a year.");
+  });
+
+  it("goes back one whole year, after the feed's newest posts, and keeps the feed if the older pages fail", async () => {
+    const asked: string[] = [];
+    const fetchText = async (url: string) => {
+      asked.push(url);
+      if (url === "https://feed.example.test/news") return fx("news.xml");
+      if (url === newsStreamUrl(site, 20)) return fx("news-stream.html");
+      throw new Error(`unexpected ${url}`);
+    };
+    const feed = parseNews(fx("news.xml"), site);
+    const items = await newsForYear(fetchText, { feedUrl: "https://feed.example.test/news", website: site, timeZone: "America/Chicago", now: new Date("2026-12-17T18:00:00Z") });
+    expect(asked).toEqual(["https://feed.example.test/news", newsStreamUrl(site, 20)]);
+    expect(items.length).toBe(feed.length + 3);
+    expect(items.map((i) => i.title)).not.toContain("January 2025 Knight and Family of the Month announced");
+    expect(items.map((i) => Date.parse(i.published))).toEqual(items.map((i) => Date.parse(i.published)).sort((a, b) => b - a));
+
+    const down = await newsForYear(async (url) => (url.includes("aggregateStream") ? Promise.reject(new Error("down")) : fx("news.xml")),
+      { feedUrl: "https://feed.example.test/news", website: site, timeZone: "America/Chicago", now: new Date("2026-12-21T18:00:00Z") });
+    expect(down.map((i) => i.id)).toEqual(feed.map((i) => i.id));
   });
 });
 
@@ -582,6 +618,43 @@ describe("API + Wallet", () => {
     expect(post.status).toBe(302);
     const msgs = await (await app.request("/api/messages")).json();
     expect(msgs.messages[0]).toMatchObject({ title: "Breakfast", body: "Sign up to cook" });
+  });
+
+  it("schedules council messages, shows them only from their active time to their expiry, and edits them", async () => {
+    let { cookie } = await officer();
+    const post = (body: string, path = "/admin/messages") =>
+      app.request(path, { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body });
+    const live = async () => (await (await app.request("/api/messages")).json()).messages as { id: number; title: string; postedAt: string; expiresAt: string | null }[];
+
+    // Now is Dec 11, 2026 at noon in Chicago. Times on the form are the council's wall-clock times.
+    const scheduled = await post("title=Fish+Fry&body=Friday+at+5&active_at=2026-12-12T08:00&expires_at=2026-12-19T00:00&push=1");
+    expect(decodeURIComponent(scheduled.headers.get("location")!)).toContain("Message scheduled for Dec 12, 2026, 8:00");
+    await post("title=Today&body=Showing+now&expires_at=2026-12-11T13:00");
+    expect(decodeURIComponent((await post("title=Bad&body=Dates&active_at=2026-12-12T08:00&expires_at=2026-12-12T07:00")).headers.get("location")!)).toContain("Expires has to be after");
+    expect(decodeURIComponent((await post("title=Bad&body=Date&expires_at=tomorrow")).headers.get("location")!)).toContain("Expires isn't a date");
+    expect((await live()).map((m) => m.title)).toEqual(["Today"]);
+    expect((await live())[0].expiresAt).toBe("2026-12-11T19:00:00.000Z");
+
+    const page = await (await app.request("/admin/messages", { headers: { cookie } })).text();
+    expect(page).toContain('name="active_at" type="datetime-local"');
+    expect(page).toContain("Scheduled for Dec 12, 2026, 8:00");
+    const fish = (await db.get<{ id: number }>("SELECT id FROM messages WHERE title = 'Fish Fry'"))!.id;
+    expect(page).toContain(`href="/admin/messages/${fish}/edit"`);
+    const edit = await (await app.request(`/admin/messages/${fish}/edit`, { headers: { cookie } })).text();
+    expect(edit).toContain('value="2026-12-12T08:00"');
+    expect(edit).toContain('value="2026-12-19T00:00"');
+
+    // Saturday morning: the fish fry starts showing, with its time as when it was posted; Today has expired.
+    vi.setSystemTime(new Date("2026-12-12T14:05:00Z"));
+    expect((await live()).map((m) => [m.title, m.postedAt])).toEqual([["Fish Fry", "2026-12-12T14:00:00.000Z"]]);
+    ({ cookie } = await officer());
+    expect(await (await app.request("/admin/messages", { headers: { cookie } })).text()).toContain("Expired Dec 11, 2026, 1:00");
+
+    // An edit can move it out again; a blank Active from goes back to when it was posted.
+    expect(decodeURIComponent((await post("title=Fish+Fry&body=Friday+at+6&active_at=2026-12-13T08:00&push=1", `/admin/messages/${fish}`)).headers.get("location")!)).toContain("Message saved");
+    expect(await live()).toEqual([]);
+    await post("title=Fish+Fry&body=Friday+at+6&push=1", `/admin/messages/${fish}`);
+    expect((await live()).map((m) => [m.title, m.postedAt, m.expiresAt])).toEqual([["Fish Fry", "2026-12-11T18:00:00.000Z", null]]);
   });
 
   it("dashboard tabs: overview counts, the roster for every officer, and messages", async () => {
@@ -938,6 +1011,17 @@ describe("API + Wallet", () => {
       expect(msg.data).toMatchObject({ title: "Fish Fry", body: "Friday at 5", kind: "message" });
       expect(typeof msg.data.messageId).toBe("string");
       expect((await db.all("SELECT token FROM app_devices WHERE platform = 'android'")).map((r) => r.token)).toEqual(["live" + "a".repeat(40)]);
+
+      // A scheduled message's notification waits for its active time, goes out once, and is dropped if a day late.
+      calls.length = 0;
+      await app.request("/admin/messages", { method: "POST", headers: auth, body: "title=Rosary&body=Tonight&active_at=2026-12-12T18:00&push=1" });
+      await app.request("/admin/messages", { method: "POST", headers: auth, body: "title=Quiet&body=No+bell&active_at=2026-12-12T18:00" });
+      await app.request("/admin/messages", { method: "POST", headers: auth, body: "title=Missed&body=Old&active_at=2026-12-11T12:30&push=1" });
+      expect(calls.filter((c) => c.url.includes("messages:send"))).toHaveLength(0);
+      const later = Math.floor(new Date("2026-12-13T00:01:00Z").getTime() / 1000);
+      expect(await sendDueNotifications(db, noPush, googleFetch, later)).toEqual({ messages: 1, sent: 1 });
+      expect(JSON.parse(calls.find((c) => c.url.includes("messages:send"))!.body).message.data.title).toBe("Rosary");
+      expect(await sendDueNotifications(db, noPush, googleFetch, later + 300)).toEqual({ messages: 0, sent: 0 });
     } finally {
       initConfig(process.env);
       resetFcmToken();

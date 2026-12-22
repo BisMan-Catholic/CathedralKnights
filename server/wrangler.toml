@@ -26,8 +26,9 @@ migrations_dir = "migrations"
 
 # Nightly roster backup, 3:15 AM Central (CST; 4:15 in summer). The backup bucket binding (ROSTER_BACKUPS) is added
 # by Deploy server when the ROSTER_BACKUP_BUCKET variable is set, so the Worker deploys before the bucket exists.
+# Every five minutes: sends the notification of a scheduled council message once it starts showing.
 [triggers]
-crons = ["15 9 * * *"]
+crons = ["15 9 * * *", "*/5 * * * *"]
 
 [vars]
 PUBLIC_URL = "https://cathedralknights.app"

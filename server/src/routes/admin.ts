@@ -1,10 +1,13 @@
 import { Hono } from "hono";
 import { config } from "../config.js";
 import { type DB, now } from "../db.js";
-import { appPushConfigured, pushToApp, type ApnsTransport } from "../push/apns.js";
+import { appPushConfigured, type ApnsTransport } from "../push/apns.js";
 import type { BackupStore } from "../backup.js";
 import { refreshCards } from "../cards.js";
-import { androidPushConfigured, pushToAndroid, type FetchFn } from "../push/fcm.js";
+import { androidPushConfigured, type FetchFn } from "../push/fcm.js";
+import {
+  createMessage, dashboardMessages, getMessage, localDateTimeValue, messageState, readMessageForm, sendDueNotifications, updateMessage, type CouncilMessage,
+} from "../messages.js";
 import { parseRoster, rosterManagedInDashboard, syncRoster } from "../roster.js";
 import { bars, dashboardStats } from "../stats.js";
 import { safeEq } from "../officers.js";
@@ -126,55 +129,91 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | 
   slidesRoutes(admin, db, fetchText);
   overviewLayoutRoutes(admin, db);
 
+  // Council messages: post now or schedule one with an active time, give it an expiry time, edit it before (or after)
+  // it goes out. A scheduled message's notification goes out when it starts showing (src/messages.ts).
+  const pushNote = () => (appPushConfigured() || androidPushConfigured() ? "" : " <span class='bad'>(push not configured)</span>");
+  const messageForm = (action: string, m: Partial<CouncilMessage> & { author?: string | null }, button: string) => {
+    const tz = config.council.timeZone;
+    const sent = m.pushed && m.notify;
+    return `<form method="post" action="${action}">
+          <label for="t">Title</label><input id="t" name="title" required maxlength="80" value="${esc(m.title ?? "")}">
+          <label for="b">Message</label><textarea id="b" name="body" rows="4" required maxlength="2000">${esc(m.body ?? "")}</textarea>
+          <label for="l">Link (optional)</label><input id="l" name="link" type="url" placeholder="${esc(config.council.website)}/…" value="${esc(m.link ?? "")}">
+          <label for="a">From</label><input id="a" name="author" placeholder="Grand Knight" value="${esc(m.author ?? "")}">
+          <div class="row">
+            <div><label for="act">Active from (optional)</label><input id="act" name="active_at" type="datetime-local" value="${esc(m.activeAt && m.activeAt > (m.createdAt ?? 0) ? localDateTimeValue(m.activeAt, tz) : "")}"></div>
+            <div><label for="exp">Expires (optional)</label><input id="exp" name="expires_at" type="datetime-local" value="${esc(localDateTimeValue(m.expiresAt ?? null, tz))}"></div>
+          </div>
+          <p class="muted">Leave Active from blank to post it now, or pick a later time to schedule it: members see it from then, with its notification. Leave Expires blank to keep it until it's deleted. Times are the council's (${esc(tz)}).</p>
+          ${sent
+            ? `<p class="muted">The notification went out. Saving doesn't send it again.</p><input type="hidden" name="push" value="1">`
+            : `<label><input type="checkbox" name="push" value="1"${m.notify ?? true ? " checked" : ""} style="width:auto"> Send a notification to everyone's phone when it starts showing${pushNote()}</label>`}
+          <button type="submit">${button}</button>
+        </form>`;
+  };
+  const stateBadge = (m: CouncilMessage) => {
+    const tz = { scheduled: `Scheduled for ${when(m.activeAt)}`, live: "", expired: `Expired ${when(m.expiresAt)}` }[messageState(m)];
+    return tz ? `<span class="badge${messageState(m) === "expired" ? " warn" : ""}">${esc(tz)}</span>` : "";
+  };
+
   admin.get("/messages", async (c) => {
-    const msgs = await db.all("SELECT * FROM messages ORDER BY created_at DESC LIMIT 20");
+    // Opening the tab also sends any scheduled notification the cron hasn't reached yet.
+    await sendDueNotifications(db, apns, googleFetch).catch((e) => console.error("scheduled messages failed", e));
+    const msgs = await dashboardMessages(db);
+    const readOnly = c.get("officer").readOnly;
     return c.html(
       officerPage(
         c.get("officer"),
         "messages",
         "Messages",
         `${flash(c)}
-        ${c.get("officer").readOnly ? "" : `<div class="card"><h2>Send a council message</h2>
-        <form method="post" action="/admin/messages">
-          <label for="t">Title</label><input id="t" name="title" required maxlength="80">
-          <label for="b">Message</label><textarea id="b" name="body" rows="4" required maxlength="2000"></textarea>
-          <label for="l">Link (optional)</label><input id="l" name="link" type="url" placeholder="${esc(config.council.website)}/…">
-          <label for="a">From</label><input id="a" name="author" placeholder="Grand Knight" value="${esc(c.get("officer").name)}">
-          <label><input type="checkbox" name="push" value="1" checked style="width:auto"> Send a notification to everyone's phone ${appPushConfigured() || androidPushConfigured() ? "" : "<span class='bad'>(push not configured)</span>"}</label>
-          <button type="submit">Post message</button>
-        </form></div>`}
+        ${readOnly ? "" : `<div class="card"><h2>Send a council message</h2>
+        ${messageForm("/admin/messages", { author: c.get("officer").name }, "Post message")}</div>`}
 
         <div class="card"><h2>Recent messages</h2><table>${msgs
-          .map((m) => `<tr><td>${esc(when(m.created_at))}</td><td><strong>${esc(m.title)}</strong><br><span class="muted">${esc(String(m.body).slice(0, 140))}</span></td>
-          <td><form method="post" action="/admin/messages/${m.id}/delete"><button class="btn secondary" style="margin:0;padding:6px 10px">Delete</button></form></td></tr>`)
+          .map((m) => `<tr><td>${esc(when(m.activeAt))}${m.expiresAt != null && messageState(m) !== "expired" ? `<br><span class="muted">until ${esc(when(m.expiresAt))}</span>` : ""}</td>
+          <td><strong>${esc(m.title)}</strong>${stateBadge(m)}<br><span class="muted">${esc(m.body.slice(0, 140))}</span></td>
+          <td style="white-space:nowrap">${readOnly ? "" : `<a class="btn secondary" style="margin:0 6px 0 0;padding:6px 10px" href="/admin/messages/${m.id}/edit">Edit</a>`}<form method="post" action="/admin/messages/${m.id}/delete" style="display:inline"><button class="btn secondary" style="margin:0;padding:6px 10px">Delete</button></form></td></tr>`)
           .join("") || "<tr><td>None yet.</td></tr>"}</table></div>`,
       ),
     );
   });
 
   admin.post("/messages", async (c) => {
-    const f = await c.req.parseBody();
-    const title = String(f.title ?? "").trim().slice(0, 80);
-    const body = String(f.body ?? "").trim().slice(0, 2000);
-    const link = String(f.link ?? "").trim();
-    if (!title || !body) return c.redirect("/admin/messages?ok=Title+and+message+are+required");
-    const r = await db.run("INSERT INTO messages (title, body, link, author, created_at) VALUES (?, ?, ?, ?, ?)",
-      title, body, /^https?:\/\//.test(link) ? link : null, String(f.author ?? "").trim() || null, now());
-    let note = "Message posted.";
-    if (f.push === "1") {
-      const alert = { title, body, data: { messageId: r.lastRowId, kind: "message" } };
-      const failedPush = (what: string) => (e: unknown) => {
-        console.error(`${what} push failed`, e);
-        return { sent: 0, failed: 0 };
-      };
-      const [ios, android] = await Promise.all([
-        pushToApp(db, apns, alert).catch(failedPush("app")),
-        pushToAndroid(db, alert, googleFetch).catch(failedPush("android")),
-      ]);
-      await db.run("UPDATE messages SET pushed = 1 WHERE id = ?", r.lastRowId);
-      note += ` Notified ${ios.sent + android.sent} phone(s).`;
+    const fields = readMessageForm(await c.req.parseBody(), config.council.timeZone);
+    if ("error" in fields) return c.redirect(`/admin/messages?ok=${encodeURIComponent(fields.error)}`);
+    await createMessage(db, fields);
+    let note = fields.activeAt != null && fields.activeAt > now() ? `Message scheduled for ${when(fields.activeAt)}.` : "Message posted.";
+    if (fields.notify && !(fields.activeAt != null && fields.activeAt > now())) {
+      const out = await sendDueNotifications(db, apns, googleFetch);
+      note += ` Notified ${out.sent} phone(s).`;
     }
     return c.redirect(`/admin/messages?ok=${encodeURIComponent(note)}`);
+  });
+
+  admin.get("/messages/:id/edit", async (c) => {
+    const m = await getMessage(db, Number(c.req.param("id")));
+    if (!m) return c.redirect("/admin/messages?ok=That+message+was+deleted");
+    if (c.get("officer").readOnly) return c.redirect("/admin/messages");
+    return c.html(
+      officerPage(
+        c.get("officer"),
+        "messages",
+        "Messages",
+        `${flash(c)}<div class="card"><h2>Edit message ${stateBadge(m)}</h2>
+        ${messageForm(`/admin/messages/${m.id}`, m, "Save message")}
+        <p><a href="/admin/messages">Back to messages</a></p></div>`,
+      ),
+    );
+  });
+
+  admin.post("/messages/:id", async (c) => {
+    const id = Number(c.req.param("id"));
+    const fields = readMessageForm(await c.req.parseBody(), config.council.timeZone);
+    if ("error" in fields) return c.redirect(`/admin/messages/${id}/edit?ok=${encodeURIComponent(fields.error)}`);
+    if (!(await updateMessage(db, id, fields))) return c.redirect("/admin/messages?ok=That+message+was+deleted");
+    const out = await sendDueNotifications(db, apns, googleFetch);
+    return c.redirect(`/admin/messages?ok=${encodeURIComponent(`Message saved.${out.messages ? ` Notified ${out.sent} phone(s).` : ""}`)}`);
   });
 
   admin.post("/messages/:id/delete", async (c) => {

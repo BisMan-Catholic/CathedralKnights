@@ -4,7 +4,8 @@ import { zipSync } from "fflate";
 import { config, walletConfigured } from "../config.js";
 import { type DB, now } from "../db.js";
 import { expandCalendar, listedEvents, listedEventUrl, mergeCalendars, parishEventsUrl, type CalendarEvent } from "../feeds/calendar.js";
-import { parseNews } from "../feeds/news.js";
+import { newsForYear } from "../feeds/news.js";
+import { liveMessages, messageJson } from "../messages.js";
 import { eventsPageUrl, loadDisplay } from "../feeds/display-feed.js";
 import { getLibraryPicture } from "../display-uploads.js";
 import { deviceForToken, pairingStatus, startPairing } from "../display-devices.js";
@@ -160,9 +161,10 @@ export function apiRoutes({ db, apns, fetchText, googleFetch }: Deps) {
 
   api.get("/news", async (c) => {
     try {
-      const xml = await fetchText(config.feeds.news);
+      // A whole year of posts: the feed's newest 20, then the website's older pages (src/feeds/news.ts).
+      const items = await newsForYear(fetchText, { feedUrl: config.feeds.news, website: config.council.website, timeZone: config.council.timeZone });
       c.header("cache-control", "public, max-age=300");
-      return c.json({ items: parseNews(xml, config.council.website) });
+      return c.json({ items });
     } catch (e) {
       console.error("news feed failed", e);
       return c.json({ error: "news_unavailable" }, 502);
@@ -207,11 +209,11 @@ export function apiRoutes({ db, apns, fetchText, googleFetch }: Deps) {
     return c.body(picture.bytes as unknown as ArrayBuffer, 200, { "content-type": picture.contentType, "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" });
   });
 
+  // Only the messages showing now: a scheduled message stays out until its active time, and an expired one is gone.
+  // expiresAt lets the apps (1.6 and later) drop a message from their saved copy when it expires while offline.
   api.get("/messages", async (c) => {
-    const rows = await db.all("SELECT id, title, body, link, author, created_at FROM messages ORDER BY created_at DESC LIMIT 100");
-    return c.json({
-      messages: rows.map((r) => ({ id: Number(r.id), title: r.title, body: r.body, link: r.link ?? null, author: r.author ?? null, postedAt: new Date(Number(r.created_at) * 1000).toISOString() })),
-    });
+    c.header("cache-control", "no-store");
+    return c.json({ messages: (await liveMessages(db)).map(messageJson) });
   });
 
   // ---- Members ----
