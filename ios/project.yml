@@ -109,6 +109,7 @@ targets:
       - path: Shared/Models.swift
       - path: Shared/APIClient.swift
       - path: Shared/Theme.swift
+      - path: Shared/AppVersion.swift
       - path: CathedralKnights/Resources/Assets.xcassets
     settings:
       base:
@@ -167,6 +168,7 @@ targets:
       - path: Shared/APIClient.swift
       - path: Shared/Theme.swift
       - path: Shared/Display.swift
+      - path: Shared/AppVersion.swift
       # The TV's token from pairing.
       - path: CathedralKnights/Services/Keychain.swift
     settings:

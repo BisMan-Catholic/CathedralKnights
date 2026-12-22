@@ -16,6 +16,7 @@ struct TabContent: View {
         case .resources: ResourcesView()
         case .join: JoinView()
         case .officers: OfficersView()
+        case .about: AboutView()
         case .arrange:
             #if os(iOS)
             TabOrderEditor(embedded: true)

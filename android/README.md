@@ -26,6 +26,7 @@ The same app as [Cathedral Knights for iPhone](https://github.com/BisMan-Catholi
 - **Catholic Resources**: the council website's resources page, with the day's readings, news, videos and radio
 - **Join**: register as a new Knight or transfer in, and a QR code and invite link for members to share
 - **Officers**: a tab only for council officers, with the officers' pages from the council server, signed in with their own officer account
+- **About**: the version and build installed, with help and feedback links and the privacy policy, under More
 - **Widgets**: Next Event, Council Message, Member Card and Council Overview on the home screen
 - **Arrange Tabs**: pick which four tabs sit in the tab bar; the rest are under More
 
