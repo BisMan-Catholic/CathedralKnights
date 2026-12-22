@@ -12,6 +12,7 @@ follow [Semantic Versioning](https://semver.org/).
 - The Assembly card in the app shows a Sir Knight's Fourth Degree assembly offices, like Faithful Navigator, above his name, as his Apple and Google Wallet Assembly cards do. They never show on his Council card
 - *News* is its own tab, with the past year of news posts from [cathedralknights.church](https://cathedralknights.church) grouped by month
 - A dot marks each officers' message you haven't read. Opening a message marks it read; swipe it (on Android, press and hold it) to mark it read or unread, or tap *Mark All as Read*. Which messages you've read stays on your device
+- A council message's link can be an email address or a phone number: tapping *Email* opens your email app and *Call* starts a call
 - Officers can schedule a message to start showing at a later time, with its notification sent then, and give it a time to expire, after which it leaves the app, the widgets and Apple Watch
 
 ### Changed

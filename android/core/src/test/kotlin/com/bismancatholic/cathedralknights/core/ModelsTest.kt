@@ -98,6 +98,15 @@ class ModelsTest {
     }
 
     @Test
+    fun messageLinksNameEmailAndPhone() {
+        assertEquals("Email", MessageLinks.title("mailto:gk@example.test"))
+        assertEquals("Call", MessageLinks.title("tel:+17015550100"))
+        assertEquals("Open link", MessageLinks.title("https://example.test/x"))
+        assertFalse(MessageLinks.isWebPage("mailto:gk@example.test"))
+        assertTrue(MessageLinks.isWebPage("HTTPS://example.test"))
+    }
+
+    @Test
     fun messagesCarryTheirExpiryAndReadsCarryOver() {
         val text = """
             {"messages":[

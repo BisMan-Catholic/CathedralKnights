@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.bismancatholic.cathedralknights.AppModel
 import com.bismancatholic.cathedralknights.AppState
 import com.bismancatholic.cathedralknights.core.Formats
+import com.bismancatholic.cathedralknights.core.MessageLinks
 import kotlinx.coroutines.launch
 
 /**
@@ -127,8 +128,9 @@ fun MessagesScreen(state: AppState, model: AppModel) {
                                     m.link?.let { link ->
                                         TextButton(onClick = {
                                             model.markRead(m)
-                                            context.openInApp(link)
-                                        }) { Text("Open link") }
+                                            // A mailto: or tel: link opens the email or phone app; a web page opens in the app.
+                                            if (MessageLinks.isWebPage(link)) context.openInApp(link) else context.openOutside(link)
+                                        }) { Text(MessageLinks.title(link)) }
                                     }
                                 }
                             }

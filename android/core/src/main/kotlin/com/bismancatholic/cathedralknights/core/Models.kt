@@ -192,6 +192,20 @@ data class CouncilMessage(
  * Which council messages he has read on this phone. A message is read once he opens it (or a notification or widget
  * opens it for him), and he can mark one read or unread, or every one read. Mirrors the iPhone app.
  */
+/** A council message's link: a web page, or a mailto: or tel: link that opens the email or phone app. */
+object MessageLinks {
+    private fun scheme(link: String) = link.substringBefore(':', "").lowercase()
+
+    fun isWebPage(link: String): Boolean = scheme(link) in setOf("http", "https")
+
+    /** "Email", "Call" or "Open link", like the iPhone app. */
+    fun title(link: String): String = when (scheme(link)) {
+        "mailto" -> "Email"
+        "tel" -> "Call"
+        else -> "Open link"
+    }
+}
+
 object MessageReads {
     /**
      * After a refresh: up to 1.5 the app counted every message up to the newest one he'd seen as read, so those stay

@@ -129,7 +129,15 @@ private struct SafariSheet: ViewModifier {
 
     func body(content: Content) -> some View {
         #if os(iOS)
-        content.sheet(item: $url) { SafariView(url: $0).ignoresSafeArea() }
+        // Web pages open in the in-app browser; a mailto: or tel: link (a council message can carry one) opens Mail or
+        // Phone instead, which the in-app browser can't.
+        content
+            .sheet(item: Binding(get: { url.flatMap { $0.isWebPage ? $0 : nil } }, set: { url = $0 })) { SafariView(url: $0).ignoresSafeArea() }
+            .onChange(of: url) { _, new in
+                guard let new, !new.isWebPage else { return }
+                UIApplication.shared.open(new)
+                url = nil
+            }
         #else
         content.onChange(of: url) { _, new in
             guard let new else { return }
@@ -138,4 +146,9 @@ private struct SafariSheet: ViewModifier {
         }
         #endif
     }
+}
+
+extension URL {
+    /// An http or https address, which the in-app browser can show.
+    var isWebPage: Bool { ["http", "https"].contains(scheme?.lowercased() ?? "") }
 }

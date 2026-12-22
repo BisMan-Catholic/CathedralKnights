@@ -66,6 +66,14 @@ final class CathedralKnightsTests: XCTestCase {
         XCTAssertEqual(decoded.messages.first?.expiresAt, date("2026-12-19T06:00:00Z"))
     }
 
+    func testMessageLinksNameEmailAndPhone() {
+        XCTAssertEqual(MessagesView.linkTitle(URL(string: "mailto:gk@example.test")!), "Email")
+        XCTAssertEqual(MessagesView.linkTitle(URL(string: "tel:+17015550100")!), "Call")
+        XCTAssertEqual(MessagesView.linkTitle(URL(string: "https://example.test/x")!), "Open link")
+        XCTAssertFalse(URL(string: "mailto:gk@example.test")!.isWebPage)
+        XCTAssertTrue(URL(string: "HTTPS://example.test")!.isWebPage)
+    }
+
     func testArrangeTabsIsNeverPartOfASavedOrder() {
         XCTAssertFalse(AppTab.defaultOrder.contains(.arrange))
         XCTAssertFalse(AppTab.normalized([.arrange, .card]).contains(.arrange))
