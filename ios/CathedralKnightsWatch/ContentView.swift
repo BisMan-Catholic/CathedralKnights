@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The Watch app's three pages, scrolled with the Digital Crown: events, messages and the card.
+/// The Watch app's pages, scrolled with the Digital Crown: events, messages, the card and About.
 enum WatchPage: String, Hashable {
-    case events, messages, card
+    case events, messages, card, about
 
     /// The page to open on, from "-page messages" (the screenshot tests), otherwise events.
     static var launchPage: WatchPage {
@@ -23,6 +23,7 @@ struct ContentView: View {
                 EventsPage().tag(WatchPage.events)
                 MessagesPage().tag(WatchPage.messages)
                 CardPage().tag(WatchPage.card)
+                AboutPage().tag(WatchPage.about)
             }
             .tabViewStyle(.verticalPage)
             .navigationDestination(for: WidgetEvent.self) { EventDetailView(event: $0) }

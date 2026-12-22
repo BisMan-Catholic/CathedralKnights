@@ -101,6 +101,20 @@ final class CathedralKnightsTests: XCTestCase {
         XCTAssertTrue(URL(string: "HTTPS://example.test")!.isWebPage)
     }
 
+    func testAboutIsTheLastTabAndJoinsAnOlderSavedOrder() {
+        XCTAssertEqual(AppTab.defaultOrder.last, .about)
+        XCTAssertEqual(AppTab.about.title, "About")
+        // A member who arranged his tabs before About existed gets it at the end, under More on iPhone.
+        let order = AppTab.normalized([.card, .home, .calendar, .messages, .news, .dues, .mcgivney, .resources, .join, .officers])
+        XCTAssertEqual(order.last, .about)
+        XCTAssertTrue(AppTab.about.isShown(to: nil))
+    }
+
+    func testAboutShowsTheVersionAndBuild() {
+        XCTAssertTrue(AppVersion.line.hasPrefix("Version "))
+        XCTAssertTrue(AppVersion.line.contains("(\(AppVersion.build))"))
+    }
+
     func testArrangeTabsIsNeverPartOfASavedOrder() {
         XCTAssertFalse(AppTab.defaultOrder.contains(.arrange))
         XCTAssertFalse(AppTab.normalized([.arrange, .card]).contains(.arrange))

@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocalLibrary
@@ -62,6 +63,7 @@ val AppTab.icon: ImageVector
         AppTab.RESOURCES -> Icons.Filled.LocalLibrary
         AppTab.JOIN -> Icons.Filled.PersonAdd
         AppTab.OFFICERS -> Icons.Filled.Shield
+        AppTab.ABOUT -> Icons.Filled.Info
     }
 
 /** The whole app: the tab bar (the first four tabs in the member's order, then More), and pages over it. */
@@ -139,6 +141,7 @@ fun AppScreen(model: AppModel) {
                     AppTab.RESOURCES -> ResourcesScreen(state)
                     AppTab.JOIN -> JoinScreen(state)
                     AppTab.OFFICERS -> OfficersScreen()
+                    AppTab.ABOUT -> AboutScreen(state)
                 }
             }
         }

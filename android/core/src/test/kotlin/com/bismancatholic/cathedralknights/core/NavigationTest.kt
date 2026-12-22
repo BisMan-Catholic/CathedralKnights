@@ -25,8 +25,18 @@ class NavigationTest {
         assertEquals(AppTab.HOME, AppTab.visible(order, isOfficer = false).first())
         assertFalse(AppTab.OFFICERS in AppTab.visible(order, isOfficer = false))
         assertEquals(order, AppTab.visible(order, isOfficer = true))
-        // A saved order from before Officers existed puts it last.
-        assertEquals(AppTab.OFFICERS, AppTab.normalized(listOf("HOME", "JOIN")).last())
+        // A saved order from before Officers existed puts it at the end, just before About.
+        assertEquals(listOf(AppTab.OFFICERS, AppTab.ABOUT), AppTab.normalized(listOf("HOME", "JOIN")).takeLast(2))
+    }
+
+    @Test
+    fun aboutIsTheLastTabAndJoinsAnOlderSavedOrder() {
+        assertEquals(AppTab.ABOUT, AppTab.defaultOrder.last())
+        assertEquals("About", AppTab.ABOUT.title)
+        // A member who arranged his tabs before About existed gets it last, under More, for members and officers alike.
+        val order = AppTab.normalized(listOf("CARD", "HOME", "OFFICERS"))
+        assertEquals(AppTab.ABOUT, order.last())
+        assertEquals(AppTab.ABOUT, AppTab.visible(order, isOfficer = false).last())
     }
 
     @Test

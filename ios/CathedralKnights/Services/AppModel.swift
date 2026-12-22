@@ -7,6 +7,8 @@ import SwiftUI
 
 enum AppTab: String, CaseIterable, Hashable, Identifiable {
     case home, calendar, messages, card, news, dues, mcgivney, resources, join, officers
+    /// The installed version and build, help links and the privacy policy.
+    case about
     /// Arrange Tabs, listed last under More on iPhone. Not a section of its own, so it's never in a saved order.
     case arrange
 
@@ -24,6 +26,7 @@ enum AppTab: String, CaseIterable, Hashable, Identifiable {
         case .resources: "Resources"
         case .join: "Join"
         case .officers: "Officers"
+        case .about: "About"
         case .arrange: "Arrange Tabs"
         }
     }
@@ -40,6 +43,7 @@ enum AppTab: String, CaseIterable, Hashable, Identifiable {
         case .resources: "books.vertical.fill"
         case .join: "hand.wave.fill"
         case .officers: "shield.lefthalf.filled"
+        case .about: "info.circle.fill"
         case .arrange: "square.grid.2x2.fill"
         }
     }

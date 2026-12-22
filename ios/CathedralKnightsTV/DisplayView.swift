@@ -36,9 +36,11 @@ private struct SlidesView: View {
                     .transition(.opacity)
             } else {
                 StartView(failed: model.loadFailed, empty: model.loaded, pairedName: model.pairedName)
+                VersionFooter()
             }
             if model.paused {
                 PausedBadge()
+                VersionFooter()
             }
         }
         .animation(.easeInOut(duration: 0.8), value: model.current?.id)
@@ -92,6 +94,7 @@ private struct PairingView: View {
                 }
             }
             .padding(80)
+            VersionFooter()
         }
     }
 }
@@ -153,6 +156,24 @@ private struct StartView: View {
                 ProgressView()
             }
         }
+    }
+}
+
+/// The installed version and build, small at the bottom of the pairing and start screens, and over a slide only
+/// while Play/Pause holds it, so an officer can tell which build the parish hall's Apple TV has.
+private struct VersionFooter: View {
+    var body: some View {
+        VStack {
+            Spacer()
+            Text(AppVersion.line)
+                .font(.system(size: 22))
+                .foregroundStyle(.white.opacity(0.7))
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
+                .background(Theme.navy.opacity(0.6), in: Capsule())
+                .accessibilityIdentifier("aboutVersion")
+        }
+        .padding(.bottom, 40)
     }
 }
 

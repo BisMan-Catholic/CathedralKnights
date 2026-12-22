@@ -15,7 +15,10 @@ enum class AppTab(val title: String) {
     JOIN("Join"),
 
     /** The officers' page on the council server, only for members the roster marks as officers. */
-    OFFICERS("Officers");
+    OFFICERS("Officers"),
+
+    /** The installed version and build, help links and the privacy policy. */
+    ABOUT("About");
 
     companion object {
         /** How many tabs fit in the bottom bar before the rest go under More. */

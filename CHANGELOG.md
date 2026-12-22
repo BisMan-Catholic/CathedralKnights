@@ -18,6 +18,7 @@ follow [Semantic Versioning](https://semver.org/).
 - An officers' message can show a picture, and the event it's about, with a second notification as a reminder before the event
 - Officers can send a message to some members only, like officers or 4th degree members: it shows, with its notifications, to those members while they're signed in
 - Officers see how many phones opened each message. Opening one sends the council's server a random code made on your device, never your name or member number
+- An *About* tab on iPhone, iPad, Mac and Android, like the ones in Two Cents and Cana: the version and build installed, with help and feedback links and the privacy policy. On iPhone it's under More, and on Apple Watch it's the last page, after your card. The Apple TV shows its version and build at the bottom of the pairing and start screens, and while Play/Pause holds a slide
 
 ### Changed
 - *Messages* shows only officers' messages; the website's news moved to the new *News* tab
