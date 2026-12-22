@@ -320,6 +320,19 @@ describe("a year of news", () => {
     const down = await newsForYear(async (url) => (url.includes("aggregateStream") ? Promise.reject(new Error("down")) : fx("news.xml")),
       { feedUrl: "https://feed.example.test/news", website: site, timeZone: "America/Chicago", now: new Date("2026-12-21T18:00:00Z") });
     expect(down.map((i) => i.id)).toEqual(feed.map((i) => i.id));
+
+    // When the feed itself fails, the website's first news page stands in for it.
+    const noFeed = await newsForYear(
+      async (url) => {
+        if (url === newsStreamUrl(site, 0)) return fx("news-stream.html");
+        throw new Error(`${url} -> 403`);
+      },
+      { feedUrl: "https://feed.example.test/news", website: site, timeZone: "America/Chicago", now: new Date("2026-12-17T18:00:00Z") },
+    );
+    expect(noFeed.map((i) => i.title)).toEqual([
+      "March 2026 Knight of the Month announced", "March 2026 Family of the Month announced", "January 2026 Knight of the Month announced",
+      "January 2025 Knight and Family of the Month announced",
+    ]);
   });
 });
 
@@ -618,6 +631,17 @@ describe("API + Wallet", () => {
     expect(post.status).toBe(302);
     const msgs = await (await app.request("/api/messages")).json();
     expect(msgs.messages[0]).toMatchObject({ title: "Breakfast", body: "Sign up to cook" });
+  });
+
+  it("keeps the last news list that loaded for when the website can't be read", async () => {
+    const first = await (await app.request("/api/news")).json();
+    expect(first.items.length).toBeGreaterThan(0);
+    const down = createApp(db, { fetchText: async () => Promise.reject(new Error("website down")) });
+    const res = await down.request("/api/news");
+    expect(res.status).toBe(200);
+    expect((await res.json()).items).toEqual(first.items);
+    const empty = createApp(openDb(":memory:"), { fetchText: async () => Promise.reject(new Error("website down")) });
+    expect((await empty.request("/api/news")).status).toBe(502);
   });
 
   it("schedules council messages, shows them only from their active time to their expiry, and edits them", async () => {
