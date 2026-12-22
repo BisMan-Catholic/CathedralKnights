@@ -56,7 +56,7 @@ enum WidgetRefresher {
         // Re-read just before writing, in case the app saved meanwhile (a sign-in, say).
         WidgetStore.update { latest in
             if let events { latest.setEvents(events.events.map(WidgetEvent.init), at: now) }
-            if let messages { latest.setMessages(messages.map(WidgetMessage.init)) }
+            if let messages { latest.setPublicMessages(messages.map(WidgetMessage.init), at: now) }
             latest.contentUpdated = now
             snapshot = latest
         }

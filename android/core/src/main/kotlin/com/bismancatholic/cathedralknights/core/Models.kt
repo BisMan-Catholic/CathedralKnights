@@ -183,15 +183,25 @@ data class CouncilMessage(
     @Serializable(with = InstantSerializer::class) val postedAt: Instant,
     /** When officers set it to stop showing, if they did. Missing from servers before 1.6. */
     @Serializable(with = InstantSerializer::class) val expiresAt: Instant? = null,
+    /** Kept at the top of Messages until it expires. Missing from older servers. */
+    val pinned: Boolean = false,
+    /** Meant for some members only (officers, say), so it shows only while he's signed in. Missing from older servers. */
+    val limited: Boolean = false,
+    /** A picture officers added from the council's library. Missing from older servers. */
+    val imageUrl: String? = null,
+    /** The calendar event it's about, when officers set a reminder for it. Missing from older servers. */
+    val event: MessageEvent? = null,
 ) {
     /** The server only sends messages that are showing; this drops one that expires while the app keeps an older copy. */
     fun isLive(at: Instant = Instant.now()): Boolean = expiresAt?.isAfter(at) ?: true
 }
 
-/**
- * Which council messages he has read on this phone. A message is read once he opens it (or a notification or widget
- * opens it for him), and he can mark one read or unread, or every one read. Mirrors the iPhone app.
- */
+@Serializable
+data class MessageEvent(
+    val title: String,
+    @Serializable(with = InstantSerializer::class) val start: Instant,
+)
+
 /** A council message's link: a web page, or a mailto: or tel: link that opens the email or phone app. */
 object MessageLinks {
     private fun scheme(link: String) = link.substringBefore(':', "").lowercase()
@@ -206,6 +216,10 @@ object MessageLinks {
     }
 }
 
+/**
+ * Which council messages he has read on this phone. A message is read once he opens it (or a notification or widget
+ * opens it for him), and he can mark one read or unread, or every one read. Mirrors the iPhone app.
+ */
 object MessageReads {
     /**
      * After a refresh: up to 1.5 the app counted every message up to the newest one he'd seen as read, so those stay

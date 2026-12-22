@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,7 +17,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Icon
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -49,8 +54,8 @@ import com.bismancatholic.cathedralknights.core.MessageLinks
 import kotlinx.coroutines.launch
 
 /**
- * Officers' messages to the council, newest first. A dot marks the ones he hasn't read on this phone: opening a message
- * reads it, and a long press marks one read or unread. News from the website has its own tab.
+ * Officers' messages to the council, the pinned one first, then newest first. A dot marks the ones he hasn't read on this
+ * phone: opening a message reads it, and a long press marks one read or unread. News from the website has its own tab.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -65,7 +70,7 @@ fun MessagesScreen(state: AppState, model: AppModel) {
         val id = state.focusedMessageId ?: return@LaunchedEffect
         val index = state.messages.indexOfFirst { it.id == id }
         if (index < 0) return@LaunchedEffect
-        model.markRead(state.messages[index])
+        model.opened(state.messages[index])
         expanded = expanded + id
         list.animateScrollToItem(index)
         model.clearFocusedMessage()
@@ -100,7 +105,7 @@ fun MessagesScreen(state: AppState, model: AppModel) {
                                 .combinedClickable(
                                     onClick = {
                                         expanded = if (open) expanded - m.id else expanded + m.id
-                                        model.markRead(m)
+                                        model.opened(m)
                                     },
                                     onLongClick = { menuFor = m.id },
                                     onLongClickLabel = if (read) "Mark as unread" else "Mark as read",
@@ -118,16 +123,36 @@ fun MessagesScreen(state: AppState, model: AppModel) {
                             )
                             Column(Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.Top) {
+                                    if (m.pinned) {
+                                        Icon(
+                                            Icons.Filled.PushPin,
+                                            contentDescription = "Pinned",
+                                            tint = MaterialTheme.colorScheme.tertiary,
+                                            modifier = Modifier.padding(end = 4.dp).size(16.dp),
+                                        )
+                                    }
                                     Text(m.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                     Text(Formats.relative(m.postedAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
+                                m.imageUrl?.let { RemoteImage(it, Modifier.padding(vertical = 6.dp).fillMaxWidth().aspectRatio(16f / 9f)) }
                                 Text(m.body, style = MaterialTheme.typography.bodyMedium, maxLines = if (open) Int.MAX_VALUE else 4)
+                                m.event?.let { event ->
+                                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                                        Text(
+                                            "${event.title}, ${Formats.eventString(event.start)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(start = 4.dp),
+                                        )
+                                    }
+                                }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     m.author?.let { Text("— $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                                     Spacer(Modifier.weight(1f))
                                     m.link?.let { link ->
                                         TextButton(onClick = {
-                                            model.markRead(m)
+                                            model.opened(m)
                                             // A mailto: or tel: link opens the email or phone app; a web page opens in the app.
                                             if (MessageLinks.isWebPage(link)) context.openInApp(link) else context.openOutside(link)
                                         }) { Text(MessageLinks.title(link)) }

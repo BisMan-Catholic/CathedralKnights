@@ -133,6 +133,27 @@ class ModelsTest {
         val decoded = json.decodeFromString<WidgetSnapshot>(json.encodeToString(WidgetSnapshot.serializer(), snapshot))
         assertEquals(Instant.parse("2026-12-19T06:00:00Z"), decoded.messages.first().expiresAt)
     }
+
+    @Test
+    fun pinnedMessagesComeFirstAndOnesForSomeMembersGoOnSignOut() {
+        val text = """
+            {"messages":[
+              {"id":3,"title":"Sir Knights","body":"Meet early","postedAt":"2026-12-10T14:00:00.000Z","pinned":true,"limited":true,
+               "imageUrl":"https://example.test/api/display/pictures/4?v=1","event":{"title":"Monthly Council Meeting","start":"2026-12-18T01:00:00.000Z"}},
+              {"id":5,"title":"Everyone","body":"Hello","postedAt":"2026-12-12T14:00:00.000Z","pinned":false,"limited":false,"imageUrl":null,"event":null}
+            ]}
+        """.trimIndent()
+        val messages = json.decodeFromString<MessagesResponse>(text).messages
+        assertTrue(messages[0].pinned)
+        assertEquals(MessageEvent("Monthly Council Meeting", Instant.parse("2026-12-18T01:00:00Z")), messages[0].event)
+        assertEquals("https://example.test/api/display/pictures/4?v=1", messages[0].imageUrl)
+        assertFalse(messages[1].pinned)
+        assertNull(messages[1].event)
+
+        val snapshot = WidgetSnapshot().withMessages(messages.reversed().map { WidgetMessage(it) }, Instant.parse("2026-12-12T15:00:00Z"))
+        assertEquals(listOf(3, 5), snapshot.messages.map { it.id })
+        assertEquals(listOf(5), snapshot.withoutLimitedMessages().messages.map { it.id })
+    }
 }
 
 internal fun event(

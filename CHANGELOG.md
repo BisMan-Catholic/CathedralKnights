@@ -14,6 +14,10 @@ follow [Semantic Versioning](https://semver.org/).
 - A dot marks each officers' message you haven't read. Opening a message marks it read; swipe it (on Android, press and hold it) to mark it read or unread, or tap *Mark All as Read*. Which messages you've read stays on your device
 - A council message's link can be an email address or a phone number: tapping *Email* opens your email app and *Call* starts a call
 - Officers can schedule a message to start showing at a later time, with its notification sent then, and give it a time to expire, after which it leaves the app, the widgets and Apple Watch
+- A pinned officers' message stays at the top of *Messages*, and the widgets, until it expires, marked with a pin
+- An officers' message can show a picture, and the event it's about, with a second notification as a reminder before the event
+- Officers can send a message to some members only, like officers or 4th degree members: it shows, with its notifications, to those members while they're signed in
+- Officers see how many phones opened each message. Opening one sends the council's server a random code made on your device, never your name or member number
 
 ### Changed
 - *Messages* shows only officers' messages; the website's news moved to the new *News* tab

@@ -54,7 +54,7 @@ final class WatchModel: ObservableObject {
         let newMessages = councilMessages.map { $0.map(WidgetMessage.init) }
         WidgetStore.update { snapshot in
             if let newEvents { snapshot.setEvents(newEvents, at: now) }
-            if let newMessages { snapshot.setMessages(newMessages) }
+            if let newMessages { snapshot.setMessages(newMessages, at: now) }
             if newEvents != nil, newMessages != nil { snapshot.contentUpdated = now }
         }
         if let newEvents {
@@ -63,7 +63,10 @@ final class WatchModel: ObservableObject {
             events = trimmed.events
         }
         if let newMessages {
-            messages = Array(newMessages.filter { $0.isLive(at: now) }.sorted { $0.postedAt > $1.postedAt }.prefix(Self.maxMessages))
+            // The watch never signs in, so messages meant for some members stay on the iPhone. The pinned one comes first.
+            messages = Array(newMessages.filter { $0.isLive(at: now) }
+                .sorted { ($0.pinned == true ? 1 : 0, $0.postedAt) > ($1.pinned == true ? 1 : 0, $1.postedAt) }
+                .prefix(Self.maxMessages))
         }
         WidgetCenter.shared.reloadAllTimelines()
     }

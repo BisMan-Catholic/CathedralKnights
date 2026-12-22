@@ -102,7 +102,14 @@ struct APIClient: Sendable {
     func config() async throws -> CouncilConfig { try await get("api/config") }
     func events(days: Int = 120) async throws -> EventsResponse { try await get("api/events", query: [URLQueryItem(name: "days", value: String(days))]) }
     func news() async throws -> [NewsItem] { try await get("api/news", as: NewsResponse.self).items }
+    /// Signed in, the session goes along, so messages meant for some members (officers, say) come too.
     func messages() async throws -> [CouncilMessage] { try await get("api/messages", as: MessagesResponse.self).messages }
+
+    /// Tells the server a message was opened, for the count officers see. reader is a random code made once on this
+    /// device, never the member number.
+    func reportRead(messageID: Int, reader: String) async throws {
+        _ = try await send(request("api/messages/\(messageID)/read", method: "POST", body: try Self.encoder.encode(["reader": reader])))
+    }
 
     /// allowPastDue: a member who's behind on dues is signed in too, and the app holds his card back.
     func verify(memberNumber: String, lastName: String) async throws -> VerifyResponse {

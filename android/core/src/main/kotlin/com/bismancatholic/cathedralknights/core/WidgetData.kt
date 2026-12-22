@@ -48,8 +48,12 @@ data class WidgetMessage(
     @Serializable(with = InstantSerializer::class) val postedAt: Instant,
     /** When officers set it to stop showing. Missing from snapshots saved before 1.6. */
     @Serializable(with = InstantSerializer::class) val expiresAt: Instant? = null,
+    /** Kept at the top until it expires. Missing from snapshots saved before 1.6. */
+    val pinned: Boolean = false,
+    /** Meant for some members only, so it goes once he signs out. Missing from snapshots saved before 1.6. */
+    val limited: Boolean = false,
 ) {
-    constructor(m: CouncilMessage) : this(m.id, m.title, m.body, m.author, m.postedAt, m.expiresAt)
+    constructor(m: CouncilMessage) : this(m.id, m.title, m.body, m.author, m.postedAt, m.expiresAt, m.pinned, m.limited)
 
     fun isLive(at: Instant = Instant.now()): Boolean = expiresAt?.isAfter(at) ?: true
 }
@@ -93,8 +97,12 @@ data class WidgetSnapshot(
         )
     }
 
+    /** The messages to show, the pinned one first, then newest first. */
     fun withMessages(messages: List<WidgetMessage>, at: Instant = Instant.now()): WidgetSnapshot =
-        copy(messages = messages.filter { it.isLive(at) }.sortedByDescending { it.postedAt }.take(MAX_MESSAGES))
+        copy(messages = messages.filter { it.isLive(at) }.sortedWith(compareByDescending<WidgetMessage> { it.pinned }.thenByDescending { it.postedAt }).take(MAX_MESSAGES))
+
+    /** After signing out: messages meant for some members go. */
+    fun withoutLimitedMessages(): WidgetSnapshot = copy(messages = messages.filterNot { it.limited })
 
     /** The saved messages still showing: one can expire before the next refresh. */
     fun liveMessages(at: Instant = Instant.now()): List<WidgetMessage> = messages.filter { it.isLive(at) }

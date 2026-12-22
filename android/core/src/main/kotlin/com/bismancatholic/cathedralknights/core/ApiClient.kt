@@ -84,12 +84,24 @@ class ApiClient(
     @Serializable
     private data class GoogleWalletLink(val url: String)
 
+    @Serializable
+    private data class ReadBody(val reader: String)
+
     // Endpoints
 
     suspend fun config(): CouncilConfig = get("api/config")
     suspend fun events(days: Int = 120): EventsResponse = get("api/events", mapOf("days" to days.toString()))
     suspend fun news(): List<NewsItem> = get<NewsResponse>("api/news").items
+    /** Signed in, the session goes along, so messages meant for some members (officers, say) come too. */
     suspend fun messages(): List<CouncilMessage> = get<MessagesResponse>("api/messages").messages
+
+    /**
+     * Tells the server a message was opened, for the count officers see. reader is a random code made once on this
+     * phone, never the member number.
+     */
+    suspend fun reportRead(messageId: Int, reader: String) {
+        send("api/messages/$messageId/read", "POST", body = json.encodeToString(ReadBody.serializer(), ReadBody(reader)))
+    }
 
     suspend fun verify(memberNumber: String, lastName: String): VerifyResponse =
         decode(send("api/members/verify", "POST", body = json.encodeToString(VerifyBody.serializer(), VerifyBody(memberNumber, lastName, allowPastDue = true))))

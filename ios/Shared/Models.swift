@@ -188,9 +188,24 @@ struct CouncilMessage: Decodable, Identifiable, Hashable, Sendable {
     let postedAt: Date
     /// When officers set it to stop showing, if they did. Missing from servers before 1.6.
     var expiresAt: Date? = nil
+    /// Kept at the top of Messages until it expires. Missing from older servers.
+    var pinned: Bool? = nil
+    /// Meant for some members only (officers, say), so it shows only while he's signed in. Missing from older servers.
+    var limited: Bool? = nil
+    /// A picture officers added from the council's library. Missing from older servers.
+    var imageUrl: URL? = nil
+    /// The calendar event it's about, when officers set a reminder for it. Missing from older servers.
+    var event: MessageEvent? = nil
+
+    var isPinned: Bool { pinned == true }
 
     /// The server only sends messages that are showing; this drops one that expires while the app keeps an older copy.
     func isLive(at date: Date = .now) -> Bool { expiresAt.map { $0 > date } ?? true }
+}
+
+struct MessageEvent: Decodable, Hashable, Sendable {
+    let title: String
+    let start: Date
 }
 
 struct MessagesResponse: Decodable, Sendable { let messages: [CouncilMessage] }

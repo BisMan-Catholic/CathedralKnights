@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Officers' messages to the council, newest first. A blue dot marks the ones he hasn't read on this device: opening a
-/// message reads it, and swiping (or the context menu) marks one read or unread. News from the website has its own tab.
+/// Officers' messages to the council, the pinned one first, then newest first. A blue dot marks the ones he hasn't read
+/// on this device: opening a message reads it, and swiping (or the context menu) marks one read or unread. News from the
+/// website has its own tab.
 struct MessagesView: View {
     @Environment(AppModel.self) private var model
     @State private var safariURL: URL?
@@ -38,7 +39,7 @@ struct MessagesView: View {
     /// A notification, widget or the Home tab opened this message: show it in full and count it as read.
     private func focus(_ id: Int?, proxy: ScrollViewProxy) {
         guard let id else { return }
-        if let message = model.messages.first(where: { $0.id == id }) { model.markRead(message) }
+        if let message = model.messages.first(where: { $0.id == id }) { model.opened(message) }
         expanded.insert(id)
         withAnimation { proxy.scrollTo(id, anchor: .top) }
         model.focusedMessageID = nil
@@ -54,20 +55,36 @@ struct MessagesView: View {
                 .accessibilityHidden(read)
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
+                    if m.isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .accessibilityLabel("Pinned")
+                    }
                     Text(m.title).font(.headline)
                     Spacer()
                     Text(m.postedAt, format: .relative(presentation: .named)).font(.caption).foregroundStyle(.secondary)
                 }
+                if let imageUrl = m.imageUrl { picture(imageUrl) }
                 Text(m.body)
                     .font(.subheadline)
                     .lineLimit(expanded.contains(m.id) ? nil : 4)
                     .textSelection(.enabled)
+                if let event = m.event {
+                    Label {
+                        Text("\(event.title), \(event.start, format: .dateTime.weekday(.wide).month().day().hour().minute())")
+                    } icon: {
+                        Image(systemName: "calendar")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
                 HStack {
                     if let author = m.author { Text("— \(author)").font(.caption).foregroundStyle(.secondary) }
                     Spacer()
                     if let link = m.link {
                         Button(Self.linkTitle(link)) {
-                            model.markRead(m)
+                            model.opened(m)
                             safariURL = link
                         }
                         .font(.caption.bold())
@@ -80,13 +97,29 @@ struct MessagesView: View {
         .contentShape(Rectangle())
         .onTapGesture {
             expanded.formSymmetricDifference([m.id])
-            model.markRead(m)
+            model.opened(m)
         }
         .swipeActions(edge: .leading) {
             readButton(m, read: read).tint(.accentColor)
         }
         .contextMenu { readButton(m, read: read) }
         .id(m.id)
+    }
+
+    /// The message's picture, as wide as the text and at most 220 points tall.
+    private func picture(_ url: URL) -> some View {
+        AsyncImage(url: url) { phase in
+            if let image = phase.image {
+                image.resizable().scaledToFit()
+            } else if phase.error != nil {
+                EmptyView()
+            } else {
+                Color.secondary.opacity(0.12).frame(height: 120)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: 220)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .accessibilityHidden(true)
     }
 
     /// "Email" for a mailto: link, "Call" for a tel: link, "Open link" for a web page.
