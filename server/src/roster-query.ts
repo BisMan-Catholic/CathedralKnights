@@ -52,8 +52,8 @@ const SORT_COLUMNS = [
 ] as const;
 
 /** The Type and Class columns, named as the roster shows them (an A or D member is Associate, R is Regular, H is Honorary). */
-const TYPE_NAME = SORT_COLUMNS[3];
-const CLASS_NAME = SORT_COLUMNS[4];
+export const TYPE_NAME = SORT_COLUMNS[3];
+export const CLASS_NAME = SORT_COLUMNS[4];
 
 export function rosterFilters(params: Record<string, string | undefined>): RosterFilters {
   const integer = (value: string | undefined, fallback: number) => {

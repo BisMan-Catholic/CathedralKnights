@@ -8,7 +8,7 @@ import { openSqlite } from "./platform/node-sqlite.js";
 import { folderBackups } from "./platform/node-backups.js";
 import { councilDate, rosterKey, runBackup } from "./backup.js";
 import { keepCardsPaidAhead } from "./cards.js";
-import { sendDueNotifications } from "./messages.js";
+import { sendDueNotifications, sendDueReminders } from "./messages.js";
 import { refreshNewsIfDue } from "./feeds/news.js";
 import { cachedFetch } from "./util/cache.js";
 import { dirname, join } from "node:path";
@@ -48,10 +48,14 @@ if (config.databasePath !== ":memory:") {
   const newsFetch = cachedFetch(0);
   // Every minute: the notifications of scheduled council messages that have started showing.
   setInterval(() => {
-    sendDueNotifications(db, nodeApns).then(
-      (r) => r.messages && console.log(`scheduled messages: ${r.messages} sent to ${r.sent} phone(s)`),
-      (e) => console.error("scheduled messages failed", e),
-    );
+    sendDueNotifications(db, nodeApns)
+      .then(async (r) => {
+        if (r.messages) console.log(`scheduled messages: ${r.messages} sent to ${r.sent} phone(s)`);
+        // Reminders before the events messages are about.
+        const reminders = await sendDueReminders(db, nodeApns, undefined, config.council.timeZone);
+        if (reminders.messages) console.log(`message reminders: ${reminders.messages} sent to ${reminders.sent} phone(s)`);
+      })
+      .catch((e) => console.error("scheduled messages failed", e));
     // The website's news for the News tab, at most hourly (src/feeds/news.ts).
     refreshNewsIfDue(db, newsFetch, { feedUrl: config.feeds.news, website: config.council.website, timeZone: config.council.timeZone })
       .catch((e) => console.error("news refresh failed", e));

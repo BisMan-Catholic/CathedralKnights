@@ -42,11 +42,15 @@ export function webRoutes(db: DB, googleFetch?: FetchFn) {
       The Council's own server, hosted on Cloudflare in the Council's account, provides the calendar, news, messages and membership cards.</p>
       <h2>What we collect</h2>
       <p><strong>Calendar and news</strong> come from the Council's and parish's public websites. Reading them, and the officers'
-      messages, sends us nothing about you. For the News tab, our server keeps a copy of the Council's website news posts (title, date,
+      messages, sends us nothing about you, apart from your session code when you're signed in (see Messages). For the News tab, our server keeps a copy of the Council's website news posts (title, date,
       link, picture and opening words) for a year. So the Apple TV display can keep showing them, our server keeps a copy of the Knight and
       Family of the Month and of the Year announcements from the Council's website news (who was chosen and a link to their photo there). It also keeps the pictures officers upload for the display (a QR code, a logo and picture slides) and, for each Apple TV an officer pairs with the display, the name the officer gives it, which officer paired it and when, and when it last asked for slides, until it's unpaired.</p>
-      <p><strong>Messages you've read.</strong> Which officers' messages you've read is kept only on your device, for the dots and the
-      count on the Messages tab, and is never sent to us.</p>
+      <p><strong>Messages.</strong> Which officers' messages you've read is kept on your device, for the dots and the count on the
+      Messages tab. When you open a message, the app tells us, with a random code made once on your device that isn't your member number
+      or tied to you, so officers can see how many phones opened it, never who. We keep only a scrambled form of that code, until the
+      message is deleted. Officers can send a message to some members only, like officers or 4th degree members: when you're signed in,
+      the app asks for messages with your session code, so we can include the ones meant for you. We don't keep a record of which
+      messages you were shown.</p>
       <p><strong>Signing in.</strong> You sign in with your member number and last name. We check them against the Council's own
       membership roster, which officers maintain and which holds each member's name, member number, degree, council and assembly
       numbers, and when dues are paid through. The app doesn't collect the roster. Signing in creates a random session code, kept on

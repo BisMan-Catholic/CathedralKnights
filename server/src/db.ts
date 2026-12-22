@@ -175,7 +175,27 @@ CREATE TABLE IF NOT EXISTS messages (
   active_at   INTEGER,
   expires_at  INTEGER,
   -- Send a notification when it starts showing; pushed says it has gone out.
-  notify      INTEGER NOT NULL DEFAULT 0
+  notify      INTEGER NOT NULL DEFAULT 0,
+  -- Who it's for (JSON: officers, degrees, types, classes), or NULL for everyone.
+  audience    TEXT,
+  -- Kept at the top of the list until it expires.
+  pinned      INTEGER NOT NULL DEFAULT 0,
+  -- A picture from the Slides tab's library (display_library.id).
+  picture_id  INTEGER,
+  -- The calendar event it's about, and a second notification a set time before it.
+  event_title      TEXT,
+  event_start      INTEGER,
+  reminder_at      INTEGER,
+  reminder_pushed  INTEGER NOT NULL DEFAULT 0
+);
+
+-- Who has opened each council message, as a hash of a random number the app makes on each device (not who they are),
+-- so officers see how many have read it.
+CREATE TABLE IF NOT EXISTS message_reads (
+  message_id  INTEGER NOT NULL,
+  reader      TEXT NOT NULL,
+  at          INTEGER NOT NULL,
+  PRIMARY KEY (message_id, reader)
 );
 
 -- One row per member per change: who made it, when, and each field's old and new value (JSON).
@@ -372,6 +392,13 @@ export const MIGRATIONS: [table: string, column: string, definition: string][] =
   ["messages", "active_at", "INTEGER"],
   ["messages", "expires_at", "INTEGER"],
   ["messages", "notify", "INTEGER NOT NULL DEFAULT 0"],
+  ["messages", "audience", "TEXT"],
+  ["messages", "pinned", "INTEGER NOT NULL DEFAULT 0"],
+  ["messages", "picture_id", "INTEGER"],
+  ["messages", "event_title", "TEXT"],
+  ["messages", "event_start", "INTEGER"],
+  ["messages", "reminder_at", "INTEGER"],
+  ["messages", "reminder_pushed", "INTEGER NOT NULL DEFAULT 0"],
 ];
 
 

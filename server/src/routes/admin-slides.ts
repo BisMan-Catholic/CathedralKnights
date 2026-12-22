@@ -139,6 +139,10 @@ export function slidesRoutes(admin: Hono<AdminEnv>, db: DB, fetchText: (url: str
       const note = (id: number, where: string) => used.set(id, [...(used.get(id) ?? []), where]);
       for (const k of SLIDE_KINDS) if (parts?.layouts[k]) for (const id of picturesUsed(parts.layouts[k]!)) note(id, KINDS[k].label);
       for (const s of custom) for (const id of picturesUsed(s.layout)) note(id, s.title);
+      // Council messages can show a library picture too.
+      for (const r of await db.all<{ picture_id: number; title: string }>("SELECT picture_id, title FROM messages WHERE picture_id IS NOT NULL")) {
+        note(Number(r.picture_id), `the message “${r.title}”`);
+      }
       body = `<div class="card"><h2>Pictures</h2>
         <p class="muted">Pictures for the slides: QR codes, logos, flyers or whole slides made somewhere else. Pick them in the editor on the Edit tab. PNG or JPEG, up to 1.4 MB each (whole slides look best at 1920 × 1080 pixels), up to ${MAX_LIBRARY_PICTURES} pictures.</p>
         ${library.length < MAX_LIBRARY_PICTURES ? `<form method="post" action="/admin/slides/pictures" enctype="multipart/form-data">
@@ -151,7 +155,7 @@ export function slidesRoutes(admin: Hono<AdminEnv>, db: DB, fetchText: (url: str
         <div class="card">${library.length ? `<div class="pictures-grid">${library.map((p) => {
           const where = used.get(p.id) ?? [];
           return `<div><img src="${esc(libraryUrl(config.publicUrl, p))}" alt="${esc(p.title)}" loading="lazy"><p><strong>${esc(p.title)}</strong><br><span class="muted">${where.length ? `On ${esc([...new Set(where)].join(", "))}` : "Not on a slide"}</span></p>
-            <form method="post" action="/admin/slides/pictures/${p.id}/delete"${where.length ? ` onsubmit="return confirm('This picture is on a slide. Delete it anyway?')"` : ""}><button type="submit" class="btn secondary danger">Delete</button></form></div>`;
+            <form method="post" action="/admin/slides/pictures/${p.id}/delete"${where.length ? ` onsubmit="return confirm('This picture is in use. Delete it anyway?')"` : ""}><button type="submit" class="btn secondary danger">Delete</button></form></div>`;
         }).join("")}</div>` : `<p>No pictures yet.</p>`}</div>`;
     } else {
       // The editor, for one kind of slide or one custom slide.

@@ -5,7 +5,7 @@ import { d1, type D1Like } from "./platform/d1.js";
 import { r2Backups, runBackup, type R2Like } from "./backup.js";
 import { apnsHost, apnsReason, type ApnsTransport, type PushResult } from "./push/apns.js";
 import { keepCardsPaidAhead } from "./cards.js";
-import { sendDueNotifications } from "./messages.js";
+import { sendDueNotifications, sendDueReminders } from "./messages.js";
 import { refreshNewsIfDue } from "./feeds/news.js";
 import { config } from "./config.js";
 import { cachedFetch } from "./util/cache.js";
@@ -66,10 +66,14 @@ export default {
     const db = d1(env.DB);
     if (event.cron === "*/5 * * * *") {
       ctx.waitUntil(
-        sendDueNotifications(db, workerApns(env)).then(
-          (r) => r.messages && console.log(`scheduled messages: ${r.messages} sent to ${r.sent} phone(s)`),
-          (e) => console.error("scheduled messages failed", e),
-        ),
+        sendDueNotifications(db, workerApns(env))
+          .then(async (r) => {
+            if (r.messages) console.log(`scheduled messages: ${r.messages} sent to ${r.sent} phone(s)`);
+            // Reminders before the events messages are about.
+            const reminders = await sendDueReminders(db, workerApns(env), undefined, config.council.timeZone);
+            if (reminders.messages) console.log(`message reminders: ${reminders.messages} sent to ${reminders.sent} phone(s)`);
+          })
+          .catch((e) => console.error("scheduled messages failed", e)),
       );
       // The website's news for the News tab, at most hourly (src/feeds/news.ts).
       ctx.waitUntil(

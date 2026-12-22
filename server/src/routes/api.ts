@@ -5,9 +5,9 @@ import { config, walletConfigured } from "../config.js";
 import { type DB, now } from "../db.js";
 import { expandCalendar, listedEvents, listedEventUrl, mergeCalendars, parishEventsUrl, type CalendarEvent } from "../feeds/calendar.js";
 import { archivedNews, refreshNews, type NewsItem } from "../feeds/news.js";
-import { liveMessages, messageJson } from "../messages.js";
+import { liveMessages, messageJson, recordRead } from "../messages.js";
 import { eventsPageUrl, loadDisplay } from "../feeds/display-feed.js";
-import { getLibraryPicture } from "../display-uploads.js";
+import { getLibraryPicture, libraryUrl, listLibrary } from "../display-uploads.js";
 import { deviceForToken, pairingStatus, startPairing } from "../display-devices.js";
 import type { FetchFn } from "../util/google-auth.js";
 import { GoogleWalletError, googleSaveUrl, googleWalletConfigured } from "../passes/google.js";
@@ -217,9 +217,27 @@ export function apiRoutes({ db, apns, fetchText, googleFetch }: Deps) {
 
   // Only the messages showing now: a scheduled message stays out until its active time, and an expired one is gone.
   // expiresAt lets the apps (1.6 and later) drop a message from their saved copy when it expires while offline.
+  // A message for some members (its audience) shows only to a signed-in member in it: the apps send his session.
   api.get("/messages", async (c) => {
     c.header("cache-control", "no-store");
-    return c.json({ messages: (await liveMessages(db)).map(messageJson) });
+    const token = c.req.header("authorization")?.replace(/^Bearer\s+/i, "");
+    const member = token ? await memberForSession(db, token) : undefined;
+    const messages = await liveMessages(db, undefined, undefined, member?.memberNumber);
+    const pictures = messages.some((m) => m.pictureId != null)
+      ? new Map((await listLibrary(db)).map((p) => [p.id, libraryUrl(config.publicUrl, p)]))
+      : new Map<number, string>();
+    return c.json({ messages: messages.map((m) => messageJson(m, m.pictureId == null ? null : pictures.get(m.pictureId) ?? null)) });
+  });
+
+  // An app opened a message: the dashboard shows officers how many phones did. reader is a random ID the app makes
+  // once per install, never a member number, so the count can't say who.
+  const readLimit = sharedLimiter(db, "message-read", 120, 3600);
+  api.post("/messages/:id/read", async (c) => {
+    const id = Number(c.req.param("id"));
+    const parsed = z.object({ reader: z.string().regex(/^[A-Za-z0-9-]{16,64}$/) }).safeParse(await c.req.json().catch(() => ({})));
+    if (!Number.isSafeInteger(id) || id < 1 || !parsed.success) return c.json({ error: "invalid" }, 400);
+    if (!(await readLimit(clientIp((n) => c.req.header(n))))) return c.json({ error: "rate_limited" }, 429);
+    return (await recordRead(db, id, parsed.data.reader)) ? c.body(null, 204) : c.json({ error: "not_found" }, 404);
   });
 
   // ---- Members ----
