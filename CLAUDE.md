@@ -22,8 +22,8 @@ before changing anything.
 - `android/`: the Android app (Kotlin, Jetpack Compose), its own Gradle
   project with `android/CLAUDE.md` for its rules. Moved here with its history
   from CathedralKnights-Android (to be archived). Its workflows are
-  `android-build.yml`, `android-play.yml` and `android-play-assets.yml`, all
-  with `working-directory: android`. iOS checks run only on changes to `ios/`
+  the Android job in `build.yml`, `android-play.yml` and
+  `android-play-assets.yml`, all with `working-directory: android`. iOS checks run only on changes to `ios/`
   (and `fastlane/`), Android's only on changes to `android/`.
 - **One release ships both apps.** They share a version: the release commit
   bumps `MARKETING_VERSION` in `ios/project.yml` and `ckVersionName` in
@@ -75,8 +75,8 @@ cd server && npm ci && npm run typecheck && npm test
 - Unlike the family apps, this app does send data to a server (the council's).
   Keep `PRIVACY.md` and `ios/CathedralKnights/Resources/PrivacyInfo.xcprivacy`
   in step with what the app and server store, and never commit member data.
-- **Server** and **Deploy server** are repo-specific workflows; the iOS app
-  uses the shared ones.
+- **Server** (tests, then deploys from `main`) is the repo-specific workflow;
+  the apps use the shared ones.
 
 ## Open decisions
 

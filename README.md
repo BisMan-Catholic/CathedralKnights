@@ -88,7 +88,7 @@ Found a bug or have an idea? [Open an issue](https://github.com/BisMan-Catholic/
 
 ## Development
 
-The iOS app and the Mac app (scheme `CathedralKnightsMac`, the same bundle ID, so one App Store record) are in `ios/`, and the council server in `server/`. iOS builds, TestFlight uploads, screenshots and App Store submissions use the shared workflows in [BisMan-Catholic/.github](https://github.com/BisMan-Catholic/.github) (with `working-directory: ios`); the server has its own **Server** and **Deploy server** workflows.
+The iOS app and the Mac app (scheme `CathedralKnightsMac`, the same bundle ID, so one App Store record) are in `ios/`, and the council server in `server/`. iOS builds, TestFlight uploads, screenshots and App Store submissions use the shared workflows in [BisMan-Catholic/.github](https://github.com/BisMan-Catholic/.github) (with `working-directory: ios`); the server has its own **Server** workflow, which tests it and deploys it.
 
 ### How the pieces fit
 
@@ -205,7 +205,7 @@ If you use different identifiers, change them in `ios/Config/Base.xcconfig` and 
 #### 2. Server on Cloudflare Workers (recommended)
 
 The server runs in the council's own Cloudflare account at **https://cathedralknights.app**,
-free for a council this size, and GitHub deploys it (`.github/workflows/deploy.yml`) on every push to `main`
+free for a council this size, and GitHub deploys it (the Deploy job in `.github/workflows/server.yml`, after its tests) on every push to `main`
 that touches `server/`. The website's DNS stays with eCatholic.
 
 One-time setup, in **GitHub › Settings › Secrets and variables › Actions**:
@@ -224,7 +224,7 @@ One-time setup, in **GitHub › Settings › Secrets and variables › Actions**
 | Secret | `ADMIN_PASSWORD` / `ROSTER_SYNC_TOKEN` | `openssl rand -hex 32` for each |
 | Variable | `ANDROID_CERT_SHA256` | optional: the app signing key's SHA-256 from Play Console › App integrity, so Android links open the app |
 
-Then run **Actions › Deploy server › Run workflow** with *Upload the Pass Type ID certificate* ticked once,
+Then run **Actions › Server › Run workflow** with *Upload the Pass Type ID certificate* ticked once,
 set the `WALLET_MTLS_CERT_ID` variable to the ID it prints, and run it again. That lets the server push card
 updates to Wallet. As a backup, the app also refreshes the cards already in Wallet each time it opens.
 
@@ -242,7 +242,7 @@ create a project for the council and add an Android app with package `com.bisman
    [Google Wallet API](https://console.cloud.google.com/apis/library/walletobjects.googleapis.com), create a service account,
    and under **Keys** create a JSON key. Paste the whole file into the `GOOGLE_WALLET_SERVICE_ACCOUNT` secret.
 3. In the Pay & Wallet Console, under **Users**, invite the service account's email address with the **Developer** access level.
-4. Run **Deploy server**, add a card from an Android phone to check it, then request publishing access in the console.
+4. Run **Server**, add a card from an Android phone to check it, then request publishing access in the console.
    Until Google approves it, only the console's own users and test accounts can save cards. If Google turns the
    server down (for example, the service account isn't invited yet), the app and `/card` show Google's own reason.
 
@@ -311,7 +311,7 @@ that would leave fewer.
 If an officer loses their phone or passkey, an admin (or an officer who can manage officers, for officers who aren't
 admins) presses **Reset two-step** on the Officers tab, and the officer sets it up again at their next sign-in. If the
 shared login is still on and loses its two-step with no backup codes, or every admin is locked out after it's off, set a
-new `ADMIN_PASSWORD` secret and run **Deploy server**: a new password resets the shared login's two-step verification
+new `ADMIN_PASSWORD` secret and run **Server**: a new password resets the shared login's two-step verification
 and turns the shared login back on.
 
 #### 3. The roster
@@ -331,7 +331,7 @@ Officers keep the roster on the dashboard's **Roster** tab:
 - Every save updates the member's cards in Apple and Google Wallet right away.
 
 **Nightly backups:** create a private R2 bucket in the council's Cloudflare account, set the `ROSTER_BACKUP_BUCKET`
-variable to its name and run **Deploy server**. Every night the server saves the roster and the waiting list there
+variable to its name and run **Server**. Every night the server saves the roster and the waiting list there
 and keeps 90 days; admins, and officers given **Backups**, can download or restore one from **Backups** on the
 Roster tab. In Docker, backups go
 to `BACKUP_DIR` (default: a `backups` folder beside the database).

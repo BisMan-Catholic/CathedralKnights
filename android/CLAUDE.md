@@ -94,8 +94,8 @@ reached, run `core` tests alone and say the app wasn't built.
 
 - The repo's `.github/workflows/` holds thin callers of the shared Android
   workflows in [BisMan-Catholic/.github](https://github.com/BisMan-Catholic/.github):
-  `android-build.yml`, `android-play.yml` and `android-play-assets.yml`, each
-  with `working-directory: android`. Don't add
+  the Android job in `build.yml`, `android-play.yml` and
+  `android-play-assets.yml`, each with `working-directory: android`. Don't add
   steps to the callers; improve the shared workflow instead.
 - The upload keystore and Play service account are organization secrets
   (`PLAY_UPLOAD_KEYSTORE`, `PLAY_UPLOAD_KEYSTORE_PASSWORD`,

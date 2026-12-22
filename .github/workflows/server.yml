@@ -1,5 +1,18 @@
-# Repo-specific: tests and builds the council server in server/ (the iOS app uses the shared Build).
+# Repo-specific: tests the council server in server/ and deploys it to Cloudflare Workers
+# (the apps use the shared workflows). One workflow, two jobs: Test runs on every push and
+# pull request that touches server/; Deploy runs after it on pushes to main and when run
+# by hand.
 name: Server
+
+# Deploy settings, in Settings → Secrets and variables → Actions
+#   Variables: CLOUDFLARE_ACCOUNT_ID, D1_DATABASE_ID, WALLET_MTLS_CERT_ID (after "Upload Wallet certificate"),
+#              ANDROID_CERT_SHA256 (optional, for Android app links), GOOGLE_WALLET_ISSUER_ID (optional),
+#              ROSTER_BACKUP_BUCKET (optional, the private R2 bucket for nightly roster backups)
+#   Secrets:   CLOUDFLARE_API_TOKEN, APPLE_TEAM_ID, PASS_SIGNER_CERT, PASS_SIGNER_KEY, APPLE_WWDR_CERT,
+#              APNS_KEY_ID, APNS_KEY, ADMIN_PASSWORD, ROSTER_SYNC_TOKEN,
+#              FCM_SERVICE_ACCOUNT (optional, for Android notifications),
+#              GOOGLE_WALLET_SERVICE_ACCOUNT (optional, for Google Wallet cards)
+# Secrets are copied into the Worker on every deploy, so GitHub is the one place to change them.
 
 on:
   push:
@@ -7,12 +20,19 @@ on:
     paths: [server/**, .github/workflows/server.yml]
   pull_request:
     paths: [server/**, .github/workflows/server.yml]
+  workflow_dispatch:
+    inputs:
+      upload_wallet_cert:
+        description: "Upload the Pass Type ID certificate as an mTLS certificate (one time) and print its id"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
-  server:
+  test:
+    name: Test
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -30,3 +50,94 @@ jobs:
       - name: Workers bundle builds
         run: npx wrangler deploy --dry-run --outdir /tmp/worker-build
       - run: docker build -t cathedralknights-server .
+
+  deploy:
+    name: Deploy
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-server
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: "false"
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+
+      - name: Fill in account-specific IDs
+        env:
+          D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
+          WALLET_MTLS_CERT_ID: ${{ vars.WALLET_MTLS_CERT_ID }}
+          ROSTER_BACKUP_BUCKET: ${{ vars.ROSTER_BACKUP_BUCKET }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Add the CLOUDFLARE_API_TOKEN secret"; exit 1; }
+          test -n "$D1_DATABASE_ID" || { echo "::error::Add the D1_DATABASE_ID variable"; exit 1; }
+          sed -i "s/REPLACE_WITH_D1_DATABASE_ID/$D1_DATABASE_ID/" wrangler.toml
+          if [ -n "$WALLET_MTLS_CERT_ID" ]; then
+            printf '\n[[mtls_certificates]]\nbinding = "WALLET_MTLS"\ncertificate_id = "%s"\n' "$WALLET_MTLS_CERT_ID" >> wrangler.toml
+          fi
+          if [ -n "$ROSTER_BACKUP_BUCKET" ]; then
+            printf '\n[[r2_buckets]]\nbinding = "ROSTER_BACKUPS"\nbucket_name = "%s"\n' "$ROSTER_BACKUP_BUCKET" >> wrangler.toml
+          fi
+
+      - name: Upload Wallet certificate (one time)
+        if: inputs.upload_wallet_cert
+        env:
+          PASS_SIGNER_CERT: ${{ secrets.PASS_SIGNER_CERT }}
+          PASS_SIGNER_KEY: ${{ secrets.PASS_SIGNER_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$PASS_SIGNER_CERT" > /tmp/cert.pem
+          printf '%s\n' "$PASS_SIGNER_KEY" > /tmp/key.pem
+          npx wrangler mtls-certificate upload --cert /tmp/cert.pem --key /tmp/key.pem --name cathedralknights-pass | tee /tmp/mtls.txt
+          rm -f /tmp/cert.pem /tmp/key.pem
+          echo "### Set the WALLET_MTLS_CERT_ID variable to the ID above, then re-run Deploy" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Apply database migrations
+        run: npx wrangler d1 migrations apply cathedralknights --remote
+
+      - name: Deploy Worker
+        run: npx wrangler deploy
+
+      - name: Copy secrets into the Worker
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          PASS_SIGNER_CERT: ${{ secrets.PASS_SIGNER_CERT }}
+          PASS_SIGNER_KEY: ${{ secrets.PASS_SIGNER_KEY }}
+          APPLE_WWDR_CERT: ${{ secrets.APPLE_WWDR_CERT }}
+          APNS_KEY_ID: ${{ secrets.APNS_KEY_ID }}
+          APNS_KEY: ${{ secrets.APNS_KEY }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          ROSTER_SYNC_TOKEN: ${{ secrets.ROSTER_SYNC_TOKEN }}
+          FCM_SERVICE_ACCOUNT: ${{ secrets.FCM_SERVICE_ACCOUNT }}
+          GOOGLE_WALLET_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_WALLET_SERVICE_ACCOUNT }}
+          GOOGLE_WALLET_ISSUER_ID: ${{ vars.GOOGLE_WALLET_ISSUER_ID }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: |
+          umask 077
+          node -e '
+            const names = ["APPLE_TEAM_ID","PASS_SIGNER_CERT","PASS_SIGNER_KEY","APPLE_WWDR_CERT","APNS_KEY_ID","APNS_KEY","ADMIN_PASSWORD","ROSTER_SYNC_TOKEN","ANDROID_CERT_SHA256","FCM_SERVICE_ACCOUNT","GOOGLE_WALLET_ISSUER_ID","GOOGLE_WALLET_SERVICE_ACCOUNT"];
+            const out = Object.fromEntries(names.filter(n => process.env[n]).map(n => [n, process.env[n]]));
+            require("fs").writeFileSync("/tmp/secrets.json", JSON.stringify(out));
+            console.log("secrets:", Object.keys(out).join(", ") || "(none)");'
+          npx wrangler secret bulk /tmp/secrets.json
+          rm -f /tmp/secrets.json
+
+      - name: Smoke test
+        run: |
+          sleep 5
+          for host in cathedralknights.app app.cathedralknights.workers.dev; do
+            curl -fsS "https://$host/healthz"
+            curl -fsS "https://$host/api/config" | head -c 300; echo
+          done
