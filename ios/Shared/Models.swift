@@ -184,7 +184,13 @@ struct CouncilMessage: Decodable, Identifiable, Hashable, Sendable {
     let body: String
     let link: URL?
     let author: String?
+    /// When it started showing (a scheduled message's active time).
     let postedAt: Date
+    /// When officers set it to stop showing, if they did. Missing from servers before 1.6.
+    var expiresAt: Date? = nil
+
+    /// The server only sends messages that are showing; this drops one that expires while the app keeps an older copy.
+    func isLive(at date: Date = .now) -> Bool { expiresAt.map { $0 > date } ?? true }
 }
 
 struct MessagesResponse: Decodable, Sendable { let messages: [CouncilMessage] }

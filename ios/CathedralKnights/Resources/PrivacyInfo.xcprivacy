@@ -24,7 +24,7 @@
 	</array>
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array>
-		<!-- UserDefaults: the app's own settings (tab order, reminders). -->
+		<!-- UserDefaults: the app's own settings (tab order, reminders, which messages are read). -->
 		<dict>
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>

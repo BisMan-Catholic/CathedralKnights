@@ -179,8 +179,32 @@ data class CouncilMessage(
     val body: String,
     val link: String? = null,
     val author: String? = null,
+    /** When it started showing (a scheduled message's active time). */
     @Serializable(with = InstantSerializer::class) val postedAt: Instant,
-)
+    /** When officers set it to stop showing, if they did. Missing from servers before 1.6. */
+    @Serializable(with = InstantSerializer::class) val expiresAt: Instant? = null,
+) {
+    /** The server only sends messages that are showing; this drops one that expires while the app keeps an older copy. */
+    fun isLive(at: Instant = Instant.now()): Boolean = expiresAt?.isAfter(at) ?: true
+}
+
+/**
+ * Which council messages he has read on this phone. A message is read once he opens it (or a notification or widget
+ * opens it for him), and he can mark one read or unread, or every one read. Mirrors the iPhone app.
+ */
+object MessageReads {
+    /**
+     * After a refresh: up to 1.5 the app counted every message up to the newest one he'd seen as read, so those stay
+     * read (legacySeen is that message, 0 once it's been carried over). Then it forgets messages no longer showing.
+     */
+    fun settle(read: Set<Int>, messages: List<CouncilMessage>, legacySeen: Int): Set<Int> {
+        val ids = messages.map { it.id }.toSet()
+        val carried = if (legacySeen > 0) read + ids.filter { it <= legacySeen } else read
+        return carried intersect ids
+    }
+
+    fun unread(read: Set<Int>, messages: List<CouncilMessage>): Int = messages.count { it.id !in read }
+}
 
 @Serializable
 data class MessagesResponse(val messages: List<CouncilMessage>)

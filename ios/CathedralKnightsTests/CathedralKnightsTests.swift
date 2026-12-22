@@ -39,6 +39,33 @@ final class CathedralKnightsTests: XCTestCase {
         XCTAssertEqual(order.count, AppTab.defaultOrder.count)
     }
 
+    func testNewsHasItsOwnTabAfterTheFirstFour() {
+        // News comes after Card, so the iPhone tab bar's first four stay Home, Calendar, Messages and Card.
+        XCTAssertEqual(Array(AppTab.defaultOrder.prefix(5)), [.home, .calendar, .messages, .card, .news])
+        XCTAssertEqual(AppTab.news.title, "News")
+    }
+
+    func testMessagesCarryTheirExpiryAndDropOnceExpired() throws {
+        let json = """
+        {"messages":[
+         {"id":2,"title":"Fish Fry","body":"Friday at 5","link":null,"author":"Grand Knight","postedAt":"2026-12-12T14:00:00.000Z","expiresAt":"2026-12-19T06:00:00.000Z"},
+         {"id":1,"title":"Welcome","body":"Hello","link":null,"author":null,"postedAt":"2026-12-01T14:00:00.000Z"}]}
+        """
+        let messages = try APIClient.decoder.decode(MessagesResponse.self, from: Data(json.utf8)).messages
+        XCTAssertEqual(messages[0].expiresAt, date("2026-12-19T06:00:00Z"))
+        XCTAssertNil(messages[1].expiresAt)
+        XCTAssertTrue(messages[0].isLive(at: date("2026-12-18T12:00:00Z")))
+        XCTAssertFalse(messages[0].isLive(at: date("2026-12-19T06:00:00Z")))
+        XCTAssertTrue(messages[1].isLive(at: date("2030-01-01T00:00:00Z")))
+
+        var snapshot = WidgetSnapshot(councilNumber: "6540")
+        snapshot.setMessages(messages.map(WidgetMessage.init), at: date("2026-12-18T12:00:00Z"))
+        XCTAssertEqual(snapshot.messages.map(\.id), [2, 1])
+        XCTAssertEqual(snapshot.messages(at: date("2026-12-20T12:00:00Z")).map(\.id), [1])
+        let decoded = try APIClient.decoder.decode(WidgetSnapshot.self, from: APIClient.encoder.encode(snapshot))
+        XCTAssertEqual(decoded.messages.first?.expiresAt, date("2026-12-19T06:00:00Z"))
+    }
+
     func testArrangeTabsIsNeverPartOfASavedOrder() {
         XCTAssertFalse(AppTab.defaultOrder.contains(.arrange))
         XCTAssertFalse(AppTab.normalized([.arrange, .card]).contains(.arrange))

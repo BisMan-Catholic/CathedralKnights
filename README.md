@@ -22,7 +22,8 @@ Members get:
 
 - **Calendar**: every event from [cathedralknights.church](https://cathedralknights.church), plus the Cathedral parish's events from [cathedralparish.com](https://cathedralparish.com) as *Parish Events*, with filters, Add to Calendar and one-tap subscribe
 - **Event reminders**: local notifications chosen per category or per event, optionally the evening before too
-- **Messages**: announcements from officers (sent as push notifications) plus the website's news
+- **Messages**: announcements from officers, sent as push notifications. A dot marks the ones you haven't read; open one, or swipe it, to mark it read or unread, or use *Mark All as Read*. Officers can schedule a message to start showing later and set when it expires
+- **News**: the past year of news posts from the council website, by month
 - **Membership card**: the Council card in Apple Wallet for everyone, plus the Assembly card for 4th degree, kept up to date as dues are paid. While dues are behind, the card is on hold; *I just paid my dues* gives a working card for the council's grace period while the payment is recorded
 - **Dues**: when a member's dues are paid through, and whether he pays them automatically, with a link to manage that recurring payment or to pay online
 - **Blessed Michael McGivney**: a tab on the Order's founder, with links to prayers, the Father McGivney Guild and reporting answered prayers
@@ -34,7 +35,7 @@ Members get:
 - **On Apple TV**: included with the iPhone app. A digital display for the parish hall that loops the council's slides: the next council meeting, Knight and Family of the Month and of the Year with the news post's words and photo, every weekly men's group on one slide under its day, the monthly gatherings, upcoming events, each with its logo or picture from the website, and a QR code to join. A council officer pairs each Apple TV once by typing the code it shows, and it stays paired until it's unpaired. It keeps the last slides if the internet drops, and keeps the screen awake
 - **On the Mac**: the same app in a window with a sidebar, included with the iPhone app. Add to Calendar puts events straight into Calendar, Download CSV on the Officers tab saves to Downloads, and the widgets go on the desktop or in Notification Center, and every widget also comes in the wide extra-large size, and in the tall one on macOS 27. Apple Wallet cards are added from the iPhone
 
-The website stays the source for events and news. The app reads its calendar feed (`/icalendar1.ics`) and news RSS,
+The website stays the source for events and news. The app reads its calendar feed (`/icalendar1.ics`) and news RSS, plus the website's older news pages for a whole year of posts,
 so officers keep posting on eCatholic as usual. The *Resources* tab shows the website's Catholic Resources page itself
 (`LINK_RESOURCES` on the server), so it changes as soon as officers edit that page.
 Parish events come from the parish site's own feed (`PARISH_CALENDAR_ICS_URL`, set it to `off` to hide them). An event
@@ -112,7 +113,7 @@ The Android app lives in [`android/`](android/), with its own [README](android/R
 | `/join` | Tap to Join target for NFC tags / QR codes; opens the App Clip on iPhone, a web form elsewhere |
 | `/v/<serial>` | Page an officer sees when scanning the QR code on a card ("In good standing") |
 | `/.well-known/assetlinks.json` | Lets the Android app open `/card`, `/messages`, `/events` and `/dues` links itself |
-| `/admin` | Officer dashboard: **Overview** (roster, dues and who owes them, highest balance first, Wallet, app and Tap to Join counts, and Tap to Join requests; with **Arrange**, each officer moves, widens or hides their own Overview's cards), **Roster** (add and edit members, record dues, the waiting list, change history, import and backups), **Messages** (post messages with push), **Slides** (what the Apple TV display shows, with a preview), and officer accounts (see [Officer accounts](#officer-accounts)) |
+| `/admin` | Officer dashboard: **Overview** (roster, dues and who owes them, highest balance first, Wallet, app and Tap to Join counts, and Tap to Join requests; with **Arrange**, each officer moves, widens or hides their own Overview's cards), **Roster** (add and edit members, record dues, the waiting list, change history, import and backups), **Messages** (post messages with push now, or schedule them with an *Active from* time and an *Expires* time, and edit them), **Slides** (what the Apple TV display shows, with a preview), and officer accounts (see [Officer accounts](#officer-accounts)) |
 | `/admin/roster/sync` | Old Sync roster from the Membership repo; turns itself off once officers edit the roster on the dashboard |
 
 ### Apple TV display

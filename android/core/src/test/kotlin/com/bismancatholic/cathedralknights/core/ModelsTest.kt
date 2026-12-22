@@ -96,6 +96,34 @@ class ModelsTest {
         assertFalse(c.googleWalletEnabled)
         assertEquals("6540", c.council.number)
     }
+
+    @Test
+    fun messagesCarryTheirExpiryAndReadsCarryOver() {
+        val text = """
+            {"messages":[
+              {"id":3,"title":"Fish Fry","body":"Friday at 5","postedAt":"2026-12-12T14:00:00.000Z","expiresAt":"2026-12-19T06:00:00.000Z"},
+              {"id":2,"title":"Rosary","body":"Tonight","postedAt":"2026-12-05T14:00:00Z"},
+              {"id":1,"title":"Welcome","body":"Hello","postedAt":"2026-12-01T14:00:00Z","expiresAt":null}
+            ]}
+        """.trimIndent()
+        val messages = json.decodeFromString<MessagesResponse>(text).messages
+        assertEquals(Instant.parse("2026-12-19T06:00:00Z"), messages[0].expiresAt)
+        assertNull(messages[1].expiresAt)
+        assertTrue(messages[0].isLive(Instant.parse("2026-12-18T12:00:00Z")))
+        assertFalse(messages[0].isLive(Instant.parse("2026-12-19T06:00:00Z")))
+        assertTrue(messages[2].isLive(Instant.parse("2030-01-01T00:00:00Z")))
+
+        // Up to 1.5 the newest message seen (2) marked everything up to it read; a message no longer showing is forgotten.
+        assertEquals(setOf(1, 2), MessageReads.settle(setOf(99), messages, legacySeen = 2))
+        assertEquals(setOf(3), MessageReads.settle(setOf(3, 99), messages, legacySeen = 0))
+        assertEquals(2, MessageReads.unread(setOf(3), messages))
+
+        val snapshot = WidgetSnapshot().withMessages(messages.map { WidgetMessage(it) }, Instant.parse("2026-12-18T12:00:00Z"))
+        assertEquals(listOf(3, 2, 1), snapshot.messages.map { it.id })
+        assertEquals(listOf(2, 1), snapshot.liveMessages(Instant.parse("2026-12-20T00:00:00Z")).map { it.id })
+        val decoded = json.decodeFromString<WidgetSnapshot>(json.encodeToString(WidgetSnapshot.serializer(), snapshot))
+        assertEquals(Instant.parse("2026-12-19T06:00:00Z"), decoded.messages.first().expiresAt)
+    }
 }
 
 internal fun event(
@@ -110,5 +138,6 @@ internal fun event(
     category: EventCategory = EventCategory.MEETING,
 ): CalendarEvent = ApiClient.json.decodeFromString(
     """{"id":"$id","uid":"$uid","title":"$title","start":"$start","end":"$end","allDay":$allDay,"location":"$location",
-        "description":"","meetingUrl":${meetingUrl?.let { "\"$it\"" } ?: "null"},"category":"${category.raw}","recurring":false}"""
+        "description":"","meetingUrl":${meetingUrl?.let { "\"$it\"" } ?: "null"},"category":"${category.raw}","recurring":false
+}"""
 )

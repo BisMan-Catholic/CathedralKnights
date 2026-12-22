@@ -18,7 +18,8 @@ The same app as [Cathedral Knights for iPhone](https://github.com/BisMan-Catholi
 
 - **Calendar**: every event from [cathedralknights.church](https://cathedralknights.church), plus the Cathedral parish's events as *Parish Events*, with filters, Add to my calendar and subscribing in Google Calendar
 - **Event reminders**: notifications chosen per category or per event, optionally the evening before too
-- **Messages**: announcements from officers (sent as notifications) plus the website's news
+- **Messages**: announcements from officers, sent as notifications. A dot marks the ones you haven't read; open one, or press and hold it, to mark it read or unread, or use *Mark All as Read*
+- **News**: the past year of news posts from the council website, by month
 - **Membership card**: the Council card in the app for everyone, plus the Assembly card for 4th degree, kept up to date as dues are paid, and *Add to Google Wallet* to carry them in Google Wallet
 - **Dues**: when a member's dues are paid through, and whether he pays them automatically, with a link to manage that recurring payment or to pay online
 - **Blessed Michael McGivney**: a tab on the Order's founder, with links to prayers, the Father McGivney Guild and reporting answered prayers

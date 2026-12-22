@@ -10,6 +10,7 @@ import com.bismancatholic.cathedralknights.core.CouncilConfig
 import com.bismancatholic.cathedralknights.core.CouncilMessage
 import com.bismancatholic.cathedralknights.core.EventCategory
 import com.bismancatholic.cathedralknights.core.MemberProfile
+import com.bismancatholic.cathedralknights.core.MessageReads
 import com.bismancatholic.cathedralknights.core.NewsItem
 import com.bismancatholic.cathedralknights.core.ReminderPreferences
 import com.bismancatholic.cathedralknights.core.WidgetMember
@@ -48,12 +49,13 @@ data class AppState(
     val showTabEditor: Boolean = false,
     val focusedMessageId: Int? = null,
     val reminderPrefs: ReminderPreferences = ReminderPreferences(),
-    val lastSeenMessageId: Int = 0,
+    val readMessageIds: Set<Int> = emptySet(),
 ) {
     val upcomingEvents: List<CalendarEvent> get() = events.filter { !it.end.isBefore(Instant.now()) }
     val nextEvent: CalendarEvent? get() = upcomingEvents.firstOrNull()
     val joinableMeeting: CalendarEvent? get() = events.firstOrNull { it.isJoinable() }
-    val unreadMessages: Int get() = messages.count { it.id > lastSeenMessageId }
+    val unreadMessages: Int get() = MessageReads.unread(readMessageIds, messages)
+    fun isRead(message: CouncilMessage): Boolean = message.id in readMessageIds
     /** Signed in, and marked on the roster as a council officer. */
     val isOfficer: Boolean get() = signedIn && member?.isOfficer == true
     /** The tabs he sees, in his order: Officers only for officers. */
@@ -72,7 +74,7 @@ class AppModel(private val context: Context) {
             signedIn = secure.get(TOKEN) != null && local.member != null,
             tabOrder = local.tabOrder,
             reminderPrefs = local.reminderPrefs,
-            lastSeenMessageId = local.lastSeenMessageId,
+            readMessageIds = local.readMessageIds,
         )
     )
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -187,7 +189,7 @@ class AppModel(private val context: Context) {
                 duesMessage = null,
                 selectedTab = AppTab.HOME,
                 tabOrder = AppTab.defaultOrder,
-                lastSeenMessageId = 40,
+                readMessageIds = emptySet(),
             )
         }
     }
@@ -204,7 +206,7 @@ class AppModel(private val context: Context) {
             val cfg = c.await()
             val events = e.await()
             val news = n.await()
-            val messages = m.await()
+            val messages = m.await()?.filter { it.isLive() }
             _state.update {
                 it.copy(
                     config = cfg ?: it.config,
@@ -215,6 +217,7 @@ class AppModel(private val context: Context) {
                     isRefreshing = false,
                 )
             }
+            if (messages != null) settleReadMessages()
             WidgetStore.publish(context, config = cfg, events = events, messages = messages)
             if (events != null) ReminderScheduler.reschedule(context, events, _state.value.reminderPrefs)
         }
@@ -225,9 +228,12 @@ class AppModel(private val context: Context) {
     suspend fun refreshInBackground() {
         val client = api
         val events = runCatching { client.events() }.getOrNull()?.events
-        val messages = runCatching { client.messages() }.getOrNull()
+        val messages = runCatching { client.messages() }.getOrNull()?.filter { it.isLive() }
         if (events != null) _state.update { it.copy(events = events) }
-        if (messages != null) _state.update { it.copy(messages = messages) }
+        if (messages != null) {
+            _state.update { it.copy(messages = messages) }
+            settleReadMessages()
+        }
         WidgetStore.publish(context, config = null, events = events, messages = messages)
         if (events != null) ReminderScheduler.reschedule(context, events, _state.value.reminderPrefs)
         if (token != null) refreshMember()
@@ -280,13 +286,22 @@ class AppModel(private val context: Context) {
         _state.update { it.copy(tabOrder = full) }
     }
 
-    // Unread messages
+    // Read and unread messages (kept on this phone only)
 
-    fun markMessagesRead() {
-        val newest = _state.value.messages.maxOfOrNull { it.id } ?: return
-        if (newest <= _state.value.lastSeenMessageId) return
-        local.lastSeenMessageId = newest
-        _state.update { it.copy(lastSeenMessageId = newest) }
+    fun markRead(message: CouncilMessage) = setRead(_state.value.readMessageIds + message.id)
+    fun markUnread(message: CouncilMessage) = setRead(_state.value.readMessageIds - message.id)
+    fun markAllMessagesRead() = setRead(_state.value.readMessageIds + _state.value.messages.map { it.id })
+
+    private fun setRead(ids: Set<Int>) {
+        if (ids == _state.value.readMessageIds) return
+        local.readMessageIds = ids
+        _state.update { it.copy(readMessageIds = ids) }
+    }
+
+    /** After a refresh: carries over what 1.5 and earlier counted as read, once, and forgets messages no longer showing. */
+    private fun settleReadMessages() {
+        setRead(MessageReads.settle(_state.value.readMessageIds, _state.value.messages, local.lastSeenMessageId))
+        local.lastSeenMessageId = 0
     }
 
     // Reminders

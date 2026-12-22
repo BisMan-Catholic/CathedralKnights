@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocalLibrary
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Church
@@ -55,6 +56,7 @@ val AppTab.icon: ImageVector
         AppTab.CALENDAR -> Icons.Filled.CalendarMonth
         AppTab.MESSAGES -> Icons.Filled.Forum
         AppTab.CARD -> Icons.Filled.Badge
+        AppTab.NEWS -> Icons.Filled.Newspaper
         AppTab.DUES -> Icons.Filled.CreditCard
         AppTab.MCGIVNEY -> Icons.Filled.Church
         AppTab.RESOURCES -> Icons.Filled.LocalLibrary
@@ -131,6 +133,7 @@ fun AppScreen(model: AppModel) {
                     AppTab.CALENDAR -> CalendarScreen(state, model, onEvent = { event = it }, onReminders = { reminders = true })
                     AppTab.MESSAGES -> MessagesScreen(state, model)
                     AppTab.CARD -> CardScreen(state, model)
+                    AppTab.NEWS -> NewsScreen(state, model)
                     AppTab.DUES -> DuesScreen(state, model)
                     AppTab.MCGIVNEY -> McGivneyScreen()
                     AppTab.RESOURCES -> ResourcesScreen(state)

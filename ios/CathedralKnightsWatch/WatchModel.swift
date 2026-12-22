@@ -24,7 +24,7 @@ final class WatchModel: ObservableObject {
     init() {
         let snapshot = WidgetStore.load()
         events = snapshot.events
-        messages = snapshot.messages
+        messages = snapshot.messages(at: .now)
         member = Self.isScreenshots ? .screenshotSample : snapshot.member
         let link = PhoneLink { [weak self] member in self?.setMember(member) }
         phoneLink = link
@@ -63,7 +63,7 @@ final class WatchModel: ObservableObject {
             events = trimmed.events
         }
         if let newMessages {
-            messages = Array(newMessages.sorted { $0.postedAt > $1.postedAt }.prefix(Self.maxMessages))
+            messages = Array(newMessages.filter { $0.isLive(at: now) }.sorted { $0.postedAt > $1.postedAt }.prefix(Self.maxMessages))
         }
         WidgetCenter.shared.reloadAllTimelines()
     }

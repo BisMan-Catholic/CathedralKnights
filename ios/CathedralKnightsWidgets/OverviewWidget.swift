@@ -78,7 +78,7 @@ struct CouncilOverviewView: View {
     }
 
     private var message: some View {
-        let newest = entry.snapshot.messages.first
+        let newest = entry.snapshot.messages(at: entry.date).first
         return Link(destination: AppLink.messages(id: newest?.id).url) {
             panel("FROM THE COUNCIL", symbol: "bubble.left.and.bubble.right.fill", fillsHeight: family.isMacWide) {
                 if let newest {

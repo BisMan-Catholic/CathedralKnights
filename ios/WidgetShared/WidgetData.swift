@@ -45,18 +45,24 @@ struct WidgetMessage: Codable, Hashable, Identifiable, Sendable {
     let body: String
     let author: String?
     let postedAt: Date
+    /// When officers set it to stop showing. Missing from snapshots saved before 1.6.
+    let expiresAt: Date?
 
-    init(id: Int, title: String, body: String, author: String? = nil, postedAt: Date) {
+    init(id: Int, title: String, body: String, author: String? = nil, postedAt: Date, expiresAt: Date? = nil) {
         self.id = id
         self.title = title
         self.body = body
         self.author = author
         self.postedAt = postedAt
+        self.expiresAt = expiresAt
     }
 
     init(_ message: CouncilMessage) {
-        self.init(id: message.id, title: message.title, body: message.body, author: message.author, postedAt: message.postedAt)
+        self.init(id: message.id, title: message.title, body: message.body, author: message.author, postedAt: message.postedAt,
+                  expiresAt: message.expiresAt)
     }
+
+    func isLive(at date: Date = .now) -> Bool { expiresAt.map { $0 > date } ?? true }
 }
 
 /// What the member card and dues widgets show. Only the signed-in member's own card details; never the sign-in token.
@@ -112,9 +118,12 @@ struct WidgetSnapshot: Codable, Sendable {
             .prefix(Self.maxEvents))
     }
 
-    mutating func setMessages(_ messages: [WidgetMessage]) {
-        self.messages = Array(messages.sorted { $0.postedAt > $1.postedAt }.prefix(Self.maxMessages))
+    mutating func setMessages(_ messages: [WidgetMessage], at date: Date = .now) {
+        self.messages = Array(messages.filter { $0.isLive(at: date) }.sorted { $0.postedAt > $1.postedAt }.prefix(Self.maxMessages))
     }
+
+    /// The saved messages still showing at a widget entry's time: one can expire before the next refresh.
+    func messages(at date: Date) -> [WidgetMessage] { messages.filter { $0.isLive(at: date) } }
 
     var council: String { councilNumber ?? member?.councilNumber ?? "6540" }
 }
