@@ -644,7 +644,21 @@ describe("API + Wallet", () => {
     const empty = createApp(openDb(":memory:"), { fetchText: async () => Promise.reject(new Error("website down")) });
     const failed = await empty.request("/api/news");
     expect(failed.status).toBe(502);
-    expect(await failed.json()).toEqual({ error: "news_unavailable", reason: "Error: website down" });
+    expect(await failed.json()).toEqual({ error: "news_unavailable" });
+  });
+
+  it("shows admins on the Settings tab why the website's news couldn't be read, never in the public answer", async () => {
+    const down = createApp(db, { fetchText: async (url) => Promise.reject(new Error(`${url} -> 403`)) });
+    const res = await down.request("/api/news");
+    expect(JSON.stringify(await res.json())).not.toContain("403");
+    const { cookie } = await officer();
+    const page = await (await down.request("/admin/settings", { headers: { cookie } })).text();
+    expect(page).toContain("<h2>Website news</h2>");
+    expect(page).toContain("newsRSS");
+    expect(page).toContain("-&gt; 403");
+    await app.request("/api/news");
+    const fine = await (await app.request("/admin/settings", { headers: { cookie } })).text();
+    expect(fine).toContain("<strong>News feed:</strong> read fine");
   });
 
   it("keeps a year of news posts in the archive after they leave the website's feed", async () => {

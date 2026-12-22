@@ -7,6 +7,7 @@ import type { FetchFn } from "../push/fcm.js";
 import { cardValidUntil, currentDuesYear } from "../roster.js";
 import { currentGraceDays, MAX_GRACE_DAYS, saveGraceDays, savedGraceDays } from "../settings.js";
 import { esc } from "../util/html.js";
+import { loadNewsStatus, type SavedNewsStatus } from "../feeds/news.js";
 import { zoneFormatter } from "../util/time.js";
 import { type AdminEnv, officerPage } from "./admin-auth.js";
 
@@ -15,6 +16,16 @@ export function settingsRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTranspor
   /** "January 31, 2027 at 11:59 PM", in the council's time zone. */
   const endOf = (paidThrough: number) =>
     zoneFormatter(config.council.timeZone, { dateStyle: "long", timeStyle: "short" }).format(cardValidUntil({ duesPaidThrough: paidThrough }));
+
+  /** For admins: how the server's last read of the website's news went, so a problem there can be fixed. */
+  const newsStatusCard = (status: SavedNewsStatus | null) => {
+    const when = (at: number) => zoneFormatter(config.council.timeZone, { dateStyle: "medium", timeStyle: "short" }).format(new Date(at * 1000));
+    const line = (label: string, value: string | undefined) => (value ? `<p><strong>${label}:</strong> ${esc(value === "ok" ? "read fine" : value)}</p>` : "");
+    return `<div class="card"><h2>Website news</h2>
+          <p class="muted">How the server last read the website's news for the app's News tab. Only admins see this.</p>
+          ${status ? `${line("News feed", status.feed)}${line("Older news pages", status.older)}<p class="muted">As of ${esc(when(status.at))}.</p>` : "<p>Not read since this was added.</p>"}
+        </div>`;
+  };
 
   admin.get("/settings", async (c) => {
     const o = c.get("officer");
@@ -42,7 +53,8 @@ export function settingsRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTranspor
               <button type="submit">Save</button>
             </form>`
             : '<p class="muted">Only an admin can change it.</p>'}
-        </div>`,
+        </div>
+        ${o.admin ? newsStatusCard(await loadNewsStatus(db)) : ""}`,
       ),
     );
   });

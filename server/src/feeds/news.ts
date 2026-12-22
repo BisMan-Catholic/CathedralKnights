@@ -100,6 +100,12 @@ export function parseNews(xml: string, website: string): NewsItem[] {
 
 /** How far back the app's News tab goes. */
 export const NEWS_DAYS = 365;
+/** How the last news read went, for the dashboard: "ok" or why the feed failed, and what the older pages gave. */
+export interface NewsStatus {
+  feed?: string;
+  older?: string;
+}
+
 /** The website's "See More" pages hold 20 posts each; this many are read at most, after the RSS feed's own 20. */
 const MAX_STREAM_PAGES = 6;
 
@@ -185,12 +191,15 @@ export function parseNewsStream(html: string, website: string, timeZone: string)
  */
 export async function newsForYear(
   fetchText: (url: string) => Promise<string>,
-  opts: { feedUrl: string; website: string; timeZone: string; now?: Date },
+  opts: { feedUrl: string; website: string; timeZone: string; now?: Date; status?: NewsStatus },
 ): Promise<NewsItem[]> {
+  const status = opts.status;
   let items: NewsItem[];
   try {
     items = parseNews(await fetchText(opts.feedUrl), opts.website);
+    if (status) status.feed = "ok";
   } catch (e) {
+    if (status) status.feed = String(e).slice(0, 300);
     // The feed can fail while the website's pages still load: its first "See More" page holds the same newest 20 posts.
     console.error("news feed failed, reading the website's news page instead", e);
     items = parseNewsStream(await fetchText(newsStreamUrl(opts.website, 0)), opts.website, opts.timeZone);
@@ -206,8 +215,10 @@ export async function newsForYear(
       older = parseNewsStream(await fetchText(newsStreamUrl(opts.website, 20 * (page + 1))), opts.website, opts.timeZone);
     } catch (e) {
       console.error("older news failed", e);
+      if (status) status.older = String(e).slice(0, 300);
       break;
     }
+    if (status) status.older = `read ${older.length} posts from the website's older news pages`;
     const fresh = older.filter((i) => !seen.has(key(i.link)) && Date.parse(i.published) >= cutoff);
     for (const i of fresh) seen.add(key(i.link));
     items.push(...fresh);
@@ -264,4 +275,29 @@ export function mergeNews(fresh: NewsItem[], archived: NewsItem[], now = new Dat
   const seen = new Set(fresh.map((i) => key(i.link)));
   const older = archived.filter((i) => !seen.has(key(i.link)) && Date.parse(i.published) >= cutoff);
   return [...fresh, ...older].sort((a, b) => Date.parse(b.published) - Date.parse(a.published));
+}
+
+/** Where the last news read's outcome is kept (dashboard_settings), for the Settings tab. */
+const NEWS_STATUS_KEY = "news_status";
+
+export interface SavedNewsStatus extends NewsStatus {
+  at: number;
+}
+
+/** Keeps how the last news read went, writing only when it changed or an hour has passed. */
+export async function saveNewsStatus(db: DB, status: NewsStatus, at = Math.floor(Date.now() / 1000)): Promise<void> {
+  const prev = await loadNewsStatus(db);
+  if (prev && prev.feed === status.feed && prev.older === status.older && at - prev.at < 3600) return;
+  await db.run("INSERT INTO dashboard_settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    NEWS_STATUS_KEY, JSON.stringify({ ...status, at }));
+}
+
+export async function loadNewsStatus(db: DB): Promise<SavedNewsStatus | null> {
+  const row = await db.get<{ value: string }>("SELECT value FROM dashboard_settings WHERE key = ?", NEWS_STATUS_KEY);
+  if (!row) return null;
+  try {
+    return JSON.parse(row.value) as SavedNewsStatus;
+  } catch {
+    return null;
+  }
 }
