@@ -25,10 +25,12 @@ jobs:
       only: ${{ inputs.only }}
       working-directory: ios
       # The Mac upload is optional until the macOS platform is set up in App Store Connect.
+      # The tvOS app needs no provisioning profile, so it archives ad hoc: on the Mac mini,
+      # automatic signing would want an Apple TV registered on the team.
       targets: |
         CathedralKnights iOS
         CathedralKnightsMac macOS optional
-        CathedralKnightsTV tvOS optional
+        CathedralKnightsTV tvOS optional ad-hoc
       # The Apple Watch app ships inside the iPhone app; stop the upload if it's missing.
       embedded-watch-app: true
     secrets: inherit
