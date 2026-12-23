@@ -75,10 +75,8 @@ cd server && npm ci && npm run typecheck && npm test
 - Unlike the family apps, this app does send data to a server (the council's).
   Keep `PRIVACY.md` and `ios/CathedralKnights/Resources/PrivacyInfo.xcprivacy`
   in step with what the app and server store, and never commit member data.
-- **Server** (tests, then deploys from `main`), **Versions** and **CodeQL** are
-  the repo-specific workflows; the apps use the shared ones. CodeQL runs XcodeGen
-  and builds the Apple apps itself (Swift only on pushes to `main`, weekly and by
-  hand), so GitHub's default code scanning setup stays off.
+- **Server** (tests, then deploys from `main`) and **Versions** are the
+  repo-specific workflows; the apps use the shared ones.
 
 ## Open decisions
 
