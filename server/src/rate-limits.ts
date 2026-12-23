@@ -8,7 +8,16 @@ import { sha256 } from "./officers.js";
  * is deleted once it ends.
  */
 export function sharedLimiter(db: DB, name: string, limit: number, windowSeconds: number) {
-  return async (key: string): Promise<boolean> => {
+  const gate = sharedGate(db, name, limit, windowSeconds);
+  return async (key: string): Promise<boolean> => (await gate(key)) === "ok";
+}
+
+/**
+ * sharedLimiter that also says when a try is the first one refused in its window ("blocked"), so the activity log
+ * records a lockout once rather than every refused try. Later refused tries in the same window are "refused".
+ */
+export function sharedGate(db: DB, name: string, limit: number, windowSeconds: number) {
+  return async (key: string): Promise<"ok" | "blocked" | "refused"> => {
     const t = now();
     const windowEnd = (Math.floor(t / windowSeconds) + 1) * windowSeconds;
     const row = await db.get<{ count: number }>(
@@ -19,6 +28,6 @@ export function sharedLimiter(db: DB, name: string, limit: number, windowSeconds
     const count = Number(row?.count ?? 1);
     // A new window started for this key: clear out windows that have ended (for every key), so the table stays small.
     if (count === 1) await db.run("DELETE FROM rate_limits WHERE expires_at <= ?", t);
-    return count <= limit;
+    return count <= limit ? "ok" : count === limit + 1 ? "blocked" : "refused";
   };
 }

@@ -14,11 +14,12 @@ import { GoogleWalletError, googleSaveUrl, googleWalletConfigured } from "../pas
 import { ensurePassRow, passKindsFor, renderPass, verificationUrl, type PassKind } from "../passes/membership.js";
 import {
   canClaimDuesPaid, cardValidUntil, claimDuesPaid, createSession, currentDuesYear, deleteSession, displayName, duesCurrent, graceDays, memberForSession,
-  officerTitles, assemblyOfficerTitles, openDuesClaim, verifyMember, type Member,
+  getMember, officerTitles, assemblyOfficerTitles, openDuesClaim, verifyMember, type Member, type VerifyOutcome,
 } from "../roster.js";
 import { refreshCards } from "../cards.js";
 import { zoneFormatter } from "../util/time.js";
-import { sharedLimiter } from "../rate-limits.js";
+import { sharedGate, sharedLimiter } from "../rate-limits.js";
+import { recordActivity } from "../activity.js";
 import type { ApnsTransport } from "../push/apns.js";
 
 export interface Deps {
@@ -32,13 +33,45 @@ export interface Deps {
 export const clientIp = (h: (n: string) => string | undefined) =>
   h("cf-connecting-ip") ?? h("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
 
-/** Tries at member sign-in (the app and the web card form share it), per address. */
-export const memberSignInLimit = (db: DB) => sharedLimiter(db, "member-sign-in", 10, 15 * 60);
-/** Tries at one member number from any address, so guessing a member's last name from many addresses still stops. */
-export const memberNumberLimit = (db: DB) => {
-  const limit = sharedLimiter(db, "member-number", 10, 15 * 60);
-  return (memberNumber: string) => limit(memberNumber.replace(/\D/g, ""));
+type Headers = (n: string) => string | undefined;
+type CardSignInVia = "app" | "website";
+
+/**
+ * Tries at member sign-in (the app and the web card form share it), per address. The first try refused in a window goes
+ * in the activity log.
+ */
+export const memberSignInLimit = (db: DB) => {
+  const gate = sharedGate(db, "member-sign-in", 10, 15 * 60);
+  return async (h: Headers, via: CardSignInVia) => {
+    const g = await gate(clientIp(h));
+    if (g === "blocked") await recordActivity(db, h, { kind: "card-sign-in-blocked", detail: `Too many tries from this address, ${viaText(via)}; blocked for up to 15 minutes` });
+    return g === "ok";
+  };
 };
+/**
+ * Tries at one member number from any address, so guessing a member's last name from many addresses still stops. The
+ * first try refused names the member in the activity log, if the number is his.
+ */
+export const memberNumberLimit = (db: DB) => {
+  const gate = sharedGate(db, "member-number", 10, 15 * 60);
+  return async (memberNumber: string, h: Headers, via: CardSignInVia) => {
+    const number = memberNumber.replace(/\D/g, "");
+    const g = await gate(number);
+    if (g === "blocked") {
+      const m = number ? await getMember(db, number) : undefined;
+      await recordActivity(db, h, { kind: "card-sign-in-blocked", name: m ? displayName(m) : "", detail: `Too many tries at ${m ? "his" : "one"} member number, ${viaText(via)}; blocked for up to 15 minutes` });
+    }
+    return g === "ok";
+  };
+};
+const viaText = (via: CardSignInVia) => (via === "app" ? "in the app" : "on the website");
+
+/** Puts a failed card sign-in in the activity log. A member who's behind on dues isn't a failure: he's told why. */
+export async function logCardSignInFailure(db: DB, h: Headers, out: VerifyOutcome, via: CardSignInVia) {
+  if (out.ok || out.reason === "dues_unpaid") return;
+  const detail = out.reason === "inactive" ? "Inactive member" : out.numberHolder ? "Wrong last name for his member number" : "No member has that number";
+  await recordActivity(db, h, { kind: "card-sign-in-failed", name: out.numberHolder ?? "", detail: `${detail}, ${viaText(via)}` });
+}
 
 export function memberJson(m: Member, verifyUrl?: string) {
   return {
@@ -244,15 +277,17 @@ export function apiRoutes({ db, apns, fetchText, googleFetch }: Deps) {
 
   api.post("/members/verify", async (c) => {
     const tooMany = { error: "rate_limited", message: "Too many tries. Please wait 15 minutes." };
-    if (!(await signInLimit(clientIp((n) => c.req.header(n))))) return c.json(tooMany, 429);
+    const h = (n: string) => c.req.header(n);
+    if (!(await signInLimit(h, "app"))) return c.json(tooMany, 429);
     // allowPastDue: the app (1.5 and later) signs in a member who's behind on dues, shows him why his card is held, and
     // offers "I just paid my dues". Older apps would show his card, so they still get the dues message instead.
     const parsed = z.object({ memberNumber: z.string().min(5).max(12), lastName: z.string().min(1).max(60), allowPastDue: z.boolean().optional() })
       .safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json({ error: "invalid", message: "Enter your member number and last name." }, 400);
-    if (!(await numberLimit(parsed.data.memberNumber))) return c.json(tooMany, 429);
+    if (!(await numberLimit(parsed.data.memberNumber, h, "app"))) return c.json(tooMany, 429);
     const out = await verifyMember(db, parsed.data.memberNumber, parsed.data.lastName);
     if (!out.ok) {
+      await logCardSignInFailure(db, h, out, "app");
       if (out.reason === "dues_unpaid" && out.member && parsed.data.allowPastDue) {
         const m = out.member;
         return c.json({ token: await createSession(db, m.memberNumber), member: memberJson(m), duesMessage: duesMessage(m), duesUrl: config.links.dues });

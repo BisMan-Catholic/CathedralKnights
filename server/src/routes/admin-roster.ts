@@ -5,6 +5,7 @@
  * with who made it, and changed cards update in Apple and Google Wallet right away.
  */
 import { randomBytes } from "node:crypto";
+import { logActivity } from "../activity.js";
 import type { Context, Hono } from "hono";
 import { councilDate, keyDate, pendingKey, rosterKey, runBackup, type BackupStore } from "../backup.js";
 import { refreshCards } from "../cards.js";
@@ -517,6 +518,11 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
       list = await listMembers(db);
     }
 
+    const o = c.get("officer");
+    await logActivity(db, c, {
+      kind: "roster-export", username: o.username, name: o.name || o.username,
+      detail: `${plural(list.length, "member")}, ${only !== undefined || filtered ? "the members shown on the Roster tab" : "the whole roster"}`,
+    });
     return c.body(rosterCsv(list), 200, {
       "content-type": "text/csv; charset=utf-8",
       "content-disposition": `attachment; filename="${name}"`,
@@ -524,10 +530,14 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
     });
   });
 
-  admin.get("/pending.csv", async (c) =>
-    c.body(pendingCsv(await listPending(db)), 200, {
+  admin.get("/pending.csv", async (c) => {
+    const o = c.get("officer");
+    const pending = await listPending(db);
+    await logActivity(db, c, { kind: "pending-export", username: o.username, name: o.name || o.username, detail: `${pending.length} waiting` });
+    return c.body(pendingCsv(pending), 200, {
       "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="pending-${councilDate()}.csv"`, "cache-control": "no-store",
-    }),
+    });
+  },
   );
 
   // ---------- Adding a member ----------
@@ -739,6 +749,8 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
     const inactive = f.deactivate === "1" ? plan.missing.map((m) => ({ ...m, active: false })) : [];
     const r = await save(c, [...plan.added, ...plan.changed].map((x) => x.member).concat(inactive), imp.kind, [["DELETE FROM roster_imports WHERE id = ?", [imp.id]]], current);
     const note = `${imp.kind === "restore" ? "Restored" : "Imported"}: ${plural(r.added, "new member")}, ${plural(r.updated, "change")}${inactive.length ? `, ${inactive.length} marked inactive` : ""}. ${plural(r.changed.length, "card")} updated.`;
+    const o = c.get("officer");
+    await logActivity(db, c, { kind: imp.kind === "restore" ? "roster-restore" : "roster-import", username: o.username, name: o.name || o.username, detail: `${imp.fileName}: ${note}` });
     return c.redirect(`/admin/roster?ok=${encodeURIComponent(note)}`, 303);
   });
 
@@ -781,6 +793,8 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
     if (refused) return refused;
     if (!backups) return c.redirect("/admin/roster/backups", 303);
     const r = await runBackup(db, backups);
+    const o = c.get("officer");
+    await logActivity(db, c, { kind: "backup-now", username: o.username, name: o.name || o.username, detail: r.date });
     return c.redirect(`/admin/roster/backups?ok=${encodeURIComponent(`Saved ${r.date}: ${plural(r.members, "member")} and ${r.pending} waiting.`)}`, 303);
   });
 
@@ -792,6 +806,8 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
       if (!keyDate(rosterKey(date))) return c.notFound();
       const body = backups && (await backups.get(file === "roster" ? rosterKey(date) : pendingKey(date)));
       if (!body) return c.notFound();
+      const o = c.get("officer");
+      await logActivity(db, c, { kind: "backup-download", username: o.username, name: o.name || o.username, detail: `${file === "roster" ? "Roster" : "Waiting list"} from ${date}` });
       return c.body(body, 200, { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${file}-${date}.csv"`, "cache-control": "no-store" });
     });
   }

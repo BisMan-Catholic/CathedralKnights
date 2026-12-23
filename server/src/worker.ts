@@ -9,6 +9,7 @@ import { sendDueNotifications, sendDueReminders } from "./messages.js";
 import { refreshNewsIfDue } from "./feeds/news.js";
 import { config } from "./config.js";
 import { cachedFetch } from "./util/cache.js";
+import { clearOldActivity } from "./activity.js";
 
 interface Fetcher {
   fetch(input: string, init?: RequestInit): Promise<Response>;
@@ -59,7 +60,7 @@ export default {
   /**
    * The crons (wrangler.toml [triggers]). Every five minutes: sends the notifications of scheduled council messages
    * that have started showing. Nightly: keeps Honorary Life members paid through next year (refreshing their cards
-   * when the year turns), and saves a copy of the roster and the waiting list.
+   * when the year turns), saves a copy of the roster and the waiting list, and clears activity log entries older than 90 days.
    */
   scheduled(event: { cron?: string }, env: Env, ctx: ExecutionContext) {
     initConfig(env);
@@ -86,6 +87,13 @@ export default {
       keepCardsPaidAhead(db, workerApns(env)).then(
         (r) => r.updated && console.log(`dues check: ${r.updated} members moved to next year, ${r.walletPushes} Wallet pushes, ${r.googleWalletUpdates} Google updates`),
         (e) => console.error("dues check failed", e),
+      ),
+    );
+    // The activity log keeps 90 days (src/activity.ts).
+    ctx.waitUntil(
+      clearOldActivity(db).then(
+        (n) => n && console.log(`activity log: ${n} entries older than 90 days cleared`),
+        (e) => console.error("activity log cleanup failed", e),
       ),
     );
     if (!env.ROSTER_BACKUPS) {

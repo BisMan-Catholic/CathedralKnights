@@ -700,13 +700,17 @@ function sameText(a: string, b: string): boolean {
 
 export type VerifyOutcome =
   | { ok: true; member: Member }
-  | { ok: false; reason: "not_found" | "inactive" | "dues_unpaid"; member?: Member };
+  | { ok: false; reason: "not_found" | "inactive" | "dues_unpaid"; member?: Member; numberHolder?: string };
 
-/** Member number + last name must both match the roster. */
+/**
+ * Member number + last name must both match the roster. numberHolder is the name of the member whose number it was, when
+ * the last name didn't match or he's inactive, for the activity log only: never show it to whoever tried.
+ */
 export async function verifyMember(db: DB, memberNumber: string, lastName: string): Promise<VerifyOutcome> {
   const m = await getMember(db, memberNumber.replace(/\D/g, ""));
-  if (!m || !sameText(m.lastName, lastName)) return { ok: false, reason: "not_found" };
-  if (!m.active) return { ok: false, reason: "inactive" };
+  if (!m) return { ok: false, reason: "not_found" };
+  if (!sameText(m.lastName, lastName)) return { ok: false, reason: "not_found", numberHolder: displayName(m) };
+  if (!m.active) return { ok: false, reason: "inactive", numberHolder: displayName(m) };
   if (!duesCurrent(m)) return { ok: false, reason: "dues_unpaid", member: m };
   return { ok: true, member: m };
 }

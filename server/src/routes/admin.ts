@@ -17,6 +17,7 @@ import { bars, dashboardStats } from "../stats.js";
 import { safeEq } from "../officers.js";
 import { esc } from "../util/html.js";
 import { type AdminEnv, mountOfficerAuth, officerPage } from "./admin-auth.js";
+import { activityRoutes } from "./admin-activity.js";
 import { rosterRoutes } from "./admin-roster.js";
 import { settingsRoutes } from "./admin-settings.js";
 import { slidesRoutes } from "./admin-slides.js";
@@ -132,6 +133,7 @@ export function adminRoutes(db: DB, apns: ApnsTransport, googleFetch: FetchFn | 
   settingsRoutes(admin, db, apns, googleFetch);
   slidesRoutes(admin, db, fetchText);
   overviewLayoutRoutes(admin, db);
+  activityRoutes(admin, db);
 
   // Council messages: post now or schedule one with an active time, give it an expiry time, edit it before (or after)
   // it goes out. A scheduled message's notification goes out when it starts showing (src/messages.ts).

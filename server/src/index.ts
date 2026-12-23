@@ -15,6 +15,7 @@ import { dirname, join } from "node:path";
 import { appPushConfigured } from "./push/apns.js";
 import { googleWalletConfigured } from "./passes/google.js";
 import { androidPushConfigured } from "./push/fcm.js";
+import { clearOldActivity } from "./activity.js";
 
 // VAR_FILE=/path → VAR=<file contents>, for certificates and keys mounted as files.
 const env: Record<string, string | undefined> = { ...process.env };
@@ -42,6 +43,7 @@ if (config.databasePath !== ":memory:") {
   const hourly = () => {
     backupIfDue().catch((e) => console.error("roster backup failed", e));
     duesCheck().catch((e) => console.error("dues check failed", e));
+    clearOldActivity(db).catch((e) => console.error("activity log cleanup failed", e));
   };
   hourly();
   setInterval(hourly, 60 * 60 * 1000).unref();

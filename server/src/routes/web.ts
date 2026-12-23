@@ -6,7 +6,7 @@ import type { FetchFn } from "../util/google-auth.js";
 import { duesBeingRecorded, getPassRow, passKindsFor } from "../passes/membership.js";
 import { cardValidUntil, displayName, duesCurrent, getMember, graceDays, verifyMember } from "../roster.js";
 import { esc, page } from "../util/html.js";
-import { clientIp, duesMessage, memberNumberLimit, memberSignInLimit, passesForMember } from "./api.js";
+import { duesMessage, logCardSignInFailure, memberNumberLimit, memberSignInLimit, passesForMember } from "./api.js";
 
 const header = (title: string) =>
   `<header><small>Knights of Columbus · Council ${esc(config.council.number)}</small><h1>${esc(title)}</h1></header>`;
@@ -54,7 +54,9 @@ export function webRoutes(db: DB, googleFetch?: FetchFn) {
       <p><strong>Signing in.</strong> You sign in with your member number and last name. We check them against the Council's own
       membership roster, which officers maintain and which holds each member's name, member number, degree, council and assembly
       numbers, and when dues are paid through. The app doesn't collect the roster. Signing in creates a random session code, kept on
-      your phone and, with your member number, on our server until you sign out.</p>
+      your phone and, with your member number, on our server until you sign out. When a sign-in doesn't match the roster, we keep the
+      time, the internet (IP) address and the kind of device or browser it came from, and your name if the member number was yours, for
+      90 days, so the Council can spot someone guessing member numbers. We don't keep the member number or last name that was typed.</p>
       <p><strong>Apple Wallet.</strong> When you add your card to Wallet, Wallet registers your device with our server so your card can
       update itself (for example when dues are recorded). We store the device and push identifiers Wallet provides for that purpose.</p>
       <p><strong>Google Wallet.</strong> On Android, your card is added to Google Wallet. Google keeps the card's details (your name,
@@ -73,7 +75,9 @@ export function webRoutes(db: DB, googleFetch?: FetchFn) {
       <p><strong>Officers tab.</strong> Members the roster marks as Council officers see an Officers tab in the app, which opens
       the officers' dashboard on our server. Signing in there needs the officer's own dashboard account, with its password and passkey
       or code; signing in to the app doesn't open it. Like a browser, the app keeps the dashboard's sign-in on the device until the
-      dashboard signs the officer out after being left idle.</p>
+      dashboard signs the officer out after being left idle. For the Council's security, the dashboard keeps a 90-day record of each
+      officer's sign-ins and failed tries, account changes and roster downloads, with the internet address and device they came from,
+      which only its admins can see.</p>
       <h2>What we don't do</h2>
       <p>No advertising, no tracking across apps or websites, no analytics, and we never sell or rent your information.</p>
       <h2>Who sees it and where it's kept</h2>
@@ -164,14 +168,16 @@ export function webRoutes(db: DB, googleFetch?: FetchFn) {
   web.get("/card", (c) => c.html(cardForm()));
 
   web.post("/card", async (c) => {
-    if (!(await limit(clientIp((n) => c.req.header(n))))) return c.html(cardForm("Too many tries. Please wait 15 minutes."), 429);
+    const h = (n: string) => c.req.header(n);
+    if (!(await limit(h, "website"))) return c.html(cardForm("Too many tries. Please wait 15 minutes."), 429);
     // Android phones get Google Wallet cards; everything else gets the Apple Wallet file.
     const android = /android/i.test(c.req.header("user-agent") ?? "");
     if (!(android ? googleWalletConfigured() : walletConfigured())) return c.html(cardForm("Wallet cards aren't set up yet. Please check back soon."), 503);
     const form = await c.req.parseBody();
-    if (!(await numberLimit(String(form.memberNumber ?? "")))) return c.html(cardForm("Too many tries. Please wait 15 minutes."), 429);
+    if (!(await numberLimit(String(form.memberNumber ?? ""), h, "website"))) return c.html(cardForm("Too many tries. Please wait 15 minutes."), 429);
     const out = await verifyMember(db, String(form.memberNumber ?? ""), String(form.lastName ?? ""));
     if (!out.ok) {
+      await logCardSignInFailure(db, h, out, "website");
       const msg =
         out.reason === "dues_unpaid" && out.member
           ? `${esc(duesMessage(out.member))} <a href="${esc(config.links.dues)}">Pay dues online</a>.${graceDays() > 0 ? " Just paid? Sign in to the Cathedral Knights app and tap I just paid my dues to use your card while your payment is recorded." : ""}`

@@ -335,6 +335,20 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   expires_at  INTEGER NOT NULL
 );
 
+-- The security activity log (src/activity.ts): officer sign-ins and failed tries, officer account changes, roster files
+-- and failed member card sign-ins, for the Activity tab (admins only). Kept 90 days; never a password, code or token.
+CREATE TABLE IF NOT EXISTS activity_log (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  at        INTEGER NOT NULL,
+  kind      TEXT NOT NULL,
+  username  TEXT NOT NULL DEFAULT '',  -- the officer's user name (a failed try names one only if it exists)
+  name      TEXT NOT NULL DEFAULT '',  -- the officer's name, or the member's for a card sign-in
+  detail    TEXT NOT NULL DEFAULT '',
+  ip        TEXT NOT NULL DEFAULT '',
+  device    TEXT NOT NULL DEFAULT ''   -- the browser or app (user agent), cut short
+);
+CREATE INDEX IF NOT EXISTS activity_log_at ON activity_log (at);
+
 -- Apple TV display pairing: a TV waiting to be paired, which shows a code that changes every 30 seconds (from secret).
 -- Deleted once the TV collects its token, or after 10 minutes. Hashes are SHA-256.
 CREATE TABLE IF NOT EXISTS display_pairings (
