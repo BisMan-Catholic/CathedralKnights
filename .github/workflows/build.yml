@@ -40,6 +40,8 @@ jobs:
         CathedralKnightsMac macOS
         CathedralKnightsTV tvOS
       test: true
+    # Lets Build check whether the organization's Macs are online (RUNNER_STATUS_TOKEN).
+    secrets: inherit
 
   android:
     name: Android
