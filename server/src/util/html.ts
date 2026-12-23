@@ -137,21 +137,21 @@ export function removeAll(s: string, pattern: RegExp): string {
  * are decoded. Anchors become markdown links (`[label](url)`) so the app can make them tappable.
  */
 export function htmlToText(html: string): string {
-  return decodeEntities(
-    removeAll(html, /<(script|style)\b[\s\S]*?<\/\1>/gi)
-      // Keep the link target: eCatholic event descriptions put signup links in <a href="…">text</a>.
-      .replace(/<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, inner: string) => {
-        const label = decodeEntities(removeAll(inner, /<[^>]*>/g)).replace(/\s+/g, " ").trim();
-        const url = decodeEntities(href).trim();
-        if (!url) return label;
-        if (!label || label === url) return url;
-        // Escape brackets in the label so markdown stays well-formed.
-        return `[${label.replace(/[[\]]/g, "")}](${url})`;
-      })
-      .replace(/<br\s*\/?>/gi, "\n")
-      .replace(/<\/(p|div|li|h\d|blockquote|tr)>/gi, "\n")
-      .replace(/<[^>]*>/g, ""),
-  )
+  // Scripts and styles go with what's in them; one that's never closed takes the rest of the fragment with it.
+  const withoutScripts = removeAll(html, /<(script|style)\b[\s\S]*?(?:<\/\1\s*>|$)/gi);
+  const marked = withoutScripts
+    // Keep the link target: eCatholic event descriptions put signup links in <a href="…">text</a>.
+    .replace(/<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, inner: string) => {
+      const label = decodeEntities(removeAll(inner, /<[^>]*>/g)).replace(/\s+/g, " ").trim();
+      const url = decodeEntities(href).trim();
+      if (!url) return label;
+      if (!label || label === url) return url;
+      // Escape brackets in the label so markdown stays well-formed.
+      return `[${label.replace(/[[\]]/g, "")}](${url})`;
+    })
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li|h\d|blockquote|tr)>/gi, "\n");
+  return decodeEntities(removeAll(marked, /<[^>]*>/g))
     .replace(/[ \t\r\f\v ]+/g, " ")
     .replace(/ *\n */g, "\n")
     .replace(/\n{3,}/g, "\n\n")

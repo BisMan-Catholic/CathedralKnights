@@ -11,6 +11,7 @@ describe("code scanning fixes", () => {
     expect(removeAll("<scr<b></b>ipt>x", /<[^>]*>/g)).toBe("ipt>x");
     expect(htmlToText("<p>Hi</p><scr<script>x</script>ipt>alert(1)</script>")).not.toMatch(/<script/i);
     expect(htmlToText('<a href="https://example.test">Sign <b>up</b></a>')).toBe("[Sign up](https://example.test)");
+    expect(htmlToText("<p>Before</p><script>never closed <b>x</b>")).toBe("Before");
   });
 
   it("stores the shared login's off switch as PBKDF2, never a fast hash of ADMIN_PASSWORD", async () => {
