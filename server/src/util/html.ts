@@ -120,16 +120,28 @@ export function unescapeHtml(raw: string): string {
 }
 
 /**
+ * Takes out every match of a pattern, again and again until none is left, so a tag split around another one
+ * (`<scr<b></b>ipt>`) can't be put back together by taking out the inner one.
+ */
+export function removeAll(s: string, pattern: RegExp): string {
+  let before: string;
+  do {
+    before = s;
+    s = s.replace(pattern, "");
+  } while (s !== before);
+  return s;
+}
+
+/**
  * Turns an HTML fragment into readable plain text: block breaks become newlines, tags go, entities
  * are decoded. Anchors become markdown links (`[label](url)`) so the app can make them tappable.
  */
 export function htmlToText(html: string): string {
   return decodeEntities(
-    html
-      .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, "")
+    removeAll(html, /<(script|style)\b[\s\S]*?<\/\1>/gi)
       // Keep the link target: eCatholic event descriptions put signup links in <a href="…">text</a>.
       .replace(/<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, inner: string) => {
-        const label = decodeEntities(inner.replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim();
+        const label = decodeEntities(removeAll(inner, /<[^>]*>/g)).replace(/\s+/g, " ").trim();
         const url = decodeEntities(href).trim();
         if (!url) return label;
         if (!label || label === url) return url;

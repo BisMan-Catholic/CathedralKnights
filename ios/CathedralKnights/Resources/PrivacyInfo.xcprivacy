@@ -21,6 +21,20 @@
 				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
+		<!-- A failed sign-in: the council's server keeps the IP address and the app's version string for 90 days, for security
+		     (spotting someone guessing member numbers), with the member's roster name only when the number typed is his. -->
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeOtherDataTypes</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
 		<!-- Opening an officers' message: a random code made once on the device, so officers see how many phones opened it. Not linked to the member. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
