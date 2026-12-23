@@ -1,6 +1,6 @@
 import { type Member, duesCurrent } from "../roster.js";
 import { buildPassJson, passKindsFor, type PassKind } from "../passes/membership.js";
-import { esc } from "../util/html.js";
+import { esc, removeAll } from "../util/html.js";
 
 type Field = { key: string; label: string; value: string; attributedValue?: string };
 
@@ -34,7 +34,7 @@ function oneCard(m: Member, kind: PassKind): string {
       ${state ? `<div class="w-state">${state}</div>` : ""}
     </div>
     <details class="w-back"><summary>Back of the card</summary><dl>${g.backFields
-      .map((f) => `<dt>${esc(f.label)}</dt><dd>${esc(f.attributedValue ? f.attributedValue.replace(/<[^>]+>/g, "") : f.value)}</dd>`)
+      .map((f) => `<dt>${esc(f.label)}</dt><dd>${esc(f.attributedValue ? removeAll(f.attributedValue, /<[^>]+>/g) : f.value)}</dd>`)
       .join("")}</dl></details>
   </figure>`;
 }

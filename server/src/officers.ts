@@ -60,6 +60,34 @@ async function pbkdf2(password: string, salt: Buffer, iterations: number): Promi
   return Buffer.from(bits);
 }
 
+/**
+ * A value tied to ADMIN_PASSWORD for one purpose, stored to notice when the password changes (see sharedLoginOn and
+ * twoFactorFor). It's PBKDF2 like an officer's password, so the database copy can't be used to guess ADMIN_PASSWORD
+ * quickly, and it's worked out once per running copy of the server, not on every request.
+ */
+const markers = new Map<string, Promise<string>>();
+function passwordMarker(purpose: "shared-login-off" | "two-factor"): Promise<string> {
+  const password = config.admin.password ?? "";
+  const key = `${purpose}\u0000${password}`;
+  let marker = markers.get(key);
+  if (!marker) {
+    marker = pbkdf2(password, Buffer.from(`cathedralknights-marker:${purpose}`), PBKDF2_ITERATIONS).then((b) => `pbkdf2$${b.toString("base64url")}`);
+    marker.catch(() => markers.delete(key));
+    markers.set(key, marker);
+  }
+  return marker;
+}
+
+/**
+ * Whether a stored marker matches ADMIN_PASSWORD now: "current", "old" for one stored before markers used PBKDF2 (a bare
+ * SHA-256), or false. An old one can't be checked without hashing the password the fast way, so it's taken as current and
+ * rewritten: that keeps the shared login off, and its two-step setup in place, as they were.
+ */
+async function markerMatch(stored: string, purpose: "shared-login-off" | "two-factor"): Promise<"current" | "old" | false> {
+  if (/^[0-9a-f]{64}$/.test(stored)) return "old";
+  return stored && safeEq(stored, await passwordMarker(purpose)) ? "current" : false;
+}
+
 /** "pbkdf2-sha256$iterations$salt$hash" (base64url). */
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
@@ -150,13 +178,14 @@ export async function readyAdminCount(db: DB): Promise<number> {
  * Turning the shared login off is tied to the ADMIN_PASSWORD it was turned off with. Setting a new ADMIN_PASSWORD and
  * running Deploy server turns it back on, which is the way back in if every admin is locked out.
  */
-const sharedOffMarker = () => sha256(`shared-login-off:${config.admin.password ?? ""}`);
-
 /** Whether the shared officer login can sign in: ADMIN_PASSWORD is set and no admin has turned it off. */
 export async function sharedLoginOn(db: DB): Promise<boolean> {
   if (!config.admin.password) return false;
   const r = await db.get<{ value: string }>("SELECT value FROM dashboard_settings WHERE key = 'shared_login_off'");
-  return !r || !safeEq(r.value, sharedOffMarker());
+  if (!r) return true;
+  const match = await markerMatch(r.value, "shared-login-off");
+  if (match === "old") await db.run("UPDATE dashboard_settings SET value = ? WHERE key = 'shared_login_off'", await passwordMarker("shared-login-off"));
+  return !match;
 }
 
 /** Turns the shared login off (ending its sessions) or back on. */
@@ -164,7 +193,7 @@ export async function setSharedLogin(db: DB, on: boolean) {
   await db.batch(on
     ? [["DELETE FROM dashboard_settings WHERE key = 'shared_login_off'", []]]
     : [
-      ["INSERT INTO dashboard_settings (key, value) VALUES ('shared_login_off', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", [sharedOffMarker()]],
+      ["INSERT INTO dashboard_settings (key, value) VALUES ('shared_login_off', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", [await passwordMarker("shared-login-off")]],
       ["DELETE FROM admin_sessions WHERE username = ?", [mainUsername()]],
     ]);
 }
@@ -314,11 +343,17 @@ interface TwoFactorRow {
  * The shared login's two-step setup is tied to the ADMIN_PASSWORD it was made with, so setting a new ADMIN_PASSWORD and
  * running Deploy server is the way back in after losing the authenticator and the backup codes.
  */
-const adminMarker = () => sha256(`two-factor:${config.admin.password ?? ""}`);
+const adminMarker = () => passwordMarker("two-factor");
 
 export async function twoFactorFor(db: DB, username: string): Promise<TwoFactorRow | undefined> {
   const t = await db.get<TwoFactorRow>("SELECT * FROM officer_two_factor WHERE username = ?", username);
-  if (t?.confirmed && username === mainUsername() && !safeEq(t.admin_marker, adminMarker())) {
+  const match = t?.confirmed && username === mainUsername() ? await markerMatch(t.admin_marker, "two-factor") : "current";
+  if (match === "old") {
+    const marker = await adminMarker();
+    await db.run("UPDATE officer_two_factor SET admin_marker = ? WHERE username = ?", marker, username);
+    return { ...t!, admin_marker: marker };
+  }
+  if (!match) {
     await db.run("DELETE FROM officer_two_factor WHERE username = ?", username);
     return undefined;
   }
@@ -352,7 +387,7 @@ export async function confirmTwoFactor(db: DB, username: string, code: string): 
   if (first) await setMainMethod(db, username, "code");
   await db.run(
     "UPDATE officer_two_factor SET confirmed = 1, last_step = ?, backup_codes = ?, admin_marker = ? WHERE username = ?",
-    step, hashBackupCodes(backups), username === mainUsername() ? adminMarker() : "", username,
+    step, hashBackupCodes(backups), username === mainUsername() ? await adminMarker() : "", username,
   );
   return backups;
 }
@@ -425,10 +460,21 @@ export type Method = "code" | "passkey";
 export async function passkeysFor(db: DB, username: string): Promise<PasskeyRow[]> {
   const rows = await db.all<PasskeyRow>("SELECT * FROM officer_passkeys WHERE username = ? ORDER BY created_at", username);
   if (username !== mainUsername()) return rows;
-  const marker = adminMarker();
-  const stale = rows.filter((r) => !safeEq(r.admin_marker, marker));
-  if (stale.length) await db.run("DELETE FROM officer_passkeys WHERE username = ? AND admin_marker != ?", username, marker);
-  return rows.filter((r) => safeEq(r.admin_marker, marker));
+  const marker = await adminMarker();
+  const kept: PasskeyRow[] = [];
+  for (const r of rows) {
+    const match = await markerMatch(r.admin_marker, "two-factor");
+    if (match === "old") {
+      await db.run("UPDATE officer_passkeys SET admin_marker = ? WHERE id = ?", marker, r.id);
+      kept.push({ ...r, admin_marker: marker });
+    } else if (match) {
+      kept.push(r);
+    } else {
+      // Set up under an earlier ADMIN_PASSWORD: a new password resets the shared login's passkeys.
+      await db.run("DELETE FROM officer_passkeys WHERE id = ?", r.id);
+    }
+  }
+  return kept;
 }
 
 export async function findPasskey(db: DB, username: string, id: string): Promise<PasskeyRow | undefined> {
@@ -461,7 +507,7 @@ export async function addPasskey(db: DB, username: string, p: { id: string; name
   const first = !(await hasSecondStep(db, username));
   await db.run(
     "INSERT INTO officer_passkeys (id, username, name, public_key, alg, sign_count, admin_marker, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    p.id, username, p.name, p.publicKey, p.alg, p.signCount, username === mainUsername() ? adminMarker() : "", now(),
+    p.id, username, p.name, p.publicKey, p.alg, p.signCount, username === mainUsername() ? await adminMarker() : "", now(),
   );
   if (first) await setMainMethod(db, username, "passkey");
 }
