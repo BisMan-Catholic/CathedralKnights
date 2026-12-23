@@ -50,3 +50,5 @@ jobs:
     uses: BisMan-Catholic/.github/.github/workflows/android-build.yml@main
     with:
       working-directory: android
+    # Lets the Android build check whether the organization's Linux machines are online (RUNNER_STATUS_TOKEN).
+    secrets: inherit
