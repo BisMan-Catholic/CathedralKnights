@@ -25,7 +25,7 @@ jobs:
       only: ${{ inputs.only }}
       working-directory: ios
       # The Mac upload is optional until the macOS platform is set up in App Store Connect.
-      # The tvOS app needs no provisioning profile, so it archives ad hoc: on the Mac mini,
+      # The tvOS app needs no provisioning profile, so it archives ad hoc: on the organization's Mac,
       # automatic signing would want an Apple TV registered on the team.
       targets: |
         CathedralKnights iOS
