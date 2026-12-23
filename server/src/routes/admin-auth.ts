@@ -16,7 +16,8 @@ import {
   adminCount, MIN_ADMINS, readyAdminCount, setSharedLogin, sharedLoginOn, canOpenTab, isLimitedTab, LIMITED_TABS, type LimitedTab, parseHiddenTabs,
 } from "../officers.js";
 import { androidOrigin, newChallenge, PASSKEY_SCRIPT, userHandle, verifyAssertion, verifyRegistration } from "../passkeys.js";
-import { sharedLimiter } from "../rate-limits.js";
+import { sharedGate } from "../rate-limits.js";
+import { type ActivityEvent, logActivity } from "../activity.js";
 import { esc, page } from "../util/html.js";
 import { clientIp } from "./api.js";
 import { zoneFormatter } from "../util/time.js";
@@ -92,7 +93,7 @@ export function firstTab(o: Officer): { href: string; label: string } {
 }
 
 /** Page shell for a signed-in officer: header with Sign out, then tabs. */
-export type Tab = "overview" | "roster" | "messages" | "slides" | "officers" | "settings" | "account";
+export type Tab = "overview" | "roster" | "messages" | "slides" | "officers" | "activity" | "settings" | "account";
 
 export function officerPage(o: Officer, tab: Tab, title: string, body: string): string {
   const tabs = [
@@ -101,6 +102,7 @@ export function officerPage(o: Officer, tab: Tab, title: string, body: string): 
     ["messages", "/admin/messages", "Messages"],
     ["slides", "/admin/slides", "Slides"],
     ...(o.canManageOfficers ? [["officers", "/admin/officers", "Officers"]] : []),
+    ...(o.admin ? [["activity", "/admin/activity", "Activity"]] : []),
     ["settings", "/admin/settings", "Settings"],
     ["account", "/admin/account", "Account"],
   ]
@@ -161,8 +163,32 @@ const codeField = (label = "Code from your authenticator app") =>
 
 export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
   // Shared by every running copy of the server, so the limits hold however the tries are spread out.
-  const signInLimit = sharedLimiter(db, "officer-sign-in", 10, 15 * 60);
-  const codeLimit = sharedLimiter(db, "officer-code", 10, 15 * 60);
+  const signInGate = sharedGate(db, "officer-sign-in", 10, 15 * 60);
+  const codeGate = sharedGate(db, "officer-code", 10, 15 * 60);
+
+  /** Adds an entry to the activity log about an officer (or by one), with where the request came from. */
+  const log = (c: Context, o: { username: string; name: string } | undefined, kind: ActivityEvent["kind"], detail = "") =>
+    logActivity(db, c, { kind, username: o?.username ?? "", name: o ? o.name || o.username : "", detail });
+
+  /** Tries at a code or passkey, per officer. The first try refused in a window goes in the activity log. */
+  async function codeLimit(c: Context, o: Officer) {
+    const gate = await codeGate(o.username);
+    if (gate === "blocked") await log(c, o, "sign-in-blocked", "Too many code or passkey tries; blocked for up to 15 minutes");
+    return gate === "ok";
+  }
+
+  /** Who a failed sign-in tried to sign in as: a user name is kept only when it's an officer's, never what was typed. */
+  async function triedAs(user: unknown): Promise<{ officer?: { username: string; name: string }; detail: string }> {
+    const username = normalizeUsername(user);
+    if (username && username === mainUsername()) {
+      return { officer: { username, name: "" }, detail: (await sharedLoginOn(db)) ? "Wrong password" : "The shared login is off" };
+    }
+    const row = username ? await db.get<{ name: string }>("SELECT name FROM officers WHERE username = ?", username) : undefined;
+    return row ? { officer: { username, name: row.name }, detail: "Wrong password" } : { detail: "No officer has that user name" };
+  }
+
+  /** How an officer finished signing in, for the activity log. */
+  const signedInWith = (o: Officer, how: string) => `${how}${o.mustChangePassword ? ", with a temporary password" : ""}`;
 
   async function session(c: Context) {
     return (await lookUpSession(c)).session;
@@ -262,12 +288,22 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
   });
 
   admin.post("/sign-in", async (c) => {
-    if (!(await signInLimit(clientIp((n) => c.req.header(n))))) return c.html(signInForm("", "Too many tries. Please wait 15 minutes."), 429);
+    const gate = await signInGate(clientIp((n) => c.req.header(n)));
+    if (gate !== "ok") {
+      if (gate === "blocked") await log(c, undefined, "sign-in-blocked", "Too many password tries from this address; blocked for up to 15 minutes");
+      return c.html(signInForm("", "Too many tries. Please wait 15 minutes."), 429);
+    }
     const f = await c.req.parseBody();
     const officer = await checkPassword(db, f.user, f.password);
-    if (!officer) return c.html(signInForm("", "That user name and password don't match."), 401);
+    if (!officer) {
+      const tried = await triedAs(f.user);
+      await log(c, tried.officer, "sign-in-failed", tried.detail);
+      return c.html(signInForm("", "That user name and password don't match."), 401);
+    }
     const pending = await hasSecondStep(db, officer.username);
     await startSession(c, officer.username, pending);
+    // With a second step, the sign-in is logged once it's finished (or fails). Without one, the officer can only set it up.
+    if (!pending) await log(c, officer, "sign-in", signedInWith(officer, "Password only; two-step verification not set up yet"));
     return c.redirect(pending ? "/admin/two-factor" : "/admin", 303);
   });
 
@@ -282,11 +318,15 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     const s = await session(c);
     if (!s) return c.redirect("/admin/sign-in", 303);
     if (!s.pending) return c.redirect("/admin", 303);
-    if (!(await codeLimit(s.officer.username))) return c.html(await secondStepPage(s.officer.username, "Too many tries. Please wait 15 minutes."), 429);
+    if (!(await codeLimit(c, s.officer))) return c.html(await secondStepPage(s.officer.username, "Too many tries. Please wait 15 minutes."), 429);
     const f = await c.req.parseBody();
     const used = await verifySecondStep(db, s.officer.username, String(f.code ?? ""));
-    if (!used) return c.html(await secondStepPage(s.officer.username, "That code didn't work. Codes change every 30 seconds, and each one works once."), 401);
+    if (!used) {
+      await log(c, s.officer, "sign-in-failed", "Password right, code wrong");
+      return c.html(await secondStepPage(s.officer.username, "That code didn't work. Codes change every 30 seconds, and each one works once."), 401);
+    }
     await db.run("UPDATE admin_sessions SET pending_two_factor = 0 WHERE token_hash = ?", s.hash);
+    await log(c, s.officer, "sign-in", signedInWith(s.officer, used === "backup" ? "With a backup code" : "With an authenticator code"));
     const left = used === "backup" ? await remainingBackupCodes(db, s.officer.username) : -1;
     return c.redirect(left >= 0 ? `/admin/account?ok=${encodeURIComponent(`You used a backup code. ${left} left.`)}` : "/admin", 303);
   });
@@ -308,22 +348,29 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
   admin.post("/two-factor/passkey", async (c) => {
     const s = await session(c);
     if (!s?.pending) return c.json({ error: "Sign in again." }, 401);
-    if (!(await codeLimit(s.officer.username))) return c.json({ error: "Too many tries. Please wait 15 minutes." }, 429);
+    if (!(await codeLimit(c, s.officer))) return c.json({ error: "Too many tries. Please wait 15 minutes." }, 429);
     const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
     const challenge = await takeChallenge(s.hash, s.challenge);
     const key = await findPasskey(db, s.officer.username, String(body.id ?? ""));
-    if (!key) return c.json({ error: "That passkey isn't set up for this account." }, 401);
+    if (!key) {
+      await log(c, s.officer, "sign-in-failed", "Password right, passkey not set up for this account");
+      return c.json({ error: "That passkey isn't set up for this account." }, 401);
+    }
     try {
       const count = await verifyAssertion(body, { challenge, ...relyingParty(c) }, key);
       await passkeyUsed(db, key.id, count);
     } catch (e) {
+      await log(c, s.officer, "sign-in-failed", "Password right, passkey didn't work");
       return c.json({ error: `That passkey didn't work: ${(e as Error).message}.` }, 401);
     }
     await db.run("UPDATE admin_sessions SET pending_two_factor = 0 WHERE token_hash = ?", s.hash);
+    await log(c, s.officer, "sign-in", signedInWith(s.officer, `With the passkey ${key.name}`));
     return c.json({ redirect: "/admin" });
   });
 
   admin.post("/sign-out", async (c) => {
+    const s = await session(c);
+    if (s && !s.pending) await log(c, s.officer, "sign-out");
     const token = getCookie(c, SESSION_COOKIE);
     if (token) await db.run("DELETE FROM admin_sessions WHERE token_hash = ?", sha256(token));
     deleteCookie(c, SESSION_COOKIE, { path: "/admin", secure: isHttps(c) });
@@ -431,6 +478,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     if (pw !== again) return c.html(await accountPage(o, "", "The two new passwords don't match."), 400);
     if (await verifyPasswordIsTemp(o.username, pw)) return c.html(await accountPage(o, "", "Choose a password that's different from the temporary one."), 400);
     await setOwnPassword(db, o.username, pw, c.get("sessionHash"));
+    await log(c, o, "password-changed", o.mustChangePassword ? "Chose their own password in place of the temporary one" : "");
     return c.redirect(`/admin/account?ok=${encodeURIComponent("Password saved.")}`, 303);
   });
 
@@ -464,7 +512,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
 
   admin.post("/account/two-factor/confirm", async (c) => {
     const o = c.get("officer");
-    if (!(await codeLimit(o.username))) return c.html(await accountPage(o, "", "Too many tries. Please wait 15 minutes."), 429);
+    if (!(await codeLimit(c, o))) return c.html(await accountPage(o, "", "Too many tries. Please wait 15 minutes."), 429);
     const f = await c.req.parseBody();
     const codes = await confirmTwoFactor(db, o.username, String(f.code ?? ""));
     if (!codes) {
@@ -472,21 +520,25 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
       if (!t || t.confirmed) return c.redirect("/admin/account", 303);
       return c.html(setupPage(o, t.secret, "That code didn't match. Check the time on your phone and try the newest code."), 400);
     }
+    await log(c, o, "two-factor-added");
     return c.html(backupPage(o, codes, "Your authenticator app is set up"));
   });
 
   admin.post("/account/two-factor/backup-codes", async (c) => {
     const o = c.get("officer");
-    if (!(await codeLimit(o.username))) return c.html(await accountPage(o, "", "Too many tries. Please wait 15 minutes."), 429);
+    if (!(await codeLimit(c, o))) return c.html(await accountPage(o, "", "Too many tries. Please wait 15 minutes."), 429);
     const f = await c.req.parseBody();
     if ((await verifySecondStep(db, o.username, String(f.code ?? ""))) !== "code") return c.html(await accountPage(o, "", "That code didn't work."), 400);
-    return c.html(backupPage(o, await replaceBackupCodes(db, o.username), "New backup codes"));
+    const codes = await replaceBackupCodes(db, o.username);
+    await log(c, o, "backup-codes-new");
+    return c.html(backupPage(o, codes, "New backup codes"));
   });
 
   admin.post("/account/two-factor/remove", async (c) => {
     const o = c.get("officer");
     if (!(await removeAuthenticator(db, o.username))) return c.html(await accountPage(o, "", "Add a passkey before removing your authenticator app."), 400);
     await setMainMethod(db, o.username, "passkey");
+    await log(c, o, "two-factor-removed");
     return c.redirect(`/admin/account?ok=${encodeURIComponent("Your authenticator app and backup codes are removed.")}`, 303);
   });
 
@@ -496,6 +548,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     const s = await secondSteps(db, o.username);
     if ((method !== "code" && method !== "passkey") || !s.code || !s.passkeys.length) return c.redirect("/admin/account", 303);
     await setMainMethod(db, o.username, method);
+    await log(c, o, "main-method", method === "code" ? "Authenticator app" : "Passkey");
     return c.redirect(`/admin/account?ok=${encodeURIComponent(`Your ${method === "code" ? "authenticator app" : "passkey"} is now your main method.`)}`, 303);
   });
 
@@ -529,12 +582,15 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     }
     if (await db.get("SELECT 1 FROM officer_passkeys WHERE id = ?", key.id)) return c.json({ error: "That passkey is already set up." }, 409);
     await addPasskey(db, o.username, { ...key, name: passkeyName(body.name) });
+    await log(c, o, "passkey-added", passkeyName(body.name));
     return c.json({ redirect: `/admin/account?ok=${encodeURIComponent("Passkey added.")}` });
   });
 
   admin.post("/account/passkeys/:id/delete", async (c) => {
     const o = c.get("officer");
+    const removed = (await passkeysFor(db, o.username)).find((p) => p.id === c.req.param("id"));
     if (!(await removePasskey(db, o.username, c.req.param("id")))) return c.html(await accountPage(o, "", "Set up another method before removing your only passkey."), 400);
+    await log(c, o, "passkey-removed", removed?.name ?? "");
     return c.redirect(`/admin/account?ok=${encodeURIComponent("Passkey removed.")}`, 303);
   });
 
@@ -651,6 +707,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
       return c.html(await officersPage(o, "", `The user name ${username} is already taken.`), 409);
     }
     const temp = await addOfficer(db, username, name);
+    await log(c, o, "officer-added", `${name} (${username})`);
     return c.html(tempPage(o, name, username, temp, `${name} is added`));
   });
 
@@ -660,12 +717,14 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     if (c.req.param("state") === "on") {
       if (!config.admin.password) return c.redirect("/admin/officers", 303);
       await setSharedLogin(db, true);
+      await log(c, o, "shared-login", "Turned it back on");
       return c.redirect(`/admin/officers?ok=${encodeURIComponent(`The shared ${mainUsername()} login is back on.`)}`, 303);
     }
     if ((await readyAdminCount(db)) < MIN_ADMINS) {
       return c.html(await officersPage(o, "", `Make at least ${MIN_ADMINS} officers admins, each with their own password and two-step verification, before turning off the shared login.`), 400);
     }
     await setSharedLogin(db, false);
+    await log(c, o, "shared-login", "Turned it off");
     if (o.main) {
       deleteCookie(c, SESSION_COOKIE, { path: "/admin", secure: isHttps(c) });
       return c.redirect("/admin/sign-in?signed-out=1", 303);
@@ -698,6 +757,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
       : readOnly ? `${target.name} is read only now: they can see everything but can't make changes.`
       : list.length ? `${target.name} can now ${list.join(" and ")}.` : `${target.name} has no extra permissions now.`;
     const tabsNote = !makeAdmin && hiddenTabs?.length ? ` They can't open ${hiddenTabs.map((t) => TAB_LABELS[t]).join(", ")}.` : "";
+    await log(c, o, "officer-permissions", said + tabsNote);
     return c.redirect(`/admin/officers?ok=${encodeURIComponent(said + tabsNote)}`, 303);
   });
 
@@ -705,6 +765,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     const target = await targetOf(c);
     if (!target) return c.redirect("/admin/officers", 303);
     const temp = await resetOfficerPassword(db, target.username);
+    await log(c, c.get("officer"), "officer-password-reset", `${target.name} (${target.username})`);
     return c.html(tempPage(c.get("officer"), target.name, target.username, temp, `New temporary password for ${target.name}`));
   });
 
@@ -712,6 +773,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     const target = await targetOf(c);
     if (!target) return c.redirect("/admin/officers", 303);
     await resetTwoFactor(db, target.username);
+    await log(c, c.get("officer"), "officer-two-factor-reset", `${target.name} (${target.username})`);
     return c.redirect(`/admin/officers?ok=${encodeURIComponent(`${target.name} is signed out and will set up two-step verification again at their next sign-in.`)}`, 303);
   });
 
@@ -721,6 +783,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     const why = await tooFewAdminsLeft(target);
     if (why) return c.html(await officersPage(c.get("officer"), "", why), 409);
     await removeOfficer(db, target.username);
+    await log(c, c.get("officer"), "officer-removed", `${target.name} (${target.username})`);
     return c.redirect(`/admin/officers?ok=${encodeURIComponent(`${target.name} is removed and signed out.`)}`, 303);
   });
 }

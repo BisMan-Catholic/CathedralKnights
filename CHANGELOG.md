@@ -24,6 +24,9 @@ follow [Semantic Versioning](https://semver.org/).
 ### Changed
 - *Messages* shows only officers' messages; the website's news moved to the new *News* tab
 
+### Security
+- The council's server keeps a 90-day activity log of officer sign-ins and failed tries, changes to officer accounts and two-step verification, roster downloads, imports, backups and restores, and failed card sign-ins in the app and on the website, with the time, internet address and device of each. Admins see it on the dashboard's new *Activity* tab. It never holds a password or code, or the member number and last name typed in a failed card sign-in
+
 ## [1.5.0] - 2026-12-20
 
 ### Added
