@@ -286,6 +286,13 @@ the dashboard. Each officer chooses their main method and can add the other as a
 - **Authenticator app:** a 6-digit code from an app such as the Passwords app, Google Authenticator or 1Password, with
   eight one-time backup codes.
 
+An officer has 24 hours after choosing their own password to set up two-step verification. After that their password
+alone can't sign in, so someone who learned it can't set up their own: an admin gives them a new temporary password (or,
+if they had two-step before, resets it), which starts the 24 hours again. The Officers tab says when an officer's time
+ran out.
+
+Too many wrong passwords lock a user name for 15 minutes, from any address, as well as each address on its own.
+
 On the Officers tab each officer can be given:
 
 - **Admin:** every permission, including marking members inactive, the waiting list and making other admins. Only an
@@ -309,7 +316,7 @@ secret in GitHub. While it's off, the server keeps at least two admins: it won't
 that would leave fewer.
 
 If an officer loses their phone or passkey, an admin (or an officer who can manage officers, for officers who aren't
-admins) presses **Reset two-step** on the Officers tab, and the officer sets it up again at their next sign-in. If the
+admins) presses **Reset two-step** on the Officers tab, and the officer sets it up again within 24 hours. If the
 shared login is still on and loses its two-step with no backup codes, or every admin is locked out after it's off, set a
 new `ADMIN_PASSWORD` secret and run **Server**: a new password resets the shared login's two-step verification
 and turns the shared login back on.

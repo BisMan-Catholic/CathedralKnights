@@ -31,3 +31,23 @@ export function sharedGate(db: DB, name: string, limit: number, windowSeconds: n
     return count <= limit ? "ok" : count === limit + 1 ? "blocked" : "refused";
   };
 }
+
+/**
+ * A limit that counts only failed tries, for limits that span many addresses (one officer's account, every member
+ * sign-in in the council): counting every try would let someone lock the real person out just by signing in, and a
+ * success shouldn't use up the allowance. full() looks without counting, so check it before the password or last name
+ * is checked; failed() counts a failure and says, like sharedGate, when it's the one that fills the window ("blocked").
+ */
+export function sharedFailures(db: DB, name: string, limit: number, windowSeconds: number) {
+  const gate = sharedGate(db, name, limit - 1, windowSeconds);
+  const keyFor = (key: string) => sha256(`${name}:${key}:${(Math.floor(now() / windowSeconds) + 1) * windowSeconds}`);
+  return {
+    async full(key: string): Promise<boolean> {
+      const row = await db.get<{ count: number }>("SELECT count FROM rate_limits WHERE key = ?", keyFor(key));
+      return Number(row?.count ?? 0) >= limit;
+    },
+    async failed(key: string): Promise<"ok" | "blocked" | "refused"> {
+      return gate(key);
+    },
+  };
+}

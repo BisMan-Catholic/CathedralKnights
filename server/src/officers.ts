@@ -27,6 +27,11 @@ export interface Officer {
   mustChangePassword: boolean;
   /** Tabs they can't open, set on the Officers tab. Admins can open every tab. */
   hiddenTabs: LimitedTab[];
+  /**
+   * Until when an officer without a second step may set one up (see SETUP_SECONDS); 0 once it's past or was never
+   * opened. The shared login has none: it's tied to ADMIN_PASSWORD instead.
+   */
+  setupUntil: number;
 }
 
 /** The tabs an officer's permissions can take away. Account always stays, and Officers follows Manage officers. */
@@ -49,6 +54,12 @@ export const mainUsername = () => config.admin.user.trim().toLowerCase();
 export const normalizeUsername = (s: unknown) => String(s ?? "").trim().toLowerCase();
 export const validUsername = (s: string) => /^[a-z0-9][a-z0-9._-]{1,31}$/.test(s);
 export const MIN_PASSWORD_LENGTH = 12;
+/**
+ * How long an officer has to set up two-step verification after choosing their own password, or after an admin resets
+ * their two-step. After that a password alone can't set one up (someone who learned the password could otherwise add
+ * their own authenticator or passkey): an admin gives them a new temporary password or resets their two-step again.
+ */
+export const SETUP_SECONDS = 24 * 60 * 60;
 
 // ---------- Passwords ----------
 
@@ -123,12 +134,13 @@ interface OfficerRow {
   is_admin: number;
   read_only: number;
   hidden_tabs: string | null;
+  setup_until: number | null;
 }
 
 export async function findOfficer(db: DB, username: string): Promise<Officer | undefined> {
   if (username === mainUsername()) {
     if (!(await sharedLoginOn(db))) return undefined;
-    return { username, name: "", main: true, admin: true, mustChangePassword: false, canImport: true, canManageOfficers: true, canBackups: true, readOnly: false, hiddenTabs: [] };
+    return { username, name: "", main: true, admin: true, mustChangePassword: false, canImport: true, canManageOfficers: true, canBackups: true, readOnly: false, hiddenTabs: [], setupUntil: 0 };
   }
   const r = await db.get<OfficerRow>("SELECT * FROM officers WHERE username = ?", username);
   if (!r) return undefined;
@@ -139,6 +151,7 @@ export async function findOfficer(db: DB, username: string): Promise<Officer | u
     canImport: admin || (!readOnly && !!r.can_import), canManageOfficers: admin || (!readOnly && !!r.can_manage_officers),
     canBackups: admin || (!readOnly && !!r.can_backups), readOnly,
     hiddenTabs: admin ? [] : parseHiddenTabs(r.hidden_tabs),
+    setupUntil: Number(r.setup_until ?? 0),
   };
 }
 
@@ -212,8 +225,8 @@ export async function checkPassword(db: DB, user: unknown, password: unknown): P
 }
 
 export async function listOfficers(db: DB) {
-  return db.all<{ username: string; name: string; must_change_password: number; two_factor: number; created_at: number; can_import: number; can_manage_officers: number; can_backups: number; is_admin: number; read_only: number; hidden_tabs: string | null }>(
-    `SELECT o.username, o.name, o.must_change_password, o.created_at, o.can_import, o.can_manage_officers, o.can_backups, o.is_admin, o.read_only, o.hidden_tabs,
+  return db.all<{ username: string; name: string; must_change_password: number; two_factor: number; created_at: number; can_import: number; can_manage_officers: number; can_backups: number; is_admin: number; read_only: number; hidden_tabs: string | null; setup_until: number }>(
+    `SELECT o.username, o.name, o.must_change_password, o.created_at, o.can_import, o.can_manage_officers, o.can_backups, o.is_admin, o.read_only, o.hidden_tabs, o.setup_until,
        (EXISTS (SELECT 1 FROM officer_two_factor t WHERE t.username = o.username AND t.confirmed = 1)
         OR EXISTS (SELECT 1 FROM officer_passkeys p WHERE p.username = o.username)) AS two_factor
      FROM officers o ORDER BY o.is_admin DESC, o.name COLLATE NOCASE`,
@@ -251,10 +264,20 @@ export async function removeOfficer(db: DB, username: string): Promise<void> {
   ]);
 }
 
-/** Sets an officer's own password and signs out their other sessions. */
+/**
+ * Whether an officer with no second step yet may set one up now: the shared login always (its password is the
+ * ADMIN_PASSWORD secret), an officer still on a temporary password, or one within SETUP_SECONDS of choosing their own
+ * password or of an admin resetting their two-step.
+ */
+export const setupOpen = (o: Officer) => o.main || o.mustChangePassword || o.setupUntil > now();
+
+/**
+ * Sets an officer's own password and signs out their other sessions. It opens the time to set up two-step
+ * verification, which only matters until they have it.
+ */
 export async function setOwnPassword(db: DB, username: string, password: string, keepTokenHash: string): Promise<void> {
   await db.batch([
-    ["UPDATE officers SET password_hash = ?, must_change_password = 0, updated_at = ? WHERE username = ?", [await hashPassword(password), now(), username]],
+    ["UPDATE officers SET password_hash = ?, must_change_password = 0, setup_until = ?, updated_at = ? WHERE username = ?", [await hashPassword(password), now() + SETUP_SECONDS, now(), username]],
     ["DELETE FROM admin_sessions WHERE username = ? AND token_hash != ?", [username, keepTokenHash]],
   ]);
 }
@@ -423,9 +446,13 @@ export async function replaceBackupCodes(db: DB, username: string): Promise<stri
   return backups;
 }
 
-/** Clears an officer's two-step setup and passkeys (a lost phone) and signs them out; they set one up again at their next sign-in. */
+/**
+ * Clears an officer's two-step setup and passkeys (a lost phone) and signs them out; they set one up again at their
+ * next sign-in, within SETUP_SECONDS.
+ */
 export async function resetTwoFactor(db: DB, username: string): Promise<void> {
   await db.batch([
+    ["UPDATE officers SET setup_until = ? WHERE username = ?", [now() + SETUP_SECONDS, username]],
     ["DELETE FROM officer_two_factor WHERE username = ?", [username]],
     ["DELETE FROM officer_passkeys WHERE username = ?", [username]],
     ["DELETE FROM officer_settings WHERE username = ?", [username]],

@@ -18,7 +18,7 @@ import {
 } from "../roster.js";
 import { refreshCards } from "../cards.js";
 import { zoneFormatter } from "../util/time.js";
-import { sharedGate, sharedLimiter } from "../rate-limits.js";
+import { sharedFailures, sharedGate, sharedLimiter } from "../rate-limits.js";
 import { recordActivity } from "../activity.js";
 import type { ApnsTransport } from "../push/apns.js";
 
@@ -65,6 +65,28 @@ export const memberNumberLimit = (db: DB) => {
   };
 };
 const viaText = (via: CardSignInVia) => (via === "app" ? "in the app" : "on the website");
+
+/** What a member is told while member sign-in is paused (memberFailureLimit). */
+export const SIGN_IN_PAUSED = "Too many people got their member number or last name wrong in the last hour, so sign-in is paused. Please try again in an hour.";
+
+/**
+ * Failed member sign-ins across the whole council, from any address: the limits per address and per member number
+ * don't stop someone who uses many addresses to try lots of member numbers with common last names. Members rarely get
+ * it wrong, so after 60 failures in an hour, sign-in waits until the hour ends; members already signed in aren't
+ * affected. A member who's behind on dues isn't a failure. The pause goes in the activity log once.
+ */
+export const memberFailureLimit = (db: DB) => {
+  const failures = sharedFailures(db, "member-sign-in-failures", 60, 60 * 60);
+  return {
+    paused: () => failures.full("council"),
+    async record(h: Headers, out: VerifyOutcome, via: CardSignInVia) {
+      if (out.ok || out.reason === "dues_unpaid") return;
+      if ((await failures.failed("council")) === "blocked") {
+        await recordActivity(db, h, { kind: "card-sign-in-blocked", detail: `60 failed member sign-ins in an hour, from any address (the last ${viaText(via)}); sign-in paused until the hour ends` });
+      }
+    },
+  };
+};
 
 /** Puts a failed card sign-in in the activity log. A member who's behind on dues isn't a failure: he's told why. */
 export async function logCardSignInFailure(db: DB, h: Headers, out: VerifyOutcome, via: CardSignInVia) {
@@ -148,6 +170,7 @@ export function apiRoutes({ db, apns, fetchText, googleFetch }: Deps) {
   // Kept in the database, so every copy of the server counts the same tries (memory is per copy on Cloudflare).
   const signInLimit = memberSignInLimit(db);
   const numberLimit = memberNumberLimit(db);
+  const failureLimit = memberFailureLimit(db);
 
   api.get("/config", (c) =>
     c.json({
@@ -285,9 +308,11 @@ export function apiRoutes({ db, apns, fetchText, googleFetch }: Deps) {
       .safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json({ error: "invalid", message: "Enter your member number and last name." }, 400);
     if (!(await numberLimit(parsed.data.memberNumber, h, "app"))) return c.json(tooMany, 429);
+    if (await failureLimit.paused()) return c.json({ error: "rate_limited", message: SIGN_IN_PAUSED }, 429);
     const out = await verifyMember(db, parsed.data.memberNumber, parsed.data.lastName);
     if (!out.ok) {
       await logCardSignInFailure(db, h, out, "app");
+      await failureLimit.record(h, out, "app");
       if (out.reason === "dues_unpaid" && out.member && parsed.data.allowPastDue) {
         const m = out.member;
         return c.json({ token: await createSession(db, m.memberNumber), member: memberJson(m), duesMessage: duesMessage(m), duesUrl: config.links.dues });
@@ -365,7 +390,11 @@ export function apiRoutes({ db, apns, fetchText, googleFetch }: Deps) {
 
   // ---- Push registration for the app ----
 
+  // Each install sends its token when it opens, so a few an hour from one address is normal; a church's Wi-Fi puts many
+  // phones behind one address, hence the room. The limit keeps anyone from filling the table with made-up tokens.
+  const deviceLimit = sharedLimiter(db, "device-register", 60, 3600);
   api.post("/devices", async (c) => {
+    if (!(await deviceLimit(clientIp((n) => c.req.header(n))))) return c.json({ error: "rate_limited" }, 429);
     // iPhone/iPad: an APNs device token (hex). Android: a Firebase Cloud Messaging registration token.
     const parsed = z.discriminatedUnion("platform", [
       z.object({ platform: z.literal("ios"), token: z.string().regex(/^[0-9a-fA-F]{64,200}$/), environment: z.enum(["production", "sandbox"]).default("production") }),

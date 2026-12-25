@@ -18,7 +18,7 @@ import type { ApnsTransport } from "../push/apns.js";
 import type { FetchFn } from "../push/fcm.js";
 import {
   ASSEMBLY_OFFICES, assemblyOfficerTitles, cardName, currentDuesYear, displayName, duesCurrent, getMember, openDuesClaim, listMembers, MAX_OFFICES,
-  memberFromRow, memberToRow, OFFICES, officerTitles, rosterCsv, saveMembers, splitOffices, type ChangedBy, type Member, type RosterColumn, type RosterRow,
+  memberFromRow, memberToRow, OFFICES, officerTitles, rosterCsv, saveMembers, spreadsheetSafeCsv, splitOffices, type ChangedBy, type Member, type RosterColumn, type RosterRow,
 } from "../roster.js";
 import { planImport, readImportFile, type ImportFile, type ImportPlan } from "../roster-import.js";
 import { listFilteredRoster, queryRoster, queryRosterOptions, rosterFilters } from "../roster-query.js";
@@ -523,7 +523,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
       kind: "roster-export", username: o.username, name: o.name || o.username,
       detail: `${plural(list.length, "member")}, ${only !== undefined || filtered ? "the members shown on the Roster tab" : "the whole roster"}`,
     });
-    return c.body(rosterCsv(list), 200, {
+    return c.body(spreadsheetSafeCsv(rosterCsv(list)), 200, {
       "content-type": "text/csv; charset=utf-8",
       "content-disposition": `attachment; filename="${name}"`,
       "cache-control": "no-store",
@@ -534,7 +534,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
     const o = c.get("officer");
     const pending = await listPending(db);
     await logActivity(db, c, { kind: "pending-export", username: o.username, name: o.name || o.username, detail: `${pending.length} waiting` });
-    return c.body(pendingCsv(pending), 200, {
+    return c.body(spreadsheetSafeCsv(pendingCsv(pending)), 200, {
       "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="pending-${councilDate()}.csv"`, "cache-control": "no-store",
     });
   },
@@ -808,7 +808,7 @@ export function rosterRoutes(admin: Hono<AdminEnv>, db: DB, apns: ApnsTransport,
       if (!body) return c.notFound();
       const o = c.get("officer");
       await logActivity(db, c, { kind: "backup-download", username: o.username, name: o.name || o.username, detail: `${file === "roster" ? "Roster" : "Waiting list"} from ${date}` });
-      return c.body(body, 200, { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${file}-${date}.csv"`, "cache-control": "no-store" });
+      return c.body(spreadsheetSafeCsv(body), 200, { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${file}-${date}.csv"`, "cache-control": "no-store" });
     });
   }
 

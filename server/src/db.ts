@@ -89,6 +89,7 @@ CREATE TABLE IF NOT EXISTS officers (
   is_admin              INTEGER NOT NULL DEFAULT 0, -- 1 if they have every permission, like the shared login
   read_only             INTEGER NOT NULL DEFAULT 0, -- 1 if they may see everything but change nothing
   hidden_tabs           TEXT NOT NULL DEFAULT '',   -- tabs they can't open, comma-separated (empty: every tab)
+  setup_until           INTEGER NOT NULL DEFAULT 0, -- until when they may set up two-step verification without one (SETUP_SECONDS)
   created_at            INTEGER NOT NULL,
   updated_at            INTEGER NOT NULL
 );
@@ -413,6 +414,7 @@ export const MIGRATIONS: [table: string, column: string, definition: string][] =
   ["messages", "event_start", "INTEGER"],
   ["messages", "reminder_at", "INTEGER"],
   ["messages", "reminder_pushed", "INTEGER NOT NULL DEFAULT 0"],
+  ["officers", "setup_until", "INTEGER NOT NULL DEFAULT 0"],
 ];
 
 

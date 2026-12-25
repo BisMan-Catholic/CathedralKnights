@@ -6,7 +6,7 @@ import type { FetchFn } from "../util/google-auth.js";
 import { duesBeingRecorded, getPassRow, passKindsFor } from "../passes/membership.js";
 import { cardValidUntil, displayName, duesCurrent, getMember, graceDays, verifyMember } from "../roster.js";
 import { esc, page } from "../util/html.js";
-import { duesMessage, logCardSignInFailure, memberNumberLimit, memberSignInLimit, passesForMember } from "./api.js";
+import { duesMessage, logCardSignInFailure, memberFailureLimit, memberNumberLimit, memberSignInLimit, passesForMember, SIGN_IN_PAUSED } from "./api.js";
 
 const header = (title: string) =>
   `<header><small>Knights of Columbus · Council ${esc(config.council.number)}</small><h1>${esc(title)}</h1></header>`;
@@ -27,6 +27,7 @@ export function webRoutes(db: DB, googleFetch?: FetchFn) {
   const web = new Hono();
   const limit = memberSignInLimit(db);
   const numberLimit = memberNumberLimit(db);
+  const failureLimit = memberFailureLimit(db);
 
   web.get("/", (c) => c.redirect(config.council.website));
 
@@ -175,9 +176,11 @@ export function webRoutes(db: DB, googleFetch?: FetchFn) {
     if (!(android ? googleWalletConfigured() : walletConfigured())) return c.html(cardForm("Wallet cards aren't set up yet. Please check back soon."), 503);
     const form = await c.req.parseBody();
     if (!(await numberLimit(String(form.memberNumber ?? ""), h, "website"))) return c.html(cardForm("Too many tries. Please wait 15 minutes."), 429);
+    if (await failureLimit.paused()) return c.html(cardForm(SIGN_IN_PAUSED), 429);
     const out = await verifyMember(db, String(form.memberNumber ?? ""), String(form.lastName ?? ""));
     if (!out.ok) {
       await logCardSignInFailure(db, h, out, "website");
+      await failureLimit.record(h, out, "website");
       const msg =
         out.reason === "dues_unpaid" && out.member
           ? `${esc(duesMessage(out.member))} <a href="${esc(config.links.dues)}">Pay dues online</a>.${graceDays() > 0 ? " Just paid? Sign in to the Cathedral Knights app and tap I just paid my dues to use your card while your payment is recorded." : ""}`
