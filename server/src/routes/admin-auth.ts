@@ -14,9 +14,10 @@ import {
   startTwoFactor, resetTwoFactor, twoFactorFor, twoFactorOn, validUsername, verifyPassword, verifySecondStep, mainUsername,
   addPasskey, findPasskey, hasSecondStep, passkeyUsed, passkeysFor, removeAuthenticator, removePasskey, secondSteps, setMainMethod, setPermissions,
   adminCount, MIN_ADMINS, readyAdminCount, setSharedLogin, sharedLoginOn, canOpenTab, isLimitedTab, LIMITED_TABS, type LimitedTab, parseHiddenTabs,
+  setupOpen,
 } from "../officers.js";
 import { androidOrigin, newChallenge, PASSKEY_SCRIPT, userHandle, verifyAssertion, verifyRegistration } from "../passkeys.js";
-import { sharedGate } from "../rate-limits.js";
+import { sharedFailures, sharedGate } from "../rate-limits.js";
 import { type ActivityEvent, logActivity } from "../activity.js";
 import { esc, page } from "../util/html.js";
 import { clientIp } from "./api.js";
@@ -37,6 +38,9 @@ const SETUP_PATHS = [
   "/admin/account", "/admin/account/password", "/admin/account/two-factor/start", "/admin/account/two-factor/confirm",
   "/admin/account/passkeys/options", "/admin/account/passkeys",
 ];
+/** Why an officer whose time to set up two-step verification has passed can't sign in. */
+const SETUP_EXPIRED =
+  "Your time to set up two-step verification ran out. Ask an admin for a new temporary password or a two-step reset, then set it up right after you sign in.";
 /** How long a sign-in waits for the authenticator or backup code. */
 const PENDING_SECONDS = 10 * 60;
 
@@ -164,6 +168,10 @@ const codeField = (label = "Code from your authenticator app") =>
 export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
   // Shared by every running copy of the server, so the limits hold however the tries are spread out.
   const signInGate = sharedGate(db, "officer-sign-in", 10, 15 * 60);
+  // Wrong passwords for one user name from any address, so guesses spread over many addresses still stop. Only failures
+  // count, and it allows twice the per-address limit, so one address with a stuck password manager runs into its own
+  // limit first. Counted for any user name typed, so the limit doesn't tell which ones are officers'.
+  const accountFailures = sharedFailures(db, "officer-account", 20, 15 * 60);
   const codeGate = sharedGate(db, "officer-code", 10, 15 * 60);
 
   /** Adds an entry to the activity log about an officer (or by one), with where the request came from. */
@@ -284,7 +292,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     const s = await session(c);
     if (s) return c.redirect(s.pending ? "/admin/two-factor" : "/admin");
     const note = c.req.query("signed-out") ? "You've signed out." : c.req.query("expired") ? "You were signed out after a while without activity. Please sign in again." : "";
-    return c.html(signInForm(note));
+    return c.html(signInForm(note, c.req.query("setup-expired") ? SETUP_EXPIRED : ""));
   });
 
   admin.post("/sign-in", async (c) => {
@@ -294,13 +302,23 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
       return c.html(signInForm("", "Too many tries. Please wait 15 minutes."), 429);
     }
     const f = await c.req.parseBody();
+    const account = normalizeUsername(f.user);
+    if (account && (await accountFailures.full(account))) return c.html(signInForm("", "Too many tries. Please wait 15 minutes."), 429);
     const officer = await checkPassword(db, f.user, f.password);
     if (!officer) {
       const tried = await triedAs(f.user);
       await log(c, tried.officer, "sign-in-failed", tried.detail);
+      if (account && (await accountFailures.failed(account)) === "blocked") {
+        await log(c, tried.officer, "sign-in-blocked", "Too many wrong passwords for this user name, from any address; blocked for up to 15 minutes");
+      }
       return c.html(signInForm("", "That user name and password don't match."), 401);
     }
     const pending = await hasSecondStep(db, officer.username);
+    // No second step and the time to set one up has passed: a password alone can't add one.
+    if (!pending && !setupOpen(officer)) {
+      await log(c, officer, "sign-in-failed", "Password right, but the time to set up two-step verification has passed");
+      return c.html(signInForm("", SETUP_EXPIRED), 403);
+    }
     await startSession(c, officer.username, pending);
     // With a second step, the sign-in is logged once it's finished (or fails). Without one, the officer can only set it up.
     if (!pending) await log(c, officer, "sign-in", signedInWith(officer, "Password only; two-step verification not set up yet"));
@@ -387,7 +405,15 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     if (!s) return c.redirect("/admin/sign-in", 303);
     if (s.pending) return c.redirect("/admin/two-factor", 303);
     if (s.officer.mustChangePassword && !["/admin/account", "/admin/account/password"].includes(c.req.path)) return c.redirect("/admin/account", 303);
-    if (!SETUP_PATHS.includes(c.req.path) && !(await hasSecondStep(db, s.officer.username))) return c.redirect("/admin/account", 303);
+    if (!(await hasSecondStep(db, s.officer.username))) {
+      // Signed in before the time to set up two-step verification ran out: the session ends with it.
+      if (!setupOpen(s.officer)) {
+        await db.run("DELETE FROM admin_sessions WHERE token_hash = ?", s.hash);
+        deleteCookie(c, SESSION_COOKIE, { path: "/admin", secure: isHttps(c) });
+        return c.redirect("/admin/sign-in?setup-expired=1", 303);
+      }
+      if (!SETUP_PATHS.includes(c.req.path)) return c.redirect("/admin/account", 303);
+    }
     c.set("officer", s.officer);
     c.set("sessionHash", s.hash);
     // A read-only officer can look at everything but change nothing, except their own password and sign-in steps.
@@ -627,7 +653,8 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     const rows = (await listOfficers(db))
       .map((r) => {
         const who = `<td><strong>${esc(r.name)}</strong>${r.is_admin ? ' <span class="ok">Admin</span>' : ""}<br><span class="muted">${esc(r.username)} · added ${esc(d(r.created_at))}</span><br>
-          ${r.must_change_password ? '<span class="muted">Temporary password</span>' : "Password set"} · ${r.two_factor ? '<span class="ok">Two-step on</span>' : '<span class="bad">Two-step not set up</span>'}</td>`;
+          ${r.must_change_password ? '<span class="muted">Temporary password</span>' : "Password set"} · ${r.two_factor ? '<span class="ok">Two-step on</span>' : '<span class="bad">Two-step not set up</span>'}
+          ${!r.two_factor && !r.must_change_password && r.setup_until <= now() ? '<br><span class="muted">Their time to set it up ran out: give them a new password so they can.</span>' : ""}</td>`;
         if (r.username === o.username) {
           const mine = r.is_admin ? "Admin" : r.read_only ? "Read only" : [r.can_import && "Import roster", r.can_backups && "Backups", r.can_manage_officers && "Manage officers"].filter(Boolean).join(", ");
           return `<tr>${who}<td colspan="2"><span class="muted">This is you${mine ? `: ${esc(mine)}` : ""}. Change your password on the Account tab.</span></td></tr>`;

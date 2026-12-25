@@ -155,8 +155,24 @@ export function parseCsv(text: string): string[][] {
     row.push(field);
     rows.push(row);
   }
-  return rows.filter((r) => r.some((f) => f.trim() !== ""));
+  return rows.filter((r) => r.some((f) => f.trim() !== "")).map((r) => r.map(fromSpreadsheetSafe));
 }
+
+/**
+ * Cells a spreadsheet would treat as a formula start with one of these. A downloaded roster could otherwise run a
+ * formula someone typed into a member's name or a note when an officer opens it in Excel or Numbers.
+ */
+const FORMULA_START = /^[=+\-@\t\r]/;
+const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/;
+
+/** A cell for a CSV file that people open in a spreadsheet: a formula-like value starts with ' so it shows as text. */
+export const spreadsheetSafe = (s: string) => (FORMULA_START.test(s) && !PLAIN_NUMBER.test(s) ? `'${s}` : s);
+
+/** Takes off the ' that spreadsheetSafe added, so a downloaded roster imports with the values it had. */
+const fromSpreadsheetSafe = (s: string) => (s.startsWith("'") && FORMULA_START.test(s.slice(1)) && !PLAIN_NUMBER.test(s.slice(1)) ? s.slice(1) : s);
+
+/** CSV text made safe to open in a spreadsheet (spreadsheetSafe on every cell), for downloads. */
+export const spreadsheetSafeCsv = (csv: string) => parseCsv(csv).map((r) => csvLine(r.map(spreadsheetSafe))).join("\n") + "\n";
 
 export interface RosterParseResult {
   members: Member[];
