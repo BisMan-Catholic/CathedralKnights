@@ -1476,6 +1476,19 @@ describe("API + Wallet", () => {
       expect(await getMember(db, "1000003")).toMatchObject({ duesPaidThrough: 2027, memberClass: "L", duesAssessmentBalance: 0 });
     });
 
+    it("keeps the roster's paid-through year when the billing extract leaves Dues Paid Through blank", async () => {
+      const { cookie: admin } = await officer();
+      const billing = [
+        "Membership Number,Prefix,First Name,Middle Name,Last Name,Suffix,Billing Status,Member Class,Assembly Number,Dues Paid Through,Dues Assessment Balance",
+        "1000001,,John,Q,Sample,,1st Notice,R,,,120.0",
+      ].join("\n");
+      const up = await upload(admin, billing, "billing.csv");
+      const preview = await (await app.request(up.headers.get("location")!, { headers: { cookie: admin } })).text();
+      expect(preview).not.toContain("must be a year");
+      expect((await post(`${up.headers.get("location")!}/apply`, admin)).status).toBe(303);
+      expect(await getMember(db, "1000001")).toMatchObject({ duesPaidThrough: 2026, duesAssessmentBalance: 120 });
+    });
+
     it("reads the fraternal extract's years of service and raises each degree to his highest degree date", async () => {
       const { cookie: admin } = await officer();
       const fraternal = [
