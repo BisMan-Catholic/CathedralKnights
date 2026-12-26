@@ -13,6 +13,11 @@ on:
     # Wednesdays, to catch new Xcode and SDK releases on the runner.
     - cron: "17 9 * * 3"
   workflow_dispatch:
+    inputs:
+      self-hosted:
+        description: Use the organization's own runners (unchecked uses GitHub's)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,6 +26,7 @@ jobs:
   changes:
     uses: BisMan-Catholic/.github/.github/workflows/changes.yml@main
     with:
+      self-hosted: ${{ inputs.self-hosted == true }}
       areas: |
         apple: ios/** fastlane/** Gemfile .github/workflows/build.yml
         android: android/** .github/workflows/build.yml
@@ -31,6 +37,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.areas).apple
     uses: BisMan-Catholic/.github/.github/workflows/app-build.yml@main
     with:
+      self-hosted: ${{ inputs.self-hosted == true }}
       # The app (with the App Clip inside) lives in ios/, next to the server.
       working-directory: ios
       # The iPhone app (with its tests and the Apple Watch app inside), the Watch app on its own, the Mac app and the Apple TV app.
@@ -49,6 +56,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.areas).android
     uses: BisMan-Catholic/.github/.github/workflows/android-build.yml@main
     with:
+      self-hosted: ${{ inputs.self-hosted == true }}
       working-directory: android
     # Lets the Android build check whether the organization's Linux machines are online (RUNNER_STATUS_TOKEN).
     secrets: inherit

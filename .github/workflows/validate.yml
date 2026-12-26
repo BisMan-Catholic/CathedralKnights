@@ -7,6 +7,11 @@ on:
   pull_request:
     paths: [ios/**, fastlane/**, Gemfile, .github/workflows/validate.yml]
   workflow_dispatch:
+    inputs:
+      self-hosted:
+        description: Use the organization's own runners (unchecked uses GitHub's)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,4 +20,5 @@ jobs:
   validate:
     uses: BisMan-Catholic/.github/.github/workflows/app-validate.yml@main
     with:
+      self-hosted: ${{ inputs.self-hosted == true }}
       working-directory: ios
