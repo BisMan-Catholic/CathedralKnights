@@ -1476,6 +1476,30 @@ describe("API + Wallet", () => {
       expect(await getMember(db, "1000003")).toMatchObject({ duesPaidThrough: 2027, memberClass: "L", duesAssessmentBalance: 0 });
     });
 
+    it("reads the fraternal extract's years of service and raises each degree to his highest degree date", async () => {
+      const { cookie: admin } = await officer();
+      const fraternal = [
+        "Membership Number,Prefix,First Name,Middle Name,Last Name,Suffix,Member Type,Member Class,1st Degree Date,2nd Degree Date,3rd Degree Date,4th Degree Date,Years of Continuous Service - Council,Proposer Name,Assembly Number,Years of Continuous Service - Assembly",
+        "1000001,Mr.,John,Q,Sample,,I,R,05-02-1998,06-01-1998,07-01-1998,09-24-2023,27,Someone,0000,3",
+        "1000002,Mr.,Peter,,Example,Jr.,A,R,01-10-1990,,,,35,,1234,",
+        "1000003,Mr.,Paul,M,O'Testing,,A,R,03-01-2024,04-01-2024,05-01-2024,,2,,,",
+        "1000012,Mr.,New,,Knight,,A,R,11-02-2026,12-01-2026,,,0,,,",
+      ].join("\n");
+      const up = await upload(admin, fraternal, "fraternal.csv");
+      const previewUrl = up.headers.get("location")!;
+      const preview = await (await app.request(previewUrl, { headers: { cookie: admin } })).text();
+      expect(preview).toContain("Proposer Name");
+      expect(preview).not.toContain("2nd Degree Date");
+      expect(preview).not.toContain("Years of Continuous Service");
+      expect(preview).not.toContain("must be");
+      expect((await post(`${previewUrl}/apply`, admin)).status).toBe(303);
+      expect(await getMember(db, "1000001")).toMatchObject({ degree: 4, fourthDegreeDate: "2023-09-24", yearsOfServiceCouncil: 27, yearsOfServiceAssembly: 3 });
+      // A missing date never lowers a degree: Peter stays Fourth Degree.
+      expect(await getMember(db, "1000002")).toMatchObject({ degree: 4, yearsOfServiceCouncil: 35, yearsOfServiceAssembly: null });
+      expect(await getMember(db, "1000003")).toMatchObject({ degree: 3, yearsOfServiceCouncil: 2 });
+      expect(await getMember(db, "1000012")).toMatchObject({ degree: 2, yearsOfServiceCouncil: 0 });
+    });
+
     it("builds no new date formatters on a repeat visit to the Overview, which kept it over the Worker's CPU limit", async () => {
       const { cookie } = await officer();
       await app.request("/admin", { headers: { cookie } });
