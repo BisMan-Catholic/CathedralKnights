@@ -3,6 +3,10 @@ name: App Store Release
 on:
   workflow_dispatch:
     inputs:
+      self-hosted:
+        description: Use the organization's own runners (unchecked uses GitHub's)
+        type: boolean
+        default: false
       version:
         description: Version to release (for example 1.0.0)
         required: true
@@ -21,6 +25,7 @@ jobs:
   submit:
     uses: BisMan-Catholic/.github/.github/workflows/app-store-release.yml@main
     with:
+      self-hosted: ${{ inputs.self-hosted == true }}
       version: ${{ inputs.version }}
       build: ${{ inputs.build }}
       auto_release: ${{ inputs.auto_release }}

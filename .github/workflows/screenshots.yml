@@ -10,6 +10,10 @@ name: Screenshots
 on:
   workflow_call:
     inputs:
+      self-hosted:
+        description: Use the organization's own runners (unchecked uses GitHub's)
+        type: boolean
+        default: false
       version:
         type: string
         default: ""
@@ -25,6 +29,10 @@ on:
         default: true
   workflow_dispatch:
     inputs:
+      self-hosted:
+        description: Use the organization's own runners (unchecked uses GitHub's)
+        type: boolean
+        default: false
       version:
         description: App Store version to update (blank = MARKETING_VERSION in ios/project.yml)
         required: false
@@ -45,6 +53,7 @@ jobs:
   screenshots:
     uses: BisMan-Catholic/.github/.github/workflows/app-screenshots.yml@main
     with:
+      self-hosted: ${{ inputs.self-hosted == true }}
       version: ${{ inputs.version }}
       only: ${{ inputs.only }}
       mode: capture

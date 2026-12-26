@@ -10,6 +10,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      self-hosted:
+        description: Use the organization's own runners (unchecked uses GitHub's)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -18,6 +23,7 @@ jobs:
   play:
     uses: BisMan-Catholic/.github/.github/workflows/android-play.yml@main
     with:
+      self-hosted: ${{ inputs.self-hosted == true }}
       working-directory: android
       changelog: ../CHANGELOG.md
       # Play version codes come from the run number, which started again at 1 when

@@ -22,6 +22,10 @@ on:
     paths: [server/**, .github/workflows/server.yml]
   workflow_dispatch:
     inputs:
+      self-hosted:
+        description: Use the organization's own runners (unchecked uses GitHub's)
+        type: boolean
+        default: false
       upload_wallet_cert:
         description: "Upload the Pass Type ID certificate as an mTLS certificate (one time) and print its id"
         type: boolean
@@ -33,7 +37,7 @@ permissions:
 jobs:
   test:
     name: Test
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.self-hosted && fromJSON('["self-hosted", "Linux", "X64"]') || 'ubuntu-latest' }}
     defaults:
       run:
         working-directory: server
@@ -55,7 +59,7 @@ jobs:
     name: Deploy
     needs: test
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.self-hosted && fromJSON('["self-hosted", "Linux", "X64"]') || 'ubuntu-latest' }}
     concurrency:
       group: deploy-server
       cancel-in-progress: false

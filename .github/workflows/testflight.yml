@@ -5,6 +5,10 @@ on:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
+      self-hosted:
+        description: Use the organization's own runners (unchecked uses GitHub's)
+        type: boolean
+        default: false
       version:
         description: Marketing version (blank = the one in ios/project.yml)
         required: false
@@ -21,6 +25,7 @@ jobs:
   testflight:
     uses: BisMan-Catholic/.github/.github/workflows/app-testflight.yml@main
     with:
+      self-hosted: ${{ inputs.self-hosted == true }}
       version: ${{ inputs.version }}
       only: ${{ inputs.only }}
       working-directory: ios
@@ -39,6 +44,7 @@ jobs:
     needs: testflight
     uses: ./.github/workflows/screenshots.yml
     with:
+      self-hosted: ${{ inputs.self-hosted == true }}
       version: ${{ needs.testflight.outputs.version }}
       only: ${{ inputs.only }}
     secrets: inherit
