@@ -20,7 +20,7 @@ import { htmlToText } from "../src/util/html.js";
 import { createApp } from "../src/app.js";
 import { initConfig } from "../src/config.js";
 import { tvHeaders } from "./tv.js";
-import { androidOrigin } from "../src/passkeys.js";
+import { androidOrigin, userHandle } from "../src/passkeys.js";
 import { fcmTokenIsDead, resetFcmToken } from "../src/push/fcm.js";
 import { NOT_A_GUEST, noPush } from "../src/push/apns.js";
 import { buildPassJson } from "../src/passes/membership.js";
@@ -71,12 +71,13 @@ async function fakePasskey(rpId = "app.example.test") {
       const att = new Map<string, unknown>([["fmt", "none"], ["attStmt", new Map()], ["authData", new Uint8Array(authData)]]);
       return { clientDataJSON: b64(clientData("webauthn.create", challenge, origin)), attestationObject: b64(Uint8Array.from(cbor(att))), name: "Test key" };
     },
-    async get(challenge: string, { origin = "https://app.example.test", count = ++counter } = {}) {
+    /** verified: the key checked it's the officer (Face ID, a fingerprint, a PIN), not only that someone touched it. */
+    async get(challenge: string, { origin = "https://app.example.test", count = ++counter, verified = true, userHandle = "" } = {}) {
       const cd = clientData("webauthn.get", challenge, origin);
-      const authData = Buffer.concat([rpHash, Buffer.from([0x05]), u32(count)]);
+      const authData = Buffer.concat([rpHash, Buffer.from([verified ? 0x05 : 0x01]), u32(count)]);
       const signed = Buffer.concat([authData, createHash("sha256").update(cd).digest()]);
       const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, keys.privateKey, signed));
-      return { id: b64(id), clientDataJSON: b64(cd), authenticatorData: b64(authData), signature: b64(der(sig)) };
+      return { id: b64(id), clientDataJSON: b64(cd), authenticatorData: b64(authData), signature: b64(der(sig)), userHandle };
     },
   };
 }
@@ -1018,6 +1019,69 @@ describe("API + Wallet", () => {
       expect((await json("/admin/account/passkeys", next.cookie, key2.create(o2.challenge))).status).toBe(200);
       expect((await post("/admin/officers/lee/two-factor-off", admin)).status).toBe(303);
       expect(await db.get("SELECT COUNT(*) AS n FROM officer_passkeys")).toEqual({ n: 0 });
+    });
+
+    it("signs in with a passkey alone, with no user name or password", async () => {
+      const { cookie: admin } = await officer();
+      const temp = tempFrom(await (await post("/admin/officers", admin, { name: "Pat Chancellor", username: "pat" })).text());
+      const { cookie } = await signIn("pat", temp);
+      await post("/admin/account/password", cookie, { password: "pats own password", again: "pats own password" });
+      // A request from the signed-out sign-in page: its cookie holds the request, so it works once, in this browser.
+      const json = (path: string, ck: string, body: unknown = {}) =>
+        app.request(`https://app.example.test${path}`, {
+          method: "POST", headers: { cookie: ck, "content-type": "application/json", "x-forwarded-for": "10.2.0.1" }, body: JSON.stringify(body),
+        });
+      const start = async () => {
+        const res = await json("/admin/passkey/options", "");
+        return { opts: await res.json(), cookie: res.headers.get("set-cookie")?.split(";")[0] ?? "" };
+      };
+
+      const page = await (await app.request("/admin/sign-in")).text();
+      expect(page).toContain("Sign in with a passkey");
+      expect(page).toContain('autocomplete="username webauthn"');
+
+      // New passkeys are asked to be discoverable, so the browser can offer them without a user name.
+      const regOpts = await (await json("/admin/account/passkeys/options", cookie)).json();
+      expect(regOpts.authenticatorSelection).toMatchObject({ residentKey: "required", requireResidentKey: true });
+      const key = await fakePasskey();
+      expect((await json("/admin/account/passkeys", cookie, key.create(regOpts.challenge))).status).toBe(200);
+
+      // The request names no passkeys and asks the passkey to check it's the officer.
+      const first = await start();
+      expect(first.opts).toMatchObject({ rpId: "app.example.test", userVerification: "required" });
+      expect(first.opts.allowCredentials).toBeUndefined();
+      expect(first.cookie).toMatch(/^ck_passkey=/);
+      // Without the request's cookie, or with an unknown passkey, nothing happens.
+      expect((await json("/admin/passkey", "", await key.get(first.opts.challenge))).status).toBe(400);
+      const unknown = await fakePasskey();
+      const second = await start();
+      const refused = await json("/admin/passkey", second.cookie, await unknown.get(second.opts.challenge));
+      expect(refused.status).toBe(401);
+      expect((await refused.json()).error).toContain("add your passkey again on the Account tab");
+      // A passkey that only saw a touch isn't enough on its own, nor is another officer's user handle.
+      const third = await start();
+      expect((await json("/admin/passkey", third.cookie, await key.get(third.opts.challenge, { verified: false }))).status).toBe(401);
+      const fourth = await start();
+      expect((await json("/admin/passkey", fourth.cookie, await key.get(fourth.opts.challenge, { userHandle: userHandle("officer") }))).status).toBe(401);
+
+      // The right passkey signs in fully: no password, no second step.
+      const fifth = await start();
+      const answer = await key.get(fifth.opts.challenge, { userHandle: userHandle("pat") });
+      const done = await json("/admin/passkey", fifth.cookie, answer);
+      expect(await done.json()).toEqual({ redirect: "/admin" });
+      const session = done.headers.get("set-cookie")!.split(/,(?=\s*ck_)/).map((c) => c.trim().split(";")[0]).find((c) => c.startsWith("ck_officer="))!;
+      expect((await app.request("/admin", { headers: { cookie: session } })).status).toBe(200);
+      expect(await db.get("SELECT detail FROM activity_log WHERE kind = 'sign-in' ORDER BY id DESC LIMIT 1")).toEqual({ detail: "With the passkey Test key, no password" });
+      // The request is used up: the same answer can't sign in again.
+      expect((await json("/admin/passkey", fifth.cookie, answer)).status).toBe(400);
+      // A request that waited too long has run out.
+      const late = await start();
+      vi.setSystemTime(Date.now() + 6 * 60_000);
+      expect((await json("/admin/passkey", late.cookie, await key.get(late.opts.challenge))).status).toBe(400);
+      // Once the officer is removed, the passkey no longer signs in.
+      await post("/admin/officers/pat/delete", admin);
+      const gone = await start();
+      expect((await json("/admin/passkey", gone.cookie, await key.get(gone.opts.challenge))).status).toBe(401);
     });
   });
 
