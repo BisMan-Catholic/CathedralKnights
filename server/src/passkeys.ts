@@ -1,5 +1,7 @@
 /**
- * Passkeys (WebAuthn) for officer sign-in, as the second step after the password. Written with WebCrypto and a small
+ * Passkeys (WebAuthn) for officer sign-in: the second step after the password, or the whole sign-in from the sign-in
+ * page's Sign in with a passkey (a discoverable passkey that checked the officer with Face ID, a fingerprint or a PIN
+ * counts as both steps). Written with WebCrypto and a small
  * CBOR reader instead of a library, so the server keeps its short dependency list. Registration asks for "none"
  * attestation: the officer is already signed in when adding one, so the key is trusted as theirs and no attestation
  * statement is checked. Supported keys: ES256 (P-256, what Apple, Google and most security keys use) and RS256.
@@ -83,6 +85,7 @@ export const newChallenge = () => randomBytes(32).toString("base64url");
 export const userHandle = (username: string) => b64url(sha256(`officer:${username}`).slice(0, 16));
 
 const FLAG_USER_PRESENT = 0x01;
+const FLAG_USER_VERIFIED = 0x04;
 const FLAG_ATTESTED = 0x40;
 
 interface AuthData {
@@ -185,6 +188,11 @@ export interface Expected {
   appOrigins?: string[];
   /** e.g. "cathedralknights.app" */
   rpId: string;
+  /**
+   * The passkey must have checked it's the officer (Face ID, a fingerprint, a PIN), not just that someone touched it.
+   * Required when the passkey is the whole sign-in, with no password before it.
+   */
+  userVerified?: boolean;
 }
 
 export interface NewPasskey {
@@ -220,6 +228,7 @@ export async function verifyAssertion(
   const a = parseAuthData(authData);
   if (!sameBytes(a.rpIdHash, sha256(e.rpId))) throw new Error("Wrong website");
   if (!(a.flags & FLAG_USER_PRESENT)) throw new Error("The passkey wasn't confirmed");
+  if (e.userVerified && !(a.flags & FLAG_USER_VERIFIED)) throw new Error("The passkey didn't check it's you with Face ID, a fingerprint or a PIN");
   const signed = new Uint8Array(authData.length + 32);
   signed.set(authData);
   signed.set(sha256(clientData), authData.length);
@@ -235,10 +244,36 @@ export const PASSKEY_SCRIPT = `<script>
   const b = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
   const u = (a) => btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
   const post = (url, body) => fetch(url, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) });
+  const answer = (cred) => ({
+    id: cred.id, clientDataJSON: u(cred.response.clientDataJSON), authenticatorData: u(cred.response.authenticatorData),
+    signature: u(cred.response.signature), userHandle: cred.response.userHandle ? u(cred.response.userHandle) : "",
+  });
+  // The sign-in page's user name box also offers the officer's passkeys as they tap it (data-passkey-autofill), on
+  // browsers that can. Pressing a passkey button stops that request first, since a browser runs one at a time.
+  let autofill = null;
+  const field = document.querySelector("[data-passkey-autofill]");
+  if (field && window.PublicKeyCredential && PublicKeyCredential.isConditionalMediationAvailable) {
+    PublicKeyCredential.isConditionalMediationAvailable().then(async (can) => {
+      if (!can) return;
+      autofill = new AbortController();
+      const signal = autofill.signal;
+      const opts = await (await post(field.dataset.options)).json();
+      if (opts.error || signal.aborted) return;
+      opts.challenge = b(opts.challenge);
+      const cred = await navigator.credentials.get({ publicKey: opts, mediation: "conditional", signal });
+      const done = await (await post(field.dataset.finish, answer(cred))).json();
+      if (done.error) throw new Error(done.error);
+      location.href = done.redirect;
+    }).catch((err) => {
+      const status = document.getElementById("passkey-status");
+      if (status && err && err.name !== "AbortError" && err.name !== "NotAllowedError" && err.message) status.textContent = err.message;
+    });
+  }
   document.querySelectorAll("[data-passkey]").forEach((btn) => btn.addEventListener("click", async () => {
     const status = document.getElementById(btn.dataset.status || "passkey-status");
     const say = (t) => { if (status) status.textContent = t; };
     if (!window.PublicKeyCredential) return say("This browser can't use passkeys.");
+    if (autofill) autofill.abort();
     btn.disabled = true;
     say("");
     try {
@@ -255,14 +290,13 @@ export const PASSKEY_SCRIPT = `<script>
       } else {
         opts.challenge = b(opts.challenge);
         opts.allowCredentials = (opts.allowCredentials || []).map((c) => ({ ...c, id: b(c.id) }));
-        const cred = await navigator.credentials.get({ publicKey: opts });
-        body = { id: cred.id, clientDataJSON: u(cred.response.clientDataJSON), authenticatorData: u(cred.response.authenticatorData), signature: u(cred.response.signature) };
+        body = answer(await navigator.credentials.get({ publicKey: opts }));
       }
       const done = await (await post(btn.dataset.finish, body)).json();
       if (done.error) throw new Error(done.error);
       location.href = done.redirect;
     } catch (err) {
-      say(err && err.name === "NotAllowedError" ? "The passkey request was cancelled or timed out. Try again." : (err && err.message) || "That didn't work. Try again.");
+      say(err && err.name === "NotAllowedError" ? btn.dataset.cancelled || "The passkey request was cancelled or timed out. Try again." : (err && err.message) || "That didn't work. Try again.");
       btn.disabled = false;
     }
   }));

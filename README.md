@@ -284,6 +284,10 @@ the dashboard. Each officer chooses their main method and can add the other as a
 
 - **Passkey:** Face ID, Touch ID, Windows Hello or a security key. A passkey works only on the address it was made on,
   so officers should use `https://cathedralknights.app/admin` (the address in `PUBLIC_URL`).
+  With a passkey an officer can also press **Sign in with a passkey** on the sign-in page, or pick it from the user
+  name box, and sign in with no user name or password: a passkey that checks it's them with Face ID, a fingerprint or a
+  PIN counts as both steps. A passkey added before this came in may not show up there; adding it again on the
+  Account tab fixes that.
 - **Authenticator app:** a 6-digit code from an app such as the Passwords app, Google Authenticator or 1Password, with
   eight one-time backup codes.
 

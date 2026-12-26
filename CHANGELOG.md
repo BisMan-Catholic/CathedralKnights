@@ -7,6 +7,7 @@ follow [Semantic Versioning](https://semver.org/).
 ## [1.6.0] - Unreleased
 
 ### Added
+- Officers with a passkey can press *Sign in with a passkey* on the dashboard's sign-in page, or pick their passkey from the user name box, and sign in with no user name or password
 - The wide extra-large widget size on the Mac for *Council Message*, with the newest message in full beside the two before it, and *Membership Card*, with your card beside your dues
 - The tall extra-large widget size on the Mac with macOS 27, for every widget
 - The Assembly card in the app shows a Sir Knight's Fourth Degree assembly offices, like Faithful Navigator, above his name, as his Apple and Google Wallet Assembly cards do. They never show on his Council card

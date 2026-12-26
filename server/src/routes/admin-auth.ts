@@ -2,6 +2,8 @@
  * Officer sign-in for the dashboard: the sign-in page, two-step verification, Sign out, each officer's Account page
  * (own password, authenticator app, passkeys) and the Officers page (add, reset, remove, permissions, the shared login). A second step is
  * required: an officer without an authenticator app or a passkey can only reach the Account page until one is set up.
+ * An officer with a passkey can also sign in with it alone (Sign in with a passkey): it proves both who they are and
+ * that it's them, so it counts as both steps.
  */
 import type { Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -27,6 +29,8 @@ import { assetUrl } from "./icons.js";
 export type AdminEnv = { Variables: { officer: Officer; sessionHash: string } };
 
 const SESSION_COOKIE = "ck_officer";
+/** Holds a Sign in with a passkey request until the browser answers it. */
+const PASSKEY_COOKIE = "ck_passkey";
 /** The longest an officer stays signed in, however busy, before signing in again. */
 export const SESSION_SECONDS = 12 * 60 * 60;
 /** An officer is signed out after this long with no page loads or clicks on the dashboard. */
@@ -43,6 +47,11 @@ const SETUP_EXPIRED =
   "Your time to set up two-step verification ran out. Ask an admin for a new temporary password or a two-step reset, then set it up right after you sign in.";
 /** How long a sign-in waits for the authenticator or backup code. */
 const PENDING_SECONDS = 10 * 60;
+/** How long a Sign in with a passkey request waits for the browser's answer. */
+const PASSKEY_REQUEST_SECONDS = 5 * 60;
+/** Shown when the browser had no passkey to offer or one isn't set up here; passkeys added before Dec 26, 2026 may not show up. */
+const NO_PASSKEY =
+  "No passkey for the dashboard showed up? Sign in with your user name and password, then add your passkey again on the Account tab.";
 
 const isHttps = (c: Context) => new URL(c.req.url).protocol === "https:" || c.req.header("x-forwarded-proto") === "https";
 /**
@@ -173,6 +182,9 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
   // limit first. Counted for any user name typed, so the limit doesn't tell which ones are officers'.
   const accountFailures = sharedFailures(db, "officer-account", 20, 15 * 60);
   const codeGate = sharedGate(db, "officer-code", 10, 15 * 60);
+  // Sign in with a passkey requests started per address. Each visit to the sign-in page can start one (its user name
+  // box offers passkeys), so it allows more than a password; finishing one counts against signInGate like a password.
+  const passkeyStartGate = sharedGate(db, "officer-passkey-start", 30, 15 * 60);
 
   /** Adds an entry to the activity log about an officer (or by one), with where the request came from. */
   const log = (c: Context, o: { username: string; name: string } | undefined, kind: ActivityEvent["kind"], detail = "") =>
@@ -247,15 +259,20 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     setCookie(c, SESSION_COOKIE, token, { path: "/admin", httpOnly: true, secure: isHttps(c), sameSite: "Lax", maxAge: SESSION_SECONDS });
   }
 
+  // Sign in with a passkey needs no user name or password. The user name box offers passkeys too, as the officer taps it.
   const signInForm = (message = "", error = "") =>
     outsidePage(
       "Sign in",
       `${ok(message)}<div class="card">${bad(error)}
+      <button type="button" data-passkey="get" data-options="/admin/passkey/options" data-finish="/admin/passkey" data-cancelled="${esc(NO_PASSKEY)}">Sign in with a passkey</button>
+      <p id="passkey-status" class="bad" role="alert"></p>
+      <p class="muted">Or sign in with your user name and password.</p>
       <form method="post" action="/admin/sign-in">
-        <label for="u">User name</label><input id="u" name="user" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+        <label for="u">User name</label><input id="u" name="user" autocomplete="username webauthn" autocapitalize="none" autocorrect="off" spellcheck="false" required
+          data-passkey-autofill data-options="/admin/passkey/options" data-finish="/admin/passkey">
         <label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required>
         <button type="submit">Sign in</button>
-      </form></div>`,
+      </form></div>${PASSKEY_SCRIPT}`,
     );
 
   const passkeyButton = (label: string, cls = "") =>
@@ -323,6 +340,67 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
     // With a second step, the sign-in is logged once it's finished (or fails). Without one, the officer can only set it up.
     if (!pending) await log(c, officer, "sign-in", signedInWith(officer, "Password only; two-step verification not set up yet"));
     return c.redirect(pending ? "/admin/two-factor" : "/admin", 303);
+  });
+
+  // ---------- Sign in with a passkey: no user name or password ----------
+
+  // The request waits in admin_sessions as a row with no officer yet, found by its own cookie (never the sign-in
+  // cookie), so a challenge works once and only in the browser that asked for it.
+  admin.post("/passkey/options", async (c) => {
+    if ((await passkeyStartGate(clientIp((n) => c.req.header(n)))) !== "ok") return c.json({ error: "Too many tries. Please wait 15 minutes." }, 429);
+    const token = randomBytes(32).toString("base64url");
+    const challenge = newChallenge();
+    await db.batch([
+      ["DELETE FROM admin_sessions WHERE username = '' AND created_at <= ?", [now() - PASSKEY_REQUEST_SECONDS]],
+      ["INSERT INTO admin_sessions (token_hash, created_at, last_seen_at, username, pending_two_factor, challenge) VALUES (?, ?, ?, '', 1, ?)", [sha256(token), now(), now(), challenge]],
+    ]);
+    setCookie(c, PASSKEY_COOKIE, token, { path: "/admin", httpOnly: true, secure: isHttps(c), sameSite: "Strict", maxAge: PASSKEY_REQUEST_SECONDS });
+    // No allowCredentials: the browser offers whichever of the officer's passkeys for this website it has.
+    return c.json({ challenge, rpId: relyingParty(c).rpId, userVerification: "required", timeout: 120_000 });
+  });
+
+  /** Uses up a Sign in with a passkey request: its challenge, or "" if there's none or it ran out. */
+  async function takePasskeyRequest(c: Context): Promise<string> {
+    const token = getCookie(c, PASSKEY_COOKIE);
+    deleteCookie(c, PASSKEY_COOKIE, { path: "/admin", secure: isHttps(c) });
+    if (!token) return "";
+    const row = await db.get<{ challenge: string; created_at: number }>(
+      "SELECT challenge, created_at FROM admin_sessions WHERE token_hash = ? AND username = ''", sha256(token));
+    if (!row) return "";
+    const r = await db.run("DELETE FROM admin_sessions WHERE token_hash = ? AND username = ''", sha256(token));
+    return r.changes && row.created_at > now() - PASSKEY_REQUEST_SECONDS ? row.challenge : "";
+  }
+
+  admin.post("/passkey", async (c) => {
+    const gate = await signInGate(clientIp((n) => c.req.header(n)));
+    if (gate !== "ok") {
+      if (gate === "blocked") await log(c, undefined, "sign-in-blocked", "Too many sign-in tries from this address; blocked for up to 15 minutes");
+      return c.json({ error: "Too many tries. Please wait 15 minutes." }, 429);
+    }
+    const challenge = await takePasskeyRequest(c);
+    if (!challenge) return c.json({ error: "The request expired. Try again." }, 400);
+    const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+    const id = String(body.id ?? "");
+    const owner = id ? await db.get<{ username: string }>("SELECT username FROM officer_passkeys WHERE id = ?", id) : undefined;
+    // findOfficer leaves out the shared login while it's off; findPasskey drops the shared login's passkeys from an
+    // earlier ADMIN_PASSWORD. The passkey's user handle, when the browser sends it, has to be its officer's too.
+    const officer = owner ? await findOfficer(db, owner.username) : undefined;
+    const key = officer ? await findPasskey(db, officer.username, id) : undefined;
+    if (!officer || !key || (body.userHandle && body.userHandle !== userHandle(officer.username))) {
+      await log(c, officer, "sign-in-failed", "Passkey only; that passkey isn't set up for an officer");
+      return c.json({ error: NO_PASSKEY }, 401);
+    }
+    if (!(await codeLimit(c, officer))) return c.json({ error: "Too many tries. Please wait 15 minutes." }, 429);
+    try {
+      const count = await verifyAssertion(body, { challenge, ...relyingParty(c), userVerified: true }, key);
+      await passkeyUsed(db, key.id, count);
+    } catch (e) {
+      await log(c, officer, "sign-in-failed", `Passkey only; the passkey ${key.name} didn't work`);
+      return c.json({ error: `That passkey didn't work: ${(e as Error).message}.` }, 401);
+    }
+    await startSession(c, officer.username, false);
+    await log(c, officer, "sign-in", signedInWith(officer, `With the passkey ${key.name}, no password`));
+    return c.json({ redirect: "/admin" });
   });
 
   admin.get("/two-factor", async (c) => {
@@ -476,6 +554,7 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
       .join("");
     const passkeyCard = `<div class="card"><h2>Passkeys</h2>
       ${steps.passkeys.length ? `<table>${passkeyRows}</table>` : `<p class="muted">Add a passkey${steps.code ? " as a backup" : ""} to sign in with Face ID, Touch ID, Windows Hello or a security key.</p>`}
+      <p class="muted">With a passkey you can press <strong>Sign in with a passkey</strong> on the sign-in page, with no user name or password. If yours doesn't show up there, add it again here.</p>
       ${addPasskeyForm("Add a passkey", "btn secondary")}</div>`;
     const appCard = steps.code
       ? `<div class="card"><h2>Authenticator app</h2><p class="ok">On.</p>
@@ -588,7 +667,8 @@ export function mountOfficerAuth(admin: Hono<AdminEnv>, db: DB) {
       user: { id: userHandle(o.username), name: o.username, displayName: displayName(o) },
       pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
       excludeCredentials: existing.map((p) => ({ type: "public-key", id: p.id })),
-      authenticatorSelection: { residentKey: "preferred", userVerification: "preferred" },
+      // Discoverable (a resident key), so it works for Sign in with a passkey without a user name.
+      authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "preferred" },
       attestation: "none",
       timeout: 120_000,
     });
