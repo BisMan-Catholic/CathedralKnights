@@ -170,7 +170,11 @@ export function planImport(current: Member[], file: ImportFile): ImportPlan {
         if ((out.degree ?? "") !== (base.degree ?? "")) differs = true;
         continue;
       }
-      if (row[c] !== undefined && !(prev === undefined && row[c] === "" && base[c])) out[c] = row[c];
+      // A blank cell clears the field, except where it would leave a new member without a default, or a member on
+      // the roster without the paid-through year the roster needs: the billing extract leaves it blank for a member
+      // who hasn't paid in years, and he keeps the year he's paid through.
+      const keep = row[c] === "" && !!base[c] && (prev === undefined || c === "dues_paid_through");
+      if (row[c] !== undefined && !keep) out[c] = row[c];
       if ((out[c] ?? "") !== (base[c] ?? "")) differs = true;
     }
     if (!differs) {
