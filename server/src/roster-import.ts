@@ -31,13 +31,21 @@ const ALIASES: Record<string, RosterColumn> = {
   member_type: "member_type", membership_type: "member_type",
   member_class: "member_class", membership_class: "member_class",
   years_of_service_council: "years_of_service_council", years_of_service: "years_of_service_council", council_years_of_service: "years_of_service_council",
+  years_of_continuous_service_council: "years_of_service_council",
   first_degree_date: "first_degree_date", "1st_degree_date": "first_degree_date", first_degree: "first_degree_date",
   fourth_degree_date: "fourth_degree_date", "4th_degree_date": "fourth_degree_date", fourth_degree: "fourth_degree_date",
   years_of_service_assembly: "years_of_service_assembly", assembly_years_of_service: "years_of_service_assembly",
+  years_of_continuous_service_assembly: "years_of_service_assembly",
   clergy_status: "clergy_status", clergy: "clergy_status", clergy_title: "clergy_status",
 };
 
 export const normalizeHeader = (h: string) => h.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+
+/** The degree each date column stands for, as headers normalize: the fraternal extract has a date for each degree. */
+const DEGREE_DATE_HEADERS: Record<string, number> = {
+  "1st_degree_date": 1, first_degree_date: 1, "2nd_degree_date": 2, second_degree_date: 2,
+  "3rd_degree_date": 3, third_degree_date: 3, "4th_degree_date": 4, fourth_degree_date: 4,
+};
 
 const DEGREE_WORDS: Record<string, string> = { first: "1", second: "2", third: "3", fourth: "4" };
 
@@ -69,6 +77,11 @@ export interface ImportFile {
   /** Headers the roster doesn't keep (like addresses). They're dropped, never stored. */
   ignored: string[];
   errors: string[];
+  /**
+   * True when the file has no degree column and each row's degree came from its highest degree date, as in the
+   * fraternal extract. Such a degree only ever raises a member's degree, since an old record can be missing a date.
+   */
+  degreeFromDates?: boolean;
 }
 
 export function readImportFile(text: string): ImportFile {
@@ -77,7 +90,11 @@ export function readImportFile(text: string): ImportFile {
   const header = table[0];
   const map: (RosterColumn | undefined)[] = header.map((h) => ALIASES[normalizeHeader(h)]);
   const columns = [...new Set(map.filter((c): c is RosterColumn => !!c))];
-  const ignored = header.filter((h, i) => !map[i] && h.trim()).map((h) => h.trim());
+  // Without a degree column, the degree comes from the highest degree date the row has.
+  const degreeDates: (number | undefined)[] = header.map((h) => DEGREE_DATE_HEADERS[normalizeHeader(h)]);
+  const degreeFromDates = !columns.includes("degree") && degreeDates.some(Boolean);
+  if (degreeFromDates) columns.push("degree");
+  const ignored = header.filter((h, i) => !map[i] && !(degreeFromDates && degreeDates[i]) && h.trim()).map((h) => h.trim());
   const errors: string[] = [];
   if (!columns.includes("member_number")) errors.push("The file needs a member number column.");
   const seen = new Set<string>();
@@ -93,6 +110,10 @@ export function readImportFile(text: string): ImportFile {
       if (col === "dues_paid_through") v = paidThroughYear(v);
       row[col] = v;
     });
+    if (degreeFromDates) {
+      const highest = Math.max(0, ...degreeDates.map((d, j) => (d && (cells[j] ?? "").trim() ? d : 0)));
+      row.degree = highest ? String(highest) : "";
+    }
     const n = row.member_number ?? "";
     if (columns.includes("member_number")) {
       if (!n) errors.push(`Line ${i + 2}: no member number.`);
@@ -101,7 +122,7 @@ export function readImportFile(text: string): ImportFile {
     seen.add(n);
     rows.push(row);
   });
-  return { rows, columns, ignored, errors };
+  return degreeFromDates ? { rows, columns, ignored, errors, degreeFromDates } : { rows, columns, ignored, errors };
 }
 
 export interface ImportChange {
@@ -143,6 +164,12 @@ export function planImport(current: Member[], file: ImportFile): ImportPlan {
     const out: Partial<RosterRow> = { ...base };
     let differs = !prev;
     for (const c of file.columns) {
+      if (c === "degree" && file.degreeFromDates && prev) {
+        // A degree worked out from the dates only raises his degree; no dates leave it as it is.
+        if (Number(row.degree) > prev.degree) out.degree = row.degree;
+        if ((out.degree ?? "") !== (base.degree ?? "")) differs = true;
+        continue;
+      }
       if (row[c] !== undefined && !(prev === undefined && row[c] === "" && base[c])) out[c] = row[c];
       if ((out[c] ?? "") !== (base[c] ?? "")) differs = true;
     }
